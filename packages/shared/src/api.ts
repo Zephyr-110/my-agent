@@ -1,0 +1,238 @@
+import { z } from 'zod';
+import {
+  ApprovalCategorySchema,
+  ApprovalDecisionSchema,
+  ApprovalStatusSchema,
+  LlmProtocolSchema,
+  LlmRoleSchema,
+  MessageRoleSchema,
+  RiskLevelSchema,
+  SessionKindSchema,
+  SocialPlatformSchema,
+  SocialPostStatusSchema,
+  SocialPostTypeSchema,
+  TaskModeSchema,
+  TaskStatusSchema,
+} from './enums.js';
+
+export const LoginBodySchema = z.object({
+  token: z.string().min(1),
+});
+export type LoginBody = z.infer<typeof LoginBodySchema>;
+
+export const CreateSessionBodySchema = z.object({
+  kind: SessionKindSchema.default('main'),
+  title: z.string().min(1).max(120).optional(),
+});
+export type CreateSessionBody = z.infer<typeof CreateSessionBodySchema>;
+
+export const AttachmentSchema = z.object({
+  name: z.string(),
+  mime_type: z.string(),
+  url: z.string().optional(),
+  content_base64: z.string().optional(),
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+
+export const SendMessageBodySchema = z.object({
+  content: z.string().min(1).max(32_000),
+  attachments: z.array(AttachmentSchema).default([]),
+});
+export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
+
+export const DecideApprovalBodySchema = z.object({
+  decision: ApprovalDecisionSchema,
+  edited_payload: z.record(z.string(), z.unknown()).optional(),
+  reason: z.string().max(1000).optional(),
+});
+export type DecideApprovalBody = z.infer<typeof DecideApprovalBodySchema>;
+
+export const EtckeeperRollbackBodySchema = z.object({
+  commit_hash: z.string().min(4).max(64).optional(),
+  reason: z.string().max(500).optional(),
+});
+export type EtckeeperRollbackBody = z.infer<typeof EtckeeperRollbackBodySchema>;
+
+export const PutVaultFileBodySchema = z.object({
+  path: z.string().min(1).max(300),
+  content: z.string(),
+});
+export type PutVaultFileBody = z.infer<typeof PutVaultFileBodySchema>;
+
+export const PatchSkillBodySchema = z.object({
+  enabled: z.boolean(),
+});
+export type PatchSkillBody = z.infer<typeof PatchSkillBodySchema>;
+
+export const TriggerDailyBodySchema = z.object({
+  platform: SocialPlatformSchema.default('x'),
+  auto_publish: z.boolean().default(false),
+  hint: z.string().max(500).optional(),
+});
+export type TriggerDailyBody = z.infer<typeof TriggerDailyBodySchema>;
+
+export const UpsertProviderBodySchema = z.object({
+  protocol: LlmProtocolSchema,
+  baseURL: z.string().url().optional().or(z.literal('')),
+  apiKey: z.string().optional(),
+  envKeyName: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
+});
+export type UpsertProviderBody = z.infer<typeof UpsertProviderBodySchema>;
+
+export const UpsertRoleRouteBodySchema = z.object({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+  fallbackProviderId: z.string().min(1).nullable().optional(),
+  fallbackModelId: z.string().min(1).nullable().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
+  maxTokens: z.number().int().positive().max(200_000).nullable().optional(),
+  providerOptions: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+export type UpsertRoleRouteBody = z.infer<typeof UpsertRoleRouteBodySchema>;
+
+// Response DTOs
+export const SessionDtoSchema = z.object({
+  id: z.string(),
+  kind: SessionKindSchema,
+  title: z.string(),
+  summary: z.string().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type SessionDto = z.infer<typeof SessionDtoSchema>;
+
+export const MessageDtoSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  role: MessageRoleSchema,
+  content: z.string(),
+  tool_calls: z.unknown().nullable(),
+  is_compacted: z.boolean(),
+  created_at: z.number(),
+});
+export type MessageDto = z.infer<typeof MessageDtoSchema>;
+
+export const TaskDtoSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  parent_task_id: z.string().nullable(),
+  mode: TaskModeSchema,
+  goal: z.string(),
+  status: TaskStatusSchema,
+  step_count: z.number(),
+  max_steps: z.number(),
+  last_error_sig: z.string().nullable(),
+  same_error_count: z.number(),
+  result_summary: z.string().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type TaskDto = z.infer<typeof TaskDtoSchema>;
+
+export const ApprovalDtoSchema = z.object({
+  id: z.string(),
+  task_id: z.string().nullable(),
+  category: ApprovalCategorySchema,
+  risk_level: RiskLevelSchema,
+  title: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  params_sha256: z.string().nullable(),
+  status: ApprovalStatusSchema,
+  decision_note: z.string().nullable(),
+  created_at: z.number(),
+  decided_at: z.number().nullable(),
+});
+export type ApprovalDto = z.infer<typeof ApprovalDtoSchema>;
+
+export const OpsAuditLogDtoSchema = z.object({
+  id: z.string(),
+  task_id: z.string().nullable(),
+  approval_id: z.string().nullable(),
+  command: z.string(),
+  exit_code: z.number().nullable(),
+  output_tail: z.string().nullable(),
+  duration_ms: z.number().nullable(),
+  created_at: z.number(),
+});
+export type OpsAuditLogDto = z.infer<typeof OpsAuditLogDtoSchema>;
+
+export const PetSnippetDtoSchema = z.object({
+  id: z.string(),
+  source_ref: z.string().nullable(),
+  content: z.string(),
+  is_used: z.boolean(),
+  created_at: z.number(),
+});
+export type PetSnippetDto = z.infer<typeof PetSnippetDtoSchema>;
+
+export const SocialPostDtoSchema = z.object({
+  id: z.string(),
+  platform: SocialPlatformSchema,
+  post_type: SocialPostTypeSchema,
+  external_id: z.string().nullable(),
+  content: z.string(),
+  media_paths: z.array(z.string()),
+  status: SocialPostStatusSchema,
+  published_at: z.number().nullable(),
+  created_at: z.number(),
+});
+export type SocialPostDto = z.infer<typeof SocialPostDtoSchema>;
+
+export const VaultFileEntrySchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  kind: z.enum(['file', 'dir']),
+  root: z.enum(['memories', 'skills']),
+  size_bytes: z.number().optional(),
+  updated_at: z.number().optional(),
+});
+export type VaultFileEntry = z.infer<typeof VaultFileEntrySchema>;
+
+export const SkillMetaSchema = z.object({
+  file_name: z.string(),
+  path: z.string(),
+  name: z.string(),
+  description: z.string(),
+  mode: z.string(),
+  enabled: z.boolean(),
+});
+export type SkillMeta = z.infer<typeof SkillMetaSchema>;
+
+export const LlmProviderPublicDtoSchema = z.object({
+  id: z.string(),
+  protocol: LlmProtocolSchema,
+  base_url: z.string().nullable(),
+  env_key_name: z.string(),
+  masked_api_key: z.string().nullable(),
+  has_key: z.boolean(),
+  updated_at: z.number(),
+});
+export type LlmProviderPublicDto = z.infer<typeof LlmProviderPublicDtoSchema>;
+
+export const LlmRoleRouteDtoSchema = z.object({
+  role: LlmRoleSchema,
+  provider_id: z.string(),
+  model_id: z.string(),
+  fallback_prov_id: z.string().nullable(),
+  fallback_model: z.string().nullable(),
+  temperature: z.number().nullable(),
+  max_tokens: z.number().nullable(),
+  provider_opts: z.record(z.string(), z.unknown()).nullable(),
+  updated_at: z.number(),
+});
+export type LlmRoleRouteDto = z.infer<typeof LlmRoleRouteDtoSchema>;
+
+export interface ApiSuccess<T> {
+  ok: true;
+  data: T;
+}
+
+export interface ApiFailure {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
