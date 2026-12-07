@@ -586,4 +586,143 @@ describe('@my-agent/brain core architecture', () => {
     const tick = await ctx.heartbeat.runPeriodicBusinessTick(evening);
     expect(tick.petDrafted).toBe(true);
   });
+
+  it('preserves completed & remaining tool calls when L3 approval pauses mid-turn', async () => {
+    let llmStep = 0;
+    let resumedToolResultIds: string[] = [];
+
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      llmStep += 1;
+      if (llmStep === 1) {
+        return {
+          text: '',
+          toolCalls: [
+            { toolCallId: 'tc_1', toolName: 'read_memory', input: { path: 'USER.md' } },
+            {
+              toolCallId: 'tc_2',
+              toolName: 'exec_shell',
+              input: { command: 'ufw allow 443/tcp' },
+            },
+            { toolCallId: 'tc_3', toolName: 'read_memory', input: { path: 'SOUL.md' } },
+          ],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+
+      // Inspect the final `role: 'tool'` message passed back to the LLM on step 2
+      const toolMsg = [...input.messages].reverse().find((m) => m.role === 'tool');
+      if (toolMsg && Array.isArray(toolMsg.content)) {
+        resumedToolResultIds = toolMsg.content.map(
+          (p) => (p as { toolCallId: string }).toolCallId
+        );
+      }
+      return {
+        text: '全部 3 个工具调用结果已收齐并完成处理。',
+        toolCalls: [],
+        providerId: 'mock',
+        modelId: 'mock',
+      };
+    };
+
+    const enq = ctx.runtime.enqueueUserMessage({
+      sessionId: 'sess_main',
+      content: '读记忆并放行 443 端口',
+    });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Task paused on tc_2 (L3 exec_shell), preserving tc_1 completed + tc_3 remaining
+    const pausedTask = ctx.db.getTask(enq.taskId);
+    expect(pausedTask?.status).toBe('WAITING_APPROVAL');
+    const cp = JSON.parse(pausedTask!.checkpoint_json!) as {
+      completedToolResults: Array<{ toolCallId: string }>;
+      remainingToolCalls: Array<{ toolCallId: string }>;
+    };
+    expect(cp.completedToolResults.map((r) => r.toolCallId)).toEqual(['tc_1']);
+    expect(cp.remainingToolCalls.map((r) => r.toolCallId)).toEqual(['tc_3']);
+
+    // Approve L3 approval -> executes tc_2 -> executes tc_3 -> sends ALL 3 results to LLM!
+    const apr = ctx.db.listApprovals('PENDING')[0]!;
+    await ctx.approvals.decide({ id: apr.id, decision: 'approve' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(ctx.db.getTask(enq.taskId)?.status).toBe('COMPLETED');
+    expect(resumedToolResultIds).toEqual(['tc_1', 'tc_2', 'tc_3']);
+  });
+
+  it('enforces strict CORS allowlist, Secure cookies in production, and single-device session revocation', async () => {
+    const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-prod-test-'));
+    const prodCtx = bootstrapBrain(
+      {
+        dataDir: prodDir,
+        dbPath: path.join(prodDir, 'agent.db'),
+        memoriesDir: path.join(prodDir, 'memories'),
+        skillsDir: path.join(prodDir, 'skills'),
+        mediaTmpDir: path.join(prodDir, 'media_tmp'),
+        brainEnvPath: path.join(prodDir, 'brain.env'),
+        isProduction: true,
+        publicBaseUrl: 'https://agent.example.com',
+        corsAllowedOrigins: ['https://agent.example.com'],
+        masterToken,
+        handHmacSecret: hmacSecret,
+      },
+      mockHand
+    );
+
+    try {
+      // 1. Evil origin must NOT receive Access-Control-Allow-Origin
+      const evilResp = await prodCtx.app.request('/api/healthz', {
+        headers: { Origin: 'https://evil-attacker.test' },
+      });
+      expect(evilResp.headers.get('access-control-allow-origin')).toBeNull();
+
+      // 2. Allowed origin receives exact origin + credentials header
+      const okResp = await prodCtx.app.request('/api/healthz', {
+        headers: { Origin: 'https://agent.example.com' },
+      });
+      expect(okResp.headers.get('access-control-allow-origin')).toBe('https://agent.example.com');
+      expect(okResp.headers.get('access-control-allow-credentials')).toBe('true');
+
+      // 3. Two logins mint distinct tokens & include Secure cookie attribute in production
+      const login1 = await prodCtx.app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Phone-A' },
+        body: JSON.stringify({ token: masterToken }),
+      });
+      const setCookieHeader = login1.headers.get('set-cookie') || '';
+      expect(setCookieHeader).toContain('HttpOnly');
+      expect(setCookieHeader).toContain('Secure');
+      const d1 = (await login1.json()) as { data: { session_token: string; session_id: string } };
+
+      const login2 = await prodCtx.app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Laptop-B' },
+        body: JSON.stringify({ token: masterToken }),
+      });
+      const d2 = (await login2.json()) as { data: { session_token: string; session_id: string } };
+      expect(d1.data.session_token).not.toBe(d2.data.session_token);
+
+      // 4. Revoking Device 1 kicks ONLY Device 1; Device 2 remains authenticated
+      const revokeRes = await prodCtx.app.request(`/api/auth/sessions/${d1.data.session_id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${d2.data.session_token}` },
+      });
+      expect(revokeRes.status).toBe(200);
+
+      const dev1Check = await prodCtx.app.request('/api/auth/me', {
+        headers: { Authorization: `Bearer ${d1.data.session_token}` },
+      });
+      expect(dev1Check.status).toBe(401);
+
+      const dev2Check = await prodCtx.app.request('/api/auth/me', {
+        headers: { Authorization: `Bearer ${d2.data.session_token}` },
+      });
+      expect(dev2Check.status).toBe(200);
+    } finally {
+      prodCtx.heartbeat.stop();
+      prodCtx.db.close();
+      fs.rmSync(prodDir, { recursive: true, force: true });
+    }
+  });
 });

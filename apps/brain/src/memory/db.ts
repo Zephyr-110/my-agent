@@ -173,6 +173,18 @@ CREATE TABLE IF NOT EXISTS webauthn_credentials (
   created_at          INTEGER NOT NULL,
   last_used_at        INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id           TEXT PRIMARY KEY,
+  token_hash   TEXT NOT NULL UNIQUE,
+  label        TEXT NOT NULL,
+  auth_method  TEXT NOT NULL CHECK (auth_method IN ('master_token', 'passkey')),
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 `;
 
 export class AgentDatabase {
@@ -981,6 +993,102 @@ export class AgentDatabase {
     const res = this.sqlite
       .prepare('DELETE FROM webauthn_credentials WHERE credential_id = ?')
       .run(credentialId);
+    return res.changes > 0;
+  }
+
+  // --- Per-Device Revocable Auth Sessions ---
+
+  createAuthSession(input: {
+    tokenHash: string;
+    label: string;
+    authMethod: 'master_token' | 'passkey';
+    ttlMs: number;
+  }): {
+    id: string;
+    label: string;
+    auth_method: 'master_token' | 'passkey';
+    created_at: number;
+    last_used_at: number;
+    expires_at: number;
+  } {
+    const id = makeId('auth');
+    const now = nowMs();
+    const expiresAt = now + input.ttlMs;
+    this.sqlite
+      .prepare(
+        `INSERT INTO auth_sessions (id, token_hash, label, auth_method, created_at, last_used_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, input.tokenHash, input.label, input.authMethod, now, now, expiresAt);
+    return {
+      id,
+      label: input.label,
+      auth_method: input.authMethod,
+      created_at: now,
+      last_used_at: now,
+      expires_at: expiresAt,
+    };
+  }
+
+  findActiveAuthSessionByHash(tokenHash: string): {
+    id: string;
+    label: string;
+    auth_method: 'master_token' | 'passkey';
+    created_at: number;
+    last_used_at: number;
+    expires_at: number;
+  } | null {
+    const now = nowMs();
+    const row = this.sqlite
+      .prepare('SELECT id, label, auth_method, created_at, last_used_at, expires_at FROM auth_sessions WHERE token_hash = ? AND expires_at > ?')
+      .get(tokenHash, now) as
+      | {
+          id: string;
+          label: string;
+          auth_method: 'master_token' | 'passkey';
+          created_at: number;
+          last_used_at: number;
+          expires_at: number;
+        }
+      | undefined;
+    if (!row) return null;
+    if (now - row.last_used_at > 60_000) {
+      this.sqlite.prepare('UPDATE auth_sessions SET last_used_at = ? WHERE id = ?').run(now, row.id);
+    }
+    return row;
+  }
+
+  listAuthSessions(): Array<{
+    id: string;
+    label: string;
+    auth_method: 'master_token' | 'passkey';
+    created_at: number;
+    last_used_at: number;
+    expires_at: number;
+  }> {
+    const now = nowMs();
+    this.sqlite.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
+    return this.sqlite
+      .prepare(
+        'SELECT id, label, auth_method, created_at, last_used_at, expires_at FROM auth_sessions ORDER BY last_used_at DESC'
+      )
+      .all() as Array<{
+      id: string;
+      label: string;
+      auth_method: 'master_token' | 'passkey';
+      created_at: number;
+      last_used_at: number;
+      expires_at: number;
+    }>;
+  }
+
+  revokeAuthSession(id: string): boolean {
+    const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  revokeAuthSessionByHash(tokenHash: string): boolean {
+    const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
     return res.changes > 0;
   }
 }

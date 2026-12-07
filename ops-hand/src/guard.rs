@@ -304,6 +304,16 @@ mod tests {
             secret_res,
             GuardDecision::RequiresApproval { ref rule, .. } if rule == "secret_file_access"
         ));
+
+        let glob_secret_res = guard.check_request(
+            "shell.exec",
+            &json!({ "command": "cat /etc/my-ag*/brain.*" }),
+            None,
+        );
+        assert!(matches!(
+            glob_secret_res,
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "secret_file_access"
+        ));
     }
 
     #[test]

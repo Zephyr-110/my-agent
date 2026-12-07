@@ -141,8 +141,8 @@ pub fn default_l3_rules() -> Vec<L3RuleConfig> {
         },
         L3RuleConfig {
             name: "secret_file_access".to_string(),
-            pattern: r"(?i)/etc/my-agent/(brain\.env|hand\.toml)".to_string(),
-            description: "Attempting to access isolated agent secret configuration files".to_string(),
+            pattern: r"(?i)/etc/my-ag\S*|/etc/my-agent\b|\bbrain\.env\b|\bhand\.toml\b".to_string(),
+            description: "Attempting to access isolated agent secret configuration directory or files".to_string(),
         },
         L3RuleConfig {
             name: "power_control".to_string(),

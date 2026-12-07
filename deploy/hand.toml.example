@@ -1,10 +1,18 @@
 # Copy to /etc/my-agent/hand.toml (chmod 0600, owned by root:root)
+# Recommended Linux user & permission setup for kernel-enforced secret isolation:
+#   useradd -r -s /usr/sbin/nologin agent-brain
+#   useradd -m -s /bin/bash agent-ops
+#   chown root:root /etc/my-agent/hand.toml && chmod 0600 /etc/my-agent/hand.toml
+#   chown root:agent-brain /etc/my-agent/brain.env && chmod 0640 /etc/my-agent/brain.env
+# Because agent-ops is neither root nor in group agent-brain, the Linux kernel physically
+# denies shell.exec from reading brain.env or hand.toml even via globs/symlinks/scripts.
 
 socket_path = "/run/my-agent/hand.sock"
 socket_mode = 432 # 0660
 hmac_secret = "REPLACE_WITH_64_HEX_SHARED_SECRET"
 max_output_bytes = 32768
 default_timeout_ms = 30000
+shell_user = "agent-ops"
 
 blocked_paths = [
   "/etc/my-agent/brain.env",

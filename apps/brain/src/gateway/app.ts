@@ -50,12 +50,10 @@ export interface BrainAppDeps {
 }
 
 const SESSION_COOKIE_NAME = 'agent_session';
+const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
 
-export function deriveSessionToken(masterToken: string): string {
-  return crypto
-    .createHmac('sha256', masterToken)
-    .update('my-agent-web-session-v1')
-    .digest('hex');
+export function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
@@ -65,29 +63,99 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function isAuthorizedToken(candidate: string | undefined, masterToken: string): boolean {
+export function isMasterTokenMatch(candidate: string | undefined, masterToken: string): boolean {
   if (!candidate) return false;
   const trimmed = candidate.trim();
   if (!trimmed) return false;
-  return (
-    timingSafeEqualStr(trimmed, masterToken) ||
-    timingSafeEqualStr(trimmed, deriveSessionToken(masterToken))
-  );
+  return timingSafeEqualStr(trimmed, masterToken);
+}
+
+export function isAuthorizedToken(
+  candidate: string | undefined,
+  masterToken: string,
+  db?: AgentDatabase
+): boolean {
+  if (!candidate) return false;
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  if (timingSafeEqualStr(trimmed, masterToken)) {
+    return true;
+  }
+  if (db) {
+    const found = db.findActiveAuthSessionByHash(hashSessionToken(trimmed));
+    return found !== null;
+  }
+  return false;
+}
+
+export function buildAllowedOriginSet(config: BrainConfig): Set<string> {
+  const set = new Set<string>();
+  for (const raw of config.corsAllowedOrigins) {
+    try {
+      set.add(new URL(raw).origin);
+    } catch {
+      if (raw.trim()) set.add(raw.trim());
+    }
+  }
+  return set;
+}
+
+function shouldUseSecureCookie(
+  c: { req: { header: (k: string) => string | undefined; url: string } },
+  config: BrainConfig
+): boolean {
+  if (config.isProduction) return true;
+  if (config.publicBaseUrl.startsWith('https://')) return true;
+  if (c.req.header('x-forwarded-proto') === 'https') return true;
+  return c.req.url.startsWith('https://');
+}
+
+function summarizeUserAgent(ua: string | undefined): string {
+  if (!ua || !ua.trim()) return 'Unknown Client';
+  return ua.trim().slice(0, 80);
 }
 
 export function createBrainApp(deps: BrainAppDeps): Hono {
   const app = new Hono();
   const startedAt = Date.now();
+  const allowedOrigins = buildAllowedOriginSet(deps.config);
 
   app.use(
     '/api/*',
     cors({
-      origin: (origin) => origin || '*',
+      origin: (origin) => {
+        if (!origin) return null;
+        return allowedOrigins.has(origin) ? origin : null;
+      },
       credentials: true,
       allowHeaders: ['Content-Type', 'Authorization'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
+
+  const issueDeviceSession = (
+    c: Parameters<typeof setCookie>[0],
+    authMethod: 'master_token' | 'passkey',
+    labelSuffix?: string
+  ) => {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const uaLabel = summarizeUserAgent(c.req.header('user-agent'));
+    const label = labelSuffix ? `${labelSuffix} · ${uaLabel}` : uaLabel;
+    const session = deps.db.createAuthSession({
+      tokenHash: hashSessionToken(rawToken),
+      label,
+      authMethod,
+      ttlMs: SESSION_TTL_SEC * 1000,
+    });
+    setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+      httpOnly: true,
+      secure: shouldUseSecureCookie(c, deps.config),
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: SESSION_TTL_SEC,
+    });
+    return { sessionToken: rawToken, sessionId: session.id };
+  };
 
   // Unified health check (both /healthz for Rust Watchdog & /api/healthz per API doc)
   const healthHandler = (c: { json: (data: unknown, status?: number) => Response }) => {
@@ -113,24 +181,26 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         400
       );
     }
-    if (!isAuthorizedToken(parsed.data.token, deps.config.masterToken)) {
+    if (!isMasterTokenMatch(parsed.data.token, deps.config.masterToken)) {
       return c.json(
         { ok: false, error: { code: 'UNAUTHORIZED', message: 'Invalid Master Token' } },
         401
       );
     }
-    const sessionToken = deriveSessionToken(deps.config.masterToken);
-    setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30,
-    });
-    return c.json({ ok: true, data: { session_token: sessionToken } });
+    const { sessionToken, sessionId } = issueDeviceSession(c, 'master_token');
+    return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } });
   });
 
   app.post('/api/auth/logout', (c) => {
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    const authHeader = c.req.header('Authorization');
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+    if (bearer) deps.db.revokeAuthSessionByHash(hashSessionToken(bearer));
+    if (cookieToken) deps.db.revokeAuthSessionByHash(hashSessionToken(cookieToken));
+    deleteCookie(c, SESSION_COOKIE_NAME, {
+      path: '/',
+      secure: shouldUseSecureCookie(c, deps.config),
+    });
     return c.json({ ok: true, data: { logged_out: true } });
   });
 
@@ -178,16 +248,14 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         authenticatorData: body.authenticatorData,
         signature: body.signature,
       });
-      const sessionToken = deriveSessionToken(deps.config.masterToken);
-      setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-        httpOnly: true,
-        sameSite: 'Lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 30,
-      });
+      const { sessionToken, sessionId } = issueDeviceSession(c, 'passkey', verified.label);
       return c.json({
         ok: true,
-        data: { session_token: sessionToken, credential_id: verified.credential_id },
+        data: {
+          session_token: sessionToken,
+          session_id: sessionId,
+          credential_id: verified.credential_id,
+        },
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -214,8 +282,8 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
 
     if (
-      !isAuthorizedToken(bearer, deps.config.masterToken) &&
-      !isAuthorizedToken(cookieToken, deps.config.masterToken)
+      !isAuthorizedToken(bearer, deps.config.masterToken, deps.db) &&
+      !isAuthorizedToken(cookieToken, deps.config.masterToken, deps.db)
     ) {
       return c.json(
         { ok: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } },
@@ -226,13 +294,47 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
   });
 
   app.get('/api/auth/me', (c) => {
+    const authHeader = c.req.header('Authorization');
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+    const activeToken = bearer || cookieToken;
+    const session = activeToken
+      ? deps.db.findActiveAuthSessionByHash(hashSessionToken(activeToken))
+      : null;
     return c.json({
       ok: true,
       data: {
         authenticated: true,
-        ws_token: deriveSessionToken(deps.config.masterToken),
+        session_id: session?.id ?? null,
       },
     });
+  });
+
+  // --- Per-Device Auth Session Management (Single-Device Revocation) ---
+  app.get('/api/auth/sessions', (c) => {
+    const authHeader = c.req.header('Authorization');
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+    const activeToken = bearer || cookieToken;
+    const current = activeToken
+      ? deps.db.findActiveAuthSessionByHash(hashSessionToken(activeToken))
+      : null;
+    const sessions = deps.db.listAuthSessions().map((s) => ({
+      ...s,
+      is_current: current ? s.id === current.id : false,
+    }));
+    return c.json({ ok: true, data: sessions });
+  });
+
+  app.delete('/api/auth/sessions/:id', (c) => {
+    const revoked = deps.db.revokeAuthSession(c.req.param('id'));
+    if (!revoked) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Auth session not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: { revoked: true } });
   });
 
   // --- Authenticated Passkey Management ---

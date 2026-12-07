@@ -33,10 +33,30 @@ interface PendingToolApprovalCheckpoint {
   input: Record<string, unknown>;
 }
 
+interface ToolResultPartItem {
+  type: 'tool-result';
+  toolCallId: string;
+  toolName: string;
+  output: { type: 'json'; value: unknown };
+}
+
+interface QueuedToolCall {
+  toolCallId: string;
+  toolName: string;
+  input: Record<string, unknown>;
+}
+
 interface TaskCheckpoint {
   messages: ModelMessage[];
   pendingTool?: PendingToolApprovalCheckpoint;
+  completedToolResults?: ToolResultPartItem[];
+  remainingToolCalls?: QueuedToolCall[];
   recordedToolCalls?: RecordedToolCall[];
+}
+
+interface RestoredTurnState {
+  completedToolResults: ToolResultPartItem[];
+  remainingToolCalls: QueuedToolCall[];
 }
 
 class ApprovalPauseSignal extends Error {
@@ -296,21 +316,18 @@ export class RuntimeEngine {
       return;
     }
 
-    // Append tool-result message to restored checkpoint and continue LLM state machine!
-    const resumedMessages: ModelMessage[] = [
-      ...checkpoint.messages,
-      {
-        role: 'tool',
-        content: [
-          {
-            type: 'tool-result',
-            toolCallId: pending.toolCallId,
-            toolName: pending.toolName,
-            output: { type: 'json', value: toolOutput as never },
-          },
-        ],
-      },
+    // Combine previously completed tool results from the same turn + this approved/rejected tool result
+    const pendingResult: ToolResultPartItem = {
+      type: 'tool-result',
+      toolCallId: pending.toolCallId,
+      toolName: pending.toolName,
+      output: { type: 'json', value: toolOutput },
+    };
+    const combinedResults: ToolResultPartItem[] = [
+      ...(checkpoint.completedToolResults ?? []),
+      pendingResult,
     ];
+    const remainingToolCalls: QueuedToolCall[] = checkpoint.remainingToolCalls ?? [];
 
     const resumedToolCalls: RecordedToolCall[] = [
       ...(checkpoint.recordedToolCalls ?? []),
@@ -325,15 +342,36 @@ export class RuntimeEngine {
       },
     ];
 
+    const resumedMessages: ModelMessage[] = [...checkpoint.messages];
+    if (remainingToolCalls.length === 0) {
+      resumedMessages.push({
+        role: 'tool',
+        content: combinedResults as never,
+      });
+    }
+
     this.db.updateTask(task.id, {
       status: 'RUNNING',
       checkpoint_json: JSON.stringify({
         messages: resumedMessages,
+        ...(remainingToolCalls.length > 0
+          ? {
+              completedToolResults: combinedResults,
+              remainingToolCalls,
+            }
+          : {}),
         recordedToolCalls: resumedToolCalls,
       }),
     });
 
-    await this.executeTask(task.id, resumedMessages, resumedToolCalls);
+    await this.executeTask(
+      task.id,
+      resumedMessages,
+      resumedToolCalls,
+      remainingToolCalls.length > 0
+        ? { completedToolResults: combinedResults, remainingToolCalls }
+        : undefined
+    );
   }
 
   /**
@@ -342,7 +380,8 @@ export class RuntimeEngine {
   async executeTask(
     taskId: string,
     restoredMessages?: ModelMessage[],
-    restoredToolCalls?: RecordedToolCall[]
+    restoredToolCalls?: RecordedToolCall[],
+    restoredTurnState?: RestoredTurnState
   ): Promise<void> {
     let task = this.db.getTask(taskId);
     if (!task) return;
@@ -435,6 +474,23 @@ export class RuntimeEngine {
       const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
       let finalText = '';
 
+      // If resuming mid-turn with remaining tool calls queued after the approved tool,
+      // finish executing them first so the `role: 'tool'` message has ALL tool_call_ids!
+      if (restoredTurnState && restoredTurnState.remainingToolCalls.length > 0) {
+        const resumeOutcome = await this.executeTurnToolCalls({
+          task,
+          messages,
+          toolCalls: restoredTurnState.remainingToolCalls,
+          initialResults: restoredTurnState.completedToolResults,
+          executors,
+          recordedToolCalls,
+          abortSignal: controller.signal,
+        });
+        if (resumeOutcome.stopped) {
+          return;
+        }
+      }
+
       while (true) {
         if (controller.signal.aborted) {
           throw new Error('TASK_ABORTED');
@@ -525,160 +581,18 @@ export class RuntimeEngine {
         }
         messages.push({ role: 'assistant', content: assistantParts as never });
 
-        const toolResultParts: Array<{
-          type: 'tool-result';
-          toolCallId: string;
-          toolName: string;
-          output: { type: 'json'; value: unknown };
-        }> = [];
-
-        for (const tc of stepResult.toolCalls) {
-          const nextStep = this.db.getTask(task.id)!.step_count + 1;
-          const updatedStepTask = this.db.updateTask(task.id, { step_count: nextStep })!;
-          this.broadcastTaskStatus(updatedStepTask, `Step ${nextStep}/${updatedStepTask.max_steps}: ${tc.toolName}`);
-
-          this.wsHub.broadcast({
-            type: 'chat.tool_call',
-            payload: {
-              session_id: task.session_id,
-              task_id: task.id,
-              tool: tc.toolName,
-              status: 'started',
-              summary: JSON.stringify(tc.input).slice(0, 160),
-            },
-          });
-
-          const executor = executors[tc.toolName];
-          if (!executor) {
-            toolResultParts.push({
-              type: 'tool-result',
-              toolCallId: tc.toolCallId,
-              toolName: tc.toolName,
-              output: { type: 'json', value: { error: `Unknown or forbidden tool: ${tc.toolName}` } },
-            });
-            continue;
-          }
-
-          try {
-            const output = await executor(tc.input, tc.toolCallId);
-            // Reset repeated-error counter on success
-            this.db.updateTask(task.id, { last_error_sig: null, same_error_count: 0 });
-            const summaryStr = JSON.stringify(output).slice(0, 160);
-            recordedToolCalls.push({
-              tool: tc.toolName,
-              input: tc.input,
-              status: 'completed',
-              summary: summaryStr,
-            });
-            this.wsHub.broadcast({
-              type: 'chat.tool_call',
-              payload: {
-                session_id: task.session_id,
-                task_id: task.id,
-                tool: tc.toolName,
-                status: 'completed',
-                summary: summaryStr,
-              },
-            });
-            toolResultParts.push({
-              type: 'tool-result',
-              toolCallId: tc.toolCallId,
-              toolName: tc.toolName,
-              output: { type: 'json', value: output },
-            });
-          } catch (err) {
-            if (err instanceof ApprovalPauseSignal) {
-              recordedToolCalls.push({
-                tool: tc.toolName,
-                input: tc.input,
-                status: 'waiting_approval',
-                summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
-                approval_id: err.approvalId,
-              });
-              // Persist checkpoint and SUSPEND coroutine cleanly!
-              const cp: TaskCheckpoint = {
-                messages,
-                pendingTool: err.pendingTool,
-                recordedToolCalls,
-              };
-              const waitingTask = this.db.updateTask(task.id, {
-                status: 'WAITING_APPROVAL',
-                checkpoint_json: JSON.stringify(cp),
-                result_summary: `Waiting for approval ${err.approvalId} (${err.rule})`,
-              })!;
-              this.wsHub.broadcast({
-                type: 'chat.tool_call',
-                payload: {
-                  session_id: task.session_id,
-                  task_id: task.id,
-                  tool: tc.toolName,
-                  status: 'waiting_approval',
-                  summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
-                },
-              });
-              this.broadcastTaskStatus(
-                waitingTask,
-                `Suspended awaiting approval ${err.approvalId}`
-              );
-              return;
-            }
-
-            // Repeated-error circuit breaker check
-            const errMsg = err instanceof Error ? err.message : String(err);
-            recordedToolCalls.push({
-              tool: tc.toolName,
-              input: tc.input,
-              status: 'error',
-              summary: errMsg.slice(0, 160),
-            });
-            const sig = `${tc.toolName}:${errMsg.slice(0, 120)}`;
-            const snap = this.db.getTask(task.id)!;
-            const count = snap.last_error_sig === sig ? snap.same_error_count + 1 : 1;
-            this.db.updateTask(task.id, { last_error_sig: sig, same_error_count: count });
-
-            this.wsHub.broadcast({
-              type: 'chat.tool_call',
-              payload: {
-                session_id: task.session_id,
-                task_id: task.id,
-                tool: tc.toolName,
-                status: 'error',
-                summary: errMsg.slice(0, 160),
-              },
-            });
-
-            if (count >= SAME_ERROR_CIRCUIT_THRESHOLD) {
-              const breakerMsg = `触发重复报错熔断（连续 ${count} 次相同错误 \`${sig}\`），已中止任务并告警。`;
-              this.db.addMessage({
-                sessionId: task.session_id,
-                role: 'assistant',
-                content: breakerMsg,
-              });
-              const failed = this.db.updateTask(task.id, {
-                status: 'FAILED',
-                result_summary: breakerMsg,
-              })!;
-              this.broadcastTaskStatus(failed, breakerMsg);
-              void this.notify.send({
-                title: '[熔断告警] 任务重复报错中止',
-                message: breakerMsg,
-                priority: 4,
-                tags: ['rotating_light'],
-                clickPath: '/chat',
-              });
-              return;
-            }
-
-            toolResultParts.push({
-              type: 'tool-result',
-              toolCallId: tc.toolCallId,
-              toolName: tc.toolName,
-              output: { type: 'json', value: { error: errMsg } },
-            });
-          }
+        const turnOutcome = await this.executeTurnToolCalls({
+          task,
+          messages,
+          toolCalls: stepResult.toolCalls,
+          initialResults: [],
+          executors,
+          recordedToolCalls,
+          abortSignal: controller.signal,
+        });
+        if (turnOutcome.stopped) {
+          return;
         }
-
-        messages.push({ role: 'tool', content: toolResultParts as never });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -712,6 +626,181 @@ export class RuntimeEngine {
     } finally {
       this.runningControllers.delete(taskId);
     }
+  }
+
+  /**
+   * Executes a turn's tool calls sequentially, preserving `completedToolResults` and
+   * `remainingToolCalls` inside `checkpoint_json` whenever an L3 approval pauses mid-turn.
+   */
+  private async executeTurnToolCalls(params: {
+    task: TaskRecord;
+    messages: ModelMessage[];
+    toolCalls: QueuedToolCall[];
+    initialResults: ToolResultPartItem[];
+    executors: Record<
+      string,
+      (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>
+    >;
+    recordedToolCalls: RecordedToolCall[];
+    abortSignal: AbortSignal;
+  }): Promise<{ stopped: boolean }> {
+    const { task, messages, toolCalls, executors, recordedToolCalls, abortSignal } = params;
+    const toolResultParts: ToolResultPartItem[] = [...params.initialResults];
+
+    for (let i = 0; i < toolCalls.length; i += 1) {
+      if (abortSignal.aborted) {
+        throw new Error('TASK_ABORTED');
+      }
+      const tc = toolCalls[i]!;
+      const nextStep = this.db.getTask(task.id)!.step_count + 1;
+      const updatedStepTask = this.db.updateTask(task.id, { step_count: nextStep })!;
+      this.broadcastTaskStatus(
+        updatedStepTask,
+        `Step ${nextStep}/${updatedStepTask.max_steps}: ${tc.toolName}`
+      );
+
+      this.wsHub.broadcast({
+        type: 'chat.tool_call',
+        payload: {
+          session_id: task.session_id,
+          task_id: task.id,
+          tool: tc.toolName,
+          status: 'started',
+          summary: JSON.stringify(tc.input).slice(0, 160),
+        },
+      });
+
+      const executor = executors[tc.toolName];
+      if (!executor) {
+        toolResultParts.push({
+          type: 'tool-result',
+          toolCallId: tc.toolCallId,
+          toolName: tc.toolName,
+          output: { type: 'json', value: { error: `Unknown or forbidden tool: ${tc.toolName}` } },
+        });
+        continue;
+      }
+
+      try {
+        const output = await executor(tc.input, tc.toolCallId);
+        this.db.updateTask(task.id, { last_error_sig: null, same_error_count: 0 });
+        const summaryStr = JSON.stringify(output).slice(0, 160);
+        recordedToolCalls.push({
+          tool: tc.toolName,
+          input: tc.input,
+          status: 'completed',
+          summary: summaryStr,
+        });
+        this.wsHub.broadcast({
+          type: 'chat.tool_call',
+          payload: {
+            session_id: task.session_id,
+            task_id: task.id,
+            tool: tc.toolName,
+            status: 'completed',
+            summary: summaryStr,
+          },
+        });
+        toolResultParts.push({
+          type: 'tool-result',
+          toolCallId: tc.toolCallId,
+          toolName: tc.toolName,
+          output: { type: 'json', value: output },
+        });
+      } catch (err) {
+        if (err instanceof ApprovalPauseSignal) {
+          recordedToolCalls.push({
+            tool: tc.toolName,
+            input: tc.input,
+            status: 'waiting_approval',
+            summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
+            approval_id: err.approvalId,
+          });
+          // Persist ALL completed results + pending tool + remaining queued calls for safe resume!
+          const cp: TaskCheckpoint = {
+            messages,
+            pendingTool: err.pendingTool,
+            completedToolResults: toolResultParts,
+            remainingToolCalls: toolCalls.slice(i + 1),
+            recordedToolCalls,
+          };
+          const waitingTask = this.db.updateTask(task.id, {
+            status: 'WAITING_APPROVAL',
+            checkpoint_json: JSON.stringify(cp),
+            result_summary: `Waiting for approval ${err.approvalId} (${err.rule})`,
+          })!;
+          this.wsHub.broadcast({
+            type: 'chat.tool_call',
+            payload: {
+              session_id: task.session_id,
+              task_id: task.id,
+              tool: tc.toolName,
+              status: 'waiting_approval',
+              summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
+            },
+          });
+          this.broadcastTaskStatus(waitingTask, `Suspended awaiting approval ${err.approvalId}`);
+          return { stopped: true };
+        }
+
+        // Repeated-error circuit breaker check
+        const errMsg = err instanceof Error ? err.message : String(err);
+        recordedToolCalls.push({
+          tool: tc.toolName,
+          input: tc.input,
+          status: 'error',
+          summary: errMsg.slice(0, 160),
+        });
+        const sig = `${tc.toolName}:${errMsg.slice(0, 120)}`;
+        const snap = this.db.getTask(task.id)!;
+        const count = snap.last_error_sig === sig ? snap.same_error_count + 1 : 1;
+        this.db.updateTask(task.id, { last_error_sig: sig, same_error_count: count });
+
+        this.wsHub.broadcast({
+          type: 'chat.tool_call',
+          payload: {
+            session_id: task.session_id,
+            task_id: task.id,
+            tool: tc.toolName,
+            status: 'error',
+            summary: errMsg.slice(0, 160),
+          },
+        });
+
+        if (count >= SAME_ERROR_CIRCUIT_THRESHOLD) {
+          const breakerMsg = `触发重复报错熔断（连续 ${count} 次相同错误 \`${sig}\`），已中止任务并告警。`;
+          this.db.addMessage({
+            sessionId: task.session_id,
+            role: 'assistant',
+            content: breakerMsg,
+            toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+          });
+          const failed = this.db.updateTask(task.id, {
+            status: 'FAILED',
+            result_summary: breakerMsg,
+          })!;
+          this.broadcastTaskStatus(failed, breakerMsg);
+          void this.notify.send({
+            title: '[熔断告警] 任务重复报错中止',
+            message: breakerMsg,
+            priority: 4,
+            tags: ['rotating_light'],
+            clickPath: '/chat',
+          });
+          return { stopped: true };
+        }
+
+        toolResultParts.push({
+          type: 'tool-result',
+          toolCallId: tc.toolCallId,
+          toolName: tc.toolName,
+          output: { type: 'json', value: { error: errMsg } },
+        });
+      }
+    }
+
+    messages.push({ role: 'tool', content: toolResultParts as never });
+    return { stopped: false };
   }
 
   private async handleDirectShellCommand(task: TaskRecord, command: string): Promise<void> {

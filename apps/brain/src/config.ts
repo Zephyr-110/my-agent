@@ -4,6 +4,7 @@ import path from 'node:path';
 export interface BrainConfig {
   port: number;
   host: string;
+  isProduction: boolean;
   dataDir: string;
   dbPath: string;
   memoriesDir: string;
@@ -18,6 +19,7 @@ export interface BrainConfig {
   ntfyTopic: string | null;
   ntfyToken: string | null;
   publicBaseUrl: string;
+  corsAllowedOrigins: string[];
   douyinCliBin: string;
   heartbeatIntervalMs: number;
   dreamHourLocal: number;
@@ -101,9 +103,44 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
           ? '127.0.0.1:18791'
           : null;
 
+  const isProduction = overrides.isProduction ?? process.env.NODE_ENV === 'production';
+  const publicBaseUrl =
+    overrides.publicBaseUrl ?? (process.env.PUBLIC_BASE_URL || 'http://localhost:5173');
+
+  const envOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const defaultOrigins = new Set<string>();
+  try {
+    defaultOrigins.add(new URL(publicBaseUrl).origin);
+  } catch {
+    // ignore malformed URL
+  }
+  for (const o of envOrigins) {
+    try {
+      defaultOrigins.add(new URL(o).origin);
+    } catch {
+      defaultOrigins.add(o);
+    }
+  }
+  // Capacitor Android WebView uses https://localhost (configured in capacitor.config.ts)
+  if (process.env.ALLOW_CAPACITOR_ORIGINS !== 'false') {
+    defaultOrigins.add('https://localhost');
+    defaultOrigins.add('capacitor://localhost');
+  }
+  if (!isProduction) {
+    defaultOrigins.add('http://localhost:5173');
+    defaultOrigins.add('http://127.0.0.1:5173');
+    defaultOrigins.add('http://localhost:8787');
+    defaultOrigins.add('http://127.0.0.1:8787');
+  }
+
   return {
     port: overrides.port ?? Number(process.env.PORT || 8787),
     host: overrides.host ?? (process.env.HOST || '127.0.0.1'),
+    isProduction,
     dataDir,
     dbPath: overrides.dbPath ?? (process.env.AGENT_DB_PATH || path.join(dataDir, 'agent.db')),
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
@@ -123,9 +160,8 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     ntfyUrl: overrides.ntfyUrl ?? (process.env.NTFY_URL || null),
     ntfyTopic: overrides.ntfyTopic ?? (process.env.NTFY_TOPIC || null),
     ntfyToken: overrides.ntfyToken ?? (process.env.NTFY_TOKEN || null),
-    publicBaseUrl:
-      overrides.publicBaseUrl ??
-      (process.env.PUBLIC_BASE_URL || 'http://localhost:5173'),
+    publicBaseUrl,
+    corsAllowedOrigins: overrides.corsAllowedOrigins ?? Array.from(defaultOrigins),
     douyinCliBin:
       overrides.douyinCliBin ?? (process.env.DOUYIN_CLI_BIN || 'douyin-cli'),
     heartbeatIntervalMs:

@@ -18,7 +18,10 @@ Environment=HAND_SOCKET_PATH=/run/my-agent/hand.sock
 ExecStart=/usr/bin/node /opt/my-agent/brain/dist/index.js
 Restart=on-failure
 RestartSec=5
-MemoryMax=300M
+# agent-brain stays ~120-180MB idle, while serialized heavy social CLI tasks
+# (Douyin CLI / headless browser) share this cgroup transiently.
+MemoryHigh=512M
+MemoryMax=1G
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/my-agent /etc/my-agent/brain.env /run/my-agent

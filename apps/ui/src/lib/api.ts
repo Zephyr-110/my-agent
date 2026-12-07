@@ -30,6 +30,16 @@ export interface PasskeyCredentialMeta {
   last_used_at: number | null;
 }
 
+export interface AuthSessionMeta {
+  id: string;
+  label: string;
+  auth_method: 'master_token' | 'passkey';
+  created_at: number;
+  last_used_at: number;
+  expires_at: number;
+  is_current: boolean;
+}
+
 export interface SocialAdapterStatusDto {
   x: { mode: 'oauth2' | 'oauth1' | 'simulated'; configured: boolean; can_read_mentions: boolean };
   douyin: { mode: 'cli' | 'simulated'; configured: boolean; cli_bin: string; busy: boolean };
@@ -113,8 +123,16 @@ export const api = {
     setStoredToken('');
   },
 
-  me(): Promise<{ authenticated: boolean; ws_token: string }> {
+  me(): Promise<{ authenticated: boolean; session_id: string | null }> {
     return request('/api/auth/me');
+  },
+
+  listAuthSessions(): Promise<AuthSessionMeta[]> {
+    return request('/api/auth/sessions');
+  },
+
+  revokeAuthSession(id: string): Promise<{ revoked: boolean }> {
+    return request(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   passkeyStatus(): Promise<{ enabled: boolean; count: number }> {

@@ -12,8 +12,11 @@ RuntimeDirectoryMode=0750
 ExecStart=/opt/my-agent/bin/ops-hand --config /etc/my-agent/hand.toml
 Restart=always
 RestartSec=3
-MemoryMax=64M
-CPUQuota=50%
+# ops-hand itself uses ~15MB RSS, but child processes spawned via shell.exec
+# (apt, docker CLI, scripts, etc.) share this cgroup. Give 1G ceiling so OOM
+# Killer never kills ops-hand or valid ops commands on the 2C4G VPS.
+MemoryHigh=768M
+MemoryMax=1G
 Environment=RUST_LOG=info
 
 [Install]

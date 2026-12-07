@@ -34,6 +34,12 @@ async fn main() {
         });
 
     let cfg = HandConfig::load(config_path.as_deref());
+    #[cfg(unix)]
+    if unsafe { libc::geteuid() } == 0 && cfg.shell_user.as_deref().unwrap_or("").trim().is_empty() {
+        tracing::warn!(
+            "ops-hand is running as root without shell_user configured! Set shell_user = \"agent-ops\" in hand.toml so OS permissions enforce /etc/my-agent secret isolation."
+        );
+    }
     let watchdog_cfg = cfg.watchdog.clone();
     let state = Arc::new(HandServerState::new(cfg));
 

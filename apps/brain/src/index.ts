@@ -8,7 +8,12 @@ import { NotifyAdapter } from './adapters/notify.js';
 import { SocialAdapter } from './adapters/social.js';
 import { ApprovalService } from './approval/service.js';
 import { type BrainConfig, loadConfig } from './config.js';
-import { type BrainAppDeps, createBrainApp, isAuthorizedToken } from './gateway/app.js';
+import {
+  type BrainAppDeps,
+  buildAllowedOriginSet,
+  createBrainApp,
+  isAuthorizedToken,
+} from './gateway/app.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
 import { AgentDatabase } from './memory/db.js';
@@ -82,9 +87,19 @@ export function attachWebSocketServer(
 ): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
 
+  const allowedOrigins = buildAllowedOriginSet(ctx.config);
+
   server.on('upgrade', (req, socket, head) => {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     if (reqUrl.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+
+    // Enforce strict Origin allowlist to prevent Cross-Site WebSocket Hijacking
+    const originHeader = req.headers.origin;
+    if (originHeader && !allowedOrigins.has(originHeader)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
@@ -97,9 +112,9 @@ export function attachWebSocketServer(
     const cookieToken = cookieMatch?.[1];
 
     const ok =
-      isAuthorizedToken(tokenQuery, ctx.config.masterToken) ||
-      isAuthorizedToken(bearer, ctx.config.masterToken) ||
-      isAuthorizedToken(cookieToken, ctx.config.masterToken);
+      isAuthorizedToken(tokenQuery, ctx.config.masterToken, ctx.db) ||
+      isAuthorizedToken(bearer, ctx.config.masterToken, ctx.db) ||
+      isAuthorizedToken(cookieToken, ctx.config.masterToken, ctx.db);
 
     if (!ok) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');

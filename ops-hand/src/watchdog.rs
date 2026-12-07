@@ -172,6 +172,17 @@ async fn restart_systemd_service(service: &str) -> bool {
     }
 }
 
+pub fn slice_utf8_tail(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut start = s.len().saturating_sub(max_bytes);
+    while start < s.len() && !s.is_char_boundary(start) {
+        start += 1;
+    }
+    s[start..].to_string()
+}
+
 async fn capture_journal_tail(service: &str) -> String {
     #[cfg(unix)]
     {
@@ -181,12 +192,8 @@ async fn capture_journal_tail(service: &str) -> String {
             .await
         {
             Ok(out) => {
-                let s = String::from_utf8_lossy(&out.stdout).to_string();
-                if s.len() > 1500 {
-                    s[s.len() - 1500..].to_string()
-                } else {
-                    s
-                }
+                let s = String::from_utf8_lossy(&out.stdout);
+                slice_utf8_tail(&s, 1500)
             }
             Err(e) => format!("(failed to collect journalctl: {})", e),
         }
@@ -290,5 +297,19 @@ mod tests {
         assert_eq!(tracker.record_failure(460), WatchdogAction::None);
         tracker.record_success();
         assert!(!tracker.is_storm_halted());
+    }
+
+    #[test]
+    fn slices_multibyte_utf8_chinese_logs_without_panicking() {
+        // Test every byte alignment (0, 1, 2) inside 3-byte UTF-8 Chinese characters
+        let base = "主脑日志告警测试：进程异常退出，准备重启。".repeat(80);
+        for prefix in ["", "a", "ab"] {
+            let input = format!("{}{}", prefix, base);
+            assert!(input.len() > 1500);
+            let tail = slice_utf8_tail(&input, 1500);
+            assert!(tail.len() <= 1500);
+            assert!(!tail.is_empty());
+            assert!(input.ends_with(&tail));
+        }
     }
 }

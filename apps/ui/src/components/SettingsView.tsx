@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Fingerprint, KeyRound, Plus, Save, Sliders, Trash2 } from 'lucide-react';
+import { Fingerprint, KeyRound, Laptop, Plus, Save, Sliders, Trash2 } from 'lucide-react';
 import type {
   LlmProtocol,
   LlmProviderPublicDto,
   LlmRole,
   LlmRoleRouteDto,
 } from '@my-agent/shared';
-import { api, type PasskeyCredentialMeta } from '../lib/api';
+import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 
 const ROLES: Array<{ role: LlmRole; label: string; desc: string }> = [
@@ -20,6 +20,7 @@ export function SettingsView() {
   const [providers, setProviders] = useState<LlmProviderPublicDto[]>([]);
   const [routes, setRoutes] = useState<LlmRoleRouteDto[]>([]);
   const [passkeys, setPasskeys] = useState<PasskeyCredentialMeta[]>([]);
+  const [authSessions, setAuthSessions] = useState<AuthSessionMeta[]>([]);
   const [passkeyLabel, setPasskeyLabel] = useState('本机 Passkey');
   const [msg, setMsg] = useState('');
 
@@ -107,11 +108,12 @@ export function SettingsView() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.getModelSettings(), api.listPasskeys()])
-      .then(([modelsData, pks]) => {
+    Promise.all([api.getModelSettings(), api.listPasskeys(), api.listAuthSessions()])
+      .then(([modelsData, pks, sessions]) => {
         if (cancelled) return;
         applyModelData(modelsData);
         setPasskeys(pks);
+        setAuthSessions(sessions);
       })
       .catch(() => {});
     return () => {
@@ -120,9 +122,14 @@ export function SettingsView() {
   }, []);
 
   const refreshAll = async () => {
-    const [modelsData, pks] = await Promise.all([api.getModelSettings(), api.listPasskeys()]);
+    const [modelsData, pks, sessions] = await Promise.all([
+      api.getModelSettings(),
+      api.listPasskeys(),
+      api.listAuthSessions(),
+    ]);
     applyModelData(modelsData);
     setPasskeys(pks);
+    setAuthSessions(sessions);
   };
 
   const handleSaveProvider = async (e: React.FormEvent) => {
@@ -174,6 +181,12 @@ export function SettingsView() {
   const handleDeletePasskey = async (id: string) => {
     await api.deletePasskey(id);
     setMsg('Passkey 凭据已吊销');
+    await refreshAll();
+  };
+
+  const handleRevokeSession = async (id: string) => {
+    await api.revokeAuthSession(id);
+    setMsg('目标设备会话已单点吊销');
     await refreshAll();
   };
 
@@ -426,6 +439,53 @@ export function SettingsView() {
                   onClick={() => void handleDeletePasskey(pk.credential_id)}
                   className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                   title="吊销 Passkey"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Active Per-Device Sessions */}
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+        <div>
+          <div className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
+            <Laptop className="h-4 w-4 text-sky-400" />
+            已登录设备会话 ({authSessions.length})
+          </div>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            每台设备签发独立随机 Session Token（SQLite 仅存 SHA-256 哈希），支持随时单点踢出
+          </p>
+        </div>
+        {authSessions.length > 0 && (
+          <div className="space-y-2">
+            {authSessions.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-zinc-100 truncate">{s.label}</span>
+                    {s.is_current && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-mono">
+                        当前设备
+                      </span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono">
+                      {s.auth_method}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500 font-mono">
+                    最近活跃：{new Date(s.last_used_at).toLocaleString()}
+                  </div>
+                </div>
+                <button
+                  onClick={() => void handleRevokeSession(s.id)}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer shrink-0"
+                  title="单点踢出该设备"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
