@@ -172,6 +172,7 @@ async fn restart_systemd_service(service: &str) -> bool {
     }
 }
 
+#[allow(dead_code)]
 pub fn slice_utf8_tail(s: &str, max_bytes: usize) -> String {
     if s.len() <= max_bytes {
         return s.to_string();

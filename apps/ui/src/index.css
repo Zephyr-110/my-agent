@@ -1,11 +1,77 @@
 @import "tailwindcss";
 
+:root {
+  --bg-canvas: #fffdf9;
+  --bg-sidebar: #faf2e8;
+  --bg-card: #ffffff;
+  --bg-soft: #fcf6ee;
+  --bg-hover: #f5e9db;
+  --border: #f0e4d7;
+  --border-strong: #e4d1be;
+
+  --text-primary: #2b211b;
+  --text-secondary: #7a6b61;
+  --text-muted: #a8998f;
+
+  --coral: #ee7e73;
+  --coral-hover: #e06b60;
+  --coral-soft: #fff1ef;
+  --coral-border: #fad3ce;
+
+  --gold: #f2b84b;
+  --gold-deep: #b87c14;
+  --gold-soft: #fff6e0;
+  --gold-border: #f5dfa4;
+
+  --mint: #3ead7b;
+  --mint-soft: #e9f8f0;
+  --mint-border: #bfead4;
+
+  --danger: #dc534e;
+  --danger-soft: #fdecec;
+  --danger-border: #f7c5c3;
+
+  --terminal-bg: #241e1b;
+  --terminal-header: #2e2622;
+  --terminal-border: #3a312c;
+  --terminal-text: #faf6f0;
+  --terminal-muted: #a8998f;
+
+  --shadow-card: 0 8px 30px rgba(140, 102, 72, 0.08);
+  --shadow-soft: 0 4px 16px rgba(140, 102, 72, 0.06);
+  color-scheme: light;
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.02em;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: var(--coral-soft);
+    color: var(--text-primary);
   }
 
   ::-webkit-scrollbar {
@@ -16,10 +82,196 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(113, 113, 122, 0.35);
+    background: #e4d4c3;
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(161, 161, 170, 0.55);
+    background: #d3bda7;
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.muse-canvas-glow {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% -10%, rgba(255, 224, 214, 0.48), transparent 72%),
+    radial-gradient(circle at 92% 8%, rgba(255, 242, 209, 0.42), transparent 38%);
+}
+
+.muse-login-bg {
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(255, 222, 212, 0.55), transparent 68%),
+    radial-gradient(circle at 85% 90%, rgba(255, 240, 206, 0.45), transparent 45%),
+    linear-gradient(180deg, #fffdf9 0%, #fff3ee 100%);
+}
+
+.muse-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.muse-card-soft {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+}
+
+/* Coco transparent mascot lively spring physics */
+@keyframes coco-idle-breathe {
+  0%,
+  100% {
+    transform: translateY(0px) scaleX(1) scaleY(1) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) scaleX(0.985) scaleY(1.028) rotate(-1.6deg);
+  }
+  50% {
+    transform: translateY(0.5px) scaleX(1.02) scaleY(0.978) rotate(0deg);
+  }
+  75% {
+    transform: translateY(-2px) scaleX(0.985) scaleY(1.025) rotate(2deg);
+  }
+}
+
+@keyframes coco-working-hop {
+  0%,
+  100% {
+    transform: translateY(0px) scaleX(1.06) scaleY(0.93);
+  }
+  40% {
+    transform: translateY(-6px) scaleX(0.95) scaleY(1.06);
+  }
+  65% {
+    transform: translateY(-2px) scaleX(1.02) scaleY(0.98);
+  }
+}
+
+@keyframes coco-waiting-sway {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  75% {
+    transform: translateY(-2px) rotate(6deg);
+  }
+}
+
+@keyframes coco-alert-shake {
+  0%,
+  100% {
+    transform: translateX(0px) rotate(0deg);
+  }
+  20% {
+    transform: translateX(-2.5px) rotate(-3.5deg);
+  }
+  40% {
+    transform: translateX(2.5px) rotate(3.5deg);
+  }
+  60% {
+    transform: translateX(-2px) rotate(-2.5deg);
+  }
+  80% {
+    transform: translateX(2px) rotate(2.5deg);
+  }
+}
+
+@keyframes coco-jelly-bounce {
+  0% {
+    transform: translateY(0px) scaleX(1) scaleY(1);
+  }
+  18% {
+    transform: translateY(2px) scaleX(1.16) scaleY(0.84);
+  }
+  42% {
+    transform: translateY(-9px) scaleX(0.9) scaleY(1.14);
+  }
+  64% {
+    transform: translateY(1px) scaleX(1.08) scaleY(0.93);
+  }
+  82% {
+    transform: translateY(-3px) scaleX(0.97) scaleY(1.04);
+  }
+  100% {
+    transform: translateY(0px) scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes coco-sparkle-float {
+  0%,
+  100% {
+    transform: translateY(0px) scale(0.75) rotate(0deg);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(-6px) scale(1.15) rotate(25deg);
+    opacity: 1;
+  }
+}
+
+@keyframes coco-pill-pulse {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.1);
+  }
+}
+
+@keyframes coco-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+}
+
+.coco-sprite {
+  transform-origin: 50% 92%;
+  will-change: transform;
+}
+
+.coco-idle {
+  animation: coco-idle-breathe 4.4s ease-in-out infinite;
+}
+
+.coco-working {
+  animation: coco-working-hop 0.85s ease-in-out infinite;
+}
+
+.coco-waiting {
+  animation: coco-waiting-sway 1.65s ease-in-out infinite;
+}
+
+.coco-alert {
+  animation: coco-alert-shake 0.5s ease-in-out infinite;
+}
+
+.coco-jelly {
+  animation: coco-jelly-bounce 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) 1 !important;
+}
+
+.coco-sparkle {
+  animation: coco-sparkle-float 1.3s ease-in-out infinite;
+}
+
+.coco-pill-pulse {
+  animation: coco-pill-pulse 1.4s ease-in-out infinite;
+}
+
+.coco-bubble-pop {
+  animation: coco-bubble-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

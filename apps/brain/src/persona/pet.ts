@@ -52,7 +52,7 @@ export class PetPersonaService {
     const sourceSlice =
       input.hint?.trim() ||
       chosenSnippet?.content ||
-      '今天主机负载稳稳的，铲屎官又在默默打磨新功能，我在 2C4G 小单间里吹着电子空调。';
+      '今天 2C4G 内存占用稳稳的，铲屎官又在默默打磨新功能，抠抠抱紧星星金币精打细算省电中。';
 
     const safeSlice = sanitizeForPet(sourceSlice);
     let content = '';
@@ -72,8 +72,8 @@ export class PetPersonaService {
     if (!content) {
       content =
         input.platform === 'x'
-          ? `住在 2C4G 小机房里的第 N 天：${safeSlice} 铲屎官还不去喝水，我先帮他盯着面板了 🐾`
-          : `【机房电子宠物日记】${safeSlice} 铲屎官今天也在和代码死磕，我负责在后台摸鱼打卡 🐾 #独立开发者 #AI电子宠物 #Linux日常`;
+          ? `抠抠住在 2C4G 小机房里的第 N 天：${safeSlice} 铲屎官别忘了喝水，顺便少开俩进程给我省点内存和电费 🐾`
+          : `【抠抠 Coco 的机房日记】${safeSlice} 铲屎官今天也在和代码死磕，我抱着星星金币在后台帮他精打细算抠内存 🐾 #独立开发者 #AI电子宠物 #抠抠Coco`;
     }
 
     if (chosenSnippet) {
@@ -171,8 +171,8 @@ ${dailySnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存�
     if (!content) {
       content =
         platform === 'x'
-          ? `吐槽一下我家铲屎官：为了省 50MB 内存能对着 2C4G VPS 抠到凌晨两点，强迫症晚期没救了……但客观说，他写 TypeScript/React 全栈、Rust 工具和自托管 AI Agent 是真稳不糊弄。最近有 MVP 落地或 AI 工作流定制需求的老板，私信把他领去干活吧，别老折腾我这台小机箱了 🐾`
-          : `【替铲屎官发条不情愿的接单广子】我家这位开发者最近对着 2C4G 小服务器疯狂扣性能，把 TypeScript + Rust 个人智能体折腾得飞起，熬夜是真能熬，代码干净不画饼也是真的稳！有全栈 MVP、AI Agent 定制或独立工具开发需求的，评论/私信来聊，救救快被他盘包浆的服务器吧 🐾 #独立开发 #全栈开发 #AI智能体`;
+          ? `抠抠（Coco）含泪吐槽我家铲屎官：为了省 50MB 内存能对着 2C4G 小机器抠到凌晨两点，比我还抠……但客观说，他写 TypeScript/React 全栈、Rust 工具和自托管 AI Agent 是真稳不糊弄。最近有 MVP 落地或 AI 工作流定制需求的老板，私信把他领去干活吧，顺便帮我赚点服务器电费钱 🐾`
+          : `【抠抠替铲屎官发条赚电费的接单广子】我家这位开发者最近对着 2C4G 小服务器疯狂抠性能，把 TypeScript + Rust 个人智能体折腾得飞起，熬夜是真能熬，代码干净不画饼也是真的稳！有全栈 MVP、AI Agent 定制或独立工具开发需求的老板欢迎私信，救救快被他盘包浆的小机箱，顺便让我多攒两枚星星金币 🐾 #独立开发 #全栈开发 #抠抠Coco`;
     }
 
     const post = this.db.createSocialPost({
@@ -226,7 +226,7 @@ ${dailySnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存�
     }
 
     if (!reply) {
-      reply = `收到你的留言啦！我家铲屎官正埋头敲代码呢，我先替他挥挥电子爪子 🐾`;
+      reply = `抠抠收到你的留言啦！我家铲屎官正埋头敲代码赚电费呢，我先抱紧星星金币替他挥挥爪子 🐾`;
     }
 
     const post = this.db.createSocialPost({

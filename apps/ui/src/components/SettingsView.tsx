@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Fingerprint, KeyRound, Laptop, Plus, Save, Sliders, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Fingerprint,
+  KeyRound,
+  Laptop,
+  Plus,
+  Route,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import type {
   LlmProtocol,
   LlmProviderPublicDto,
@@ -10,13 +20,31 @@ import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/ap
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 
 const ROLES: Array<{ role: LlmRole; label: string; desc: string }> = [
-  { role: 'main_ops', label: 'main_ops', desc: '主对话、服务器排障、复杂规划' },
-  { role: 'fast_worker', label: 'fast_worker', desc: '定时异常分析、简单后台子任务' },
-  { role: 'memory_dream', label: 'memory_dream', desc: 'Pre-Compaction Flush 与 L4 夜间 Dreaming' },
-  { role: 'pet_social', label: 'pet_social', desc: '电子宠物日常与吐槽接单软广文案' },
+  { role: 'main_ops', label: 'main_ops', desc: '抠抠主对话、排障与复杂规划' },
+  { role: 'fast_worker', label: 'fast_worker', desc: '异常分析与后台子任务' },
+  { role: 'memory_dream', label: 'memory_dream', desc: '记忆压缩与 L4 夜间整理' },
+  { role: 'pet_social', label: 'pet_social', desc: '抠抠日常与吐槽软广文案' },
 ];
 
+const OFFICIAL_HOSTS = new Set([
+  'api.openai.com',
+  'api.anthropic.com',
+  'generativelanguage.googleapis.com',
+]);
+
+function isThirdPartyBaseUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase();
+    return Boolean(host) && !OFFICIAL_HOSTS.has(host);
+  } catch {
+    return !trimmed.includes('api.openai.com');
+  }
+}
+
 export function SettingsView() {
+  const [section, setSection] = useState<'providers' | 'routes' | 'security'>('providers');
   const [providers, setProviders] = useState<LlmProviderPublicDto[]>([]);
   const [routes, setRoutes] = useState<LlmRoleRouteDto[]>([]);
   const [passkeys, setPasskeys] = useState<PasskeyCredentialMeta[]>([]);
@@ -24,13 +52,14 @@ export function SettingsView() {
   const [passkeyLabel, setPasskeyLabel] = useState('本机 Passkey');
   const [msg, setMsg] = useState('');
 
-  // Provider form
+  // Provider form (default openai-compatible for third-party relays)
   const [provId, setProvId] = useState('openai_compat');
   const [protocol, setProtocol] = useState<LlmProtocol>('openai-compatible');
   const [baseURL, setBaseURL] = useState('https://api.deepseek.com/v1');
   const [apiKey, setApiKey] = useState('');
+  const [autoProtocolHint, setAutoProtocolHint] = useState(false);
 
-  // Role route drafts
+  // Role route drafts — ALL default promptCache: false to prevent third-party relay errors
   const [routeDrafts, setRouteDrafts] = useState<
     Record<
       LlmRole,
@@ -52,7 +81,7 @@ export function SettingsView() {
       fallbackModelId: '',
       temperature: '0.2',
       maxTokens: '4096',
-      promptCache: true,
+      promptCache: false,
     },
     fast_worker: {
       providerId: '',
@@ -132,23 +161,39 @@ export function SettingsView() {
     setAuthSessions(sessions);
   };
 
+  const handleBaseUrlChange = (nextUrl: string) => {
+    setBaseURL(nextUrl);
+    if (isThirdPartyBaseUrl(nextUrl) && protocol === 'openai') {
+      setProtocol('openai-compatible');
+      setAutoProtocolHint(true);
+    } else if (!isThirdPartyBaseUrl(nextUrl)) {
+      setAutoProtocolHint(false);
+    }
+  };
+
   const handleSaveProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg('');
+    const effectiveProtocol: LlmProtocol =
+      isThirdPartyBaseUrl(baseURL) && protocol === 'openai' ? 'openai-compatible' : protocol;
+    if (effectiveProtocol !== protocol) {
+      setProtocol(effectiveProtocol);
+      setAutoProtocolHint(true);
+    }
     await api.upsertProvider(provId.trim(), {
-      protocol,
+      protocol: effectiveProtocol,
       baseURL: baseURL.trim() || undefined,
       apiKey: apiKey.trim() || undefined,
     });
     setApiKey('');
-    setMsg(`Provider "${provId}" 已保存（API Key 写入 brain.env，SQLite 不存明文）`);
+    setMsg(`已保存 Provider "${provId}"（Key 仅写入 brain.env）`);
     await refreshAll();
   };
 
   const handleSaveRoute = async (role: LlmRole) => {
     const d = routeDrafts[role];
     if (!d.providerId || !d.modelId) {
-      setMsg(`请为 ${role} 选择 Provider 并填写 Model ID`);
+      setMsg(`请先为 ${role} 选择 Provider 并填写 Model ID`);
       return;
     }
     setMsg('');
@@ -163,7 +208,7 @@ export function SettingsView() {
         ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
         : null,
     });
-    setMsg(`角色路由 ${role} 已更新`);
+    setMsg(`已更新 ${role} 路由槽位`);
     await refreshAll();
   };
 
@@ -171,7 +216,7 @@ export function SettingsView() {
     setMsg('');
     try {
       const created = await registerPasskey(passkeyLabel);
-      setMsg(`Passkey "${created.label}" 注册成功，下次可直接指纹/面容登录！`);
+      setMsg(`Passkey "${created.label}" 已注册`);
       await refreshAll();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Passkey 注册失败');
@@ -180,317 +225,417 @@ export function SettingsView() {
 
   const handleDeletePasskey = async (id: string) => {
     await api.deletePasskey(id);
-    setMsg('Passkey 凭据已吊销');
+    setMsg('Passkey 已吊销');
     await refreshAll();
   };
 
   const handleRevokeSession = async (id: string) => {
     await api.revokeAuthSession(id);
-    setMsg('目标设备会话已单点吊销');
+    setMsg('目标设备会话已踢出');
     await refreshAll();
   };
 
+  const hasSavedProvider = providers.some((p) => p.has_key);
+  const hasMainOpsRoute = routes.some((r) => r.role === 'main_ops');
+
   return (
-    <div className="h-full overflow-y-auto p-4 md:p-6 max-w-5xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-zinc-100 flex items-center gap-2">
-          <Sliders className="h-5 w-5 text-emerald-400" />
-          多厂商模型路由与安全凭据
-        </h2>
-        <p className="text-xs text-zinc-400 mt-0.5">
-          统一支持 Anthropic、Google、OpenAI 及 OpenAI-Compatible（DeepSeek / Qwen / Kimi / OpenRouter / 中转站）
-        </p>
-      </div>
-
-      {msg && (
-        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-200">
-          {msg}
-        </div>
-      )}
-
-      {/* Provider Pool */}
-      <div className="grid lg:grid-cols-2 gap-4">
-        <form
-          onSubmit={handleSaveProvider}
-          className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3"
-        >
-          <div className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Plus className="h-4 w-4 text-emerald-400" />
-            新增 / 更新 Provider 凭证
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">Provider ID</label>
-              <input
-                value={provId}
-                onChange={(e) => setProvId(e.target.value)}
-                required
-                className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1">协议</label>
-              <select
-                value={protocol}
-                onChange={(e) => setProtocol(e.target.value as LlmProtocol)}
-                className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100"
-              >
-                <option value="anthropic">anthropic</option>
-                <option value="google">google</option>
-                <option value="openai">openai</option>
-                <option value="openai-compatible">openai-compatible</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block text-[11px] text-zinc-400 mb-1">
-              Base URL（官方默认可留空，兼容中转站必填）
-            </label>
-            <input
-              value={baseURL}
-              onChange={(e) => setBaseURL(e.target.value)}
-              placeholder="https://api.deepseek.com/v1"
-              className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-zinc-400 mb-1">
-              API Key（仅写入受保护的 brain.env，更新其它字段时可留空）
-            </label>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-..."
-              className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
-            />
-          </div>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs cursor-pointer"
-          >
-            <Save className="h-3.5 w-3.5" />
-            保存凭证
-          </button>
-        </form>
-
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-2.5">
-          <div className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
-            <KeyRound className="h-4 w-4 text-amber-400" />
-            已配置 Provider ({providers.length})
-          </div>
-          {providers.length === 0 ? (
-            <div className="text-xs text-zinc-500 py-6 text-center">
-              暂未配置任何模型厂商，请在左侧新增
-            </div>
-          ) : (
-            providers.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-zinc-100 font-semibold">{p.id}</div>
-                  <div className="text-[11px] text-zinc-500 truncate">
-                    {p.protocol} {p.base_url ? `· ${p.base_url}` : ''}
-                  </div>
-                </div>
-                <div className="text-right font-mono text-[11px] shrink-0">
-                  <div className={p.has_key ? 'text-emerald-400' : 'text-red-400'}>
-                    {p.masked_api_key || '未配置 Key'}
-                  </div>
-                  <div className="text-zinc-600">{p.env_key_name}</div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* 4 Role Routing Slots */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-zinc-200">
-          四角色路由槽位 ({routes.length}/4 已配置)
-        </h3>
-        <div className="grid md:grid-cols-2 gap-3">
-          {ROLES.map(({ role, label, desc }) => {
-            const d = routeDrafts[role];
-            const update = (patch: Partial<typeof d>) =>
-              setRouteDrafts((prev) => ({ ...prev, [role]: { ...prev[role], ...patch } }));
-
-            return (
-              <div
-                key={role}
-                className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 space-y-2.5"
-              >
-                <div>
-                  <div className="text-sm font-mono font-semibold text-emerald-300">{label}</div>
-                  <div className="text-[11px] text-zinc-400">{desc}</div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={d.providerId}
-                    onChange={(e) => update({ providerId: e.target.value })}
-                    className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100"
-                  >
-                    <option value="">选择主 Provider</option>
-                    {providers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.id}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={d.modelId}
-                    onChange={(e) => update({ modelId: e.target.value })}
-                    placeholder="主 Model ID"
-                    className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={d.fallbackProviderId}
-                    onChange={(e) => update({ fallbackProviderId: e.target.value })}
-                    className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-400"
-                  >
-                    <option value="">备用 Fallback (可选)</option>
-                    {providers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.id}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={d.fallbackModelId}
-                    onChange={(e) => update({ fallbackModelId: e.target.value })}
-                    placeholder="Fallback Model ID"
-                    className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={d.promptCache}
-                      onChange={(e) => update({ promptCache: e.target.checked })}
-                      className="accent-emerald-500"
-                    />
-                    Prompt Caching
-                  </label>
-                  <button
-                    onClick={() => void handleSaveRoute(role)}
-                    className="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium cursor-pointer"
-                  >
-                    保存槽位
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Passkey / WebAuthn Security Management */}
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
+    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {/* Header + Apricot Segmented Switch */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
-              <Fingerprint className="h-4 w-4 text-emerald-400" />
-              Passkey 免密生物认证（WebAuthn）
-            </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              绑定本机 TouchID / Windows Hello / 安卓指纹，与 Master Token 双轨保护私人控制台
+            <h2 className="text-xl font-bold text-[var(--text-primary)]">设置</h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              模型凭证、四角色路由与设备安全
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              value={passkeyLabel}
-              onChange={(e) => setPasskeyLabel(e.target.value)}
-              placeholder="设备备注名"
-              className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 w-36"
-            />
+
+          <div className="inline-flex rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 text-xs">
             <button
-              disabled={!isPasskeySupported()}
-              onClick={() => void handleEnrollPasskey()}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer"
+              type="button"
+              onClick={() => setSection('providers')}
+              className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
+                section === 'providers'
+                  ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
             >
-              添加 Passkey
+              <KeyRound className="h-3.5 w-3.5 text-[var(--coral)]" />
+              模型凭证
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('routes')}
+              className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
+                section === 'routes'
+                  ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Route className="h-3.5 w-3.5 text-[var(--gold-deep)]" />
+              角色路由
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {routes.length}/4
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('security')}
+              className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
+                section === 'security'
+                  ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Fingerprint className="h-3.5 w-3.5 text-[var(--mint)]" />
+              安全与设备
             </button>
           </div>
         </div>
 
-        {passkeys.length > 0 && (
-          <div className="space-y-2 pt-1">
-            {passkeys.map((pk) => (
-              <div
-                key={pk.credential_id}
-                className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 flex items-center justify-between text-xs"
+        {/* Guardrail banner when provider exists but main_ops is still unbound */}
+        {hasSavedProvider && !hasMainOpsRoute && (
+          <div className="rounded-2xl bg-[var(--gold-soft)] border border-[var(--gold-border)] px-4 py-3 text-xs text-[var(--gold-deep)] flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              已保存模型凭证，还差一步：前往「角色路由」为 <code className="font-mono">main_ops</code> 绑定模型即可开始对话
+            </span>
+            {section !== 'routes' && (
+              <button
+                type="button"
+                onClick={() => setSection('routes')}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-[var(--gold-border)] font-semibold text-[var(--gold-deep)] hover:bg-[var(--bg-soft)] transition cursor-pointer"
               >
-                <div>
-                  <span className="font-medium text-zinc-100">{pk.label}</span>
-                  <span className="text-[11px] text-zinc-500 ml-2 font-mono">
-                    signCount={pk.sign_count} · {new Date(pk.created_at).toLocaleDateString()}
-                  </span>
-                </div>
-                <button
-                  onClick={() => void handleDeletePasskey(pk.credential_id)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                  title="吊销 Passkey"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+                去绑定
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
           </div>
         )}
-      </div>
 
-      {/* Active Per-Device Sessions */}
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 space-y-3">
-        <div>
-          <div className="text-sm font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Laptop className="h-4 w-4 text-sky-400" />
-            已登录设备会话 ({authSessions.length})
+        {msg && (
+          <div className="rounded-2xl bg-[var(--mint-soft)] border border-[var(--mint-border)] px-4 py-2.5 text-xs text-[var(--mint)] font-medium">
+            {msg}
           </div>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            每台设备签发独立随机 Session Token（SQLite 仅存 SHA-256 哈希），支持随时单点踢出
-          </p>
-        </div>
-        {authSessions.length > 0 && (
-          <div className="space-y-2">
-            {authSessions.map((s) => (
-              <div
-                key={s.id}
-                className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+        )}
+
+        {/* Section 1: Provider Pool */}
+        {section === 'providers' && (
+          <div className="grid lg:grid-cols-2 gap-4">
+            <form
+              onSubmit={handleSaveProvider}
+              className="muse-card rounded-[22px] p-5 space-y-3.5"
+            >
+              <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Plus className="h-4 w-4 text-[var(--coral)]" />
+                新增 / 更新 Provider
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                    Provider ID
+                  </label>
+                  <input
+                    value={provId}
+                    onChange={(e) => setProvId(e.target.value)}
+                    required
+                    className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">协议</label>
+                  <select
+                    value={protocol}
+                    onChange={(e) => {
+                      setProtocol(e.target.value as LlmProtocol);
+                      setAutoProtocolHint(false);
+                    }}
+                    className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  >
+                    <option value="openai-compatible">openai-compatible（推荐中转）</option>
+                    <option value="anthropic">anthropic</option>
+                    <option value="google">google</option>
+                    <option value="openai">openai（仅官方）</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                  Base URL（第三方中转自动切至 openai-compatible）
+                </label>
+                <input
+                  value={baseURL}
+                  onChange={(e) => handleBaseUrlChange(e.target.value)}
+                  placeholder="https://api.deepseek.com/v1"
+                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                />
+                {autoProtocolHint && (
+                  <p className="mt-1 text-[11px] text-[var(--gold-deep)]">
+                    检测到第三方 Base URL，已自动选用 <code className="font-mono">openai-compatible</code> 协议防止接口不兼容。
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                  API Key（仅写入 brain.env，SQLite 不落明文）
+                </label>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="sk-…"
+                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="h-9 px-4.5 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-zinc-100 truncate">{s.label}</span>
-                    {s.is_current && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-mono">
-                        当前设备
-                      </span>
-                    )}
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono">
-                      {s.auth_method}
-                    </span>
+                <Save className="h-3.5 w-3.5" />
+                保存凭证
+              </button>
+            </form>
+
+            <div className="muse-card rounded-[22px] p-5 space-y-3">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
+                已配置凭证 ({providers.length})
+              </div>
+              {providers.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  暂未配置模型厂商
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)]">
+                  {providers.map((p) => (
+                    <div
+                      key={p.id}
+                      className="px-3.5 py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold text-[var(--text-primary)]">
+                          {p.id}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {p.protocol}
+                          {p.base_url ? ` · ${p.base_url}` : ''}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono text-[11px] shrink-0">
+                        <div
+                          className={
+                            p.has_key ? 'text-[var(--mint)] font-medium' : 'text-[var(--danger)]'
+                          }
+                        >
+                          {p.masked_api_key || '未配置'}
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{p.env_key_name}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Section 2: 4 Role Routes */}
+        {section === 'routes' && (
+          <div className="grid md:grid-cols-2 gap-4">
+            {ROLES.map(({ role, label, desc }) => {
+              const d = routeDrafts[role];
+              const update = (patch: Partial<typeof d>) =>
+                setRouteDrafts((prev) => ({ ...prev, [role]: { ...prev[role], ...patch } }));
+
+              return (
+                <div key={role} className="muse-card rounded-[22px] p-5 space-y-3">
+                  <div>
+                    <div className="inline-block px-2.5 py-0.5 rounded-full bg-[var(--coral-soft)] text-[var(--coral)] text-xs font-mono font-semibold">
+                      {label}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] mt-1.5">{desc}</div>
                   </div>
-                  <div className="text-[11px] text-zinc-500 font-mono">
-                    最近活跃：{new Date(s.last_used_at).toLocaleString()}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={d.providerId}
+                      onChange={(e) => update({ providerId: e.target.value })}
+                      className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                    >
+                      <option value="">主 Provider</option>
+                      {providers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.id}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={d.modelId}
+                      onChange={(e) => update({ modelId: e.target.value })}
+                      placeholder="Model ID"
+                      className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={d.fallbackProviderId}
+                      onChange={(e) => update({ fallbackProviderId: e.target.value })}
+                      className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                    >
+                      <option value="">Fallback (可选)</option>
+                      {providers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.id}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={d.fallbackModelId}
+                      onChange={(e) => update({ fallbackModelId: e.target.value })}
+                      placeholder="Fallback Model"
+                      className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <label
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
+                      title="仅官方 Anthropic 建议勾选，第三方中转站保持关闭"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={d.promptCache}
+                        onChange={(e) => update({ promptCache: e.target.checked })}
+                        className="accent-[var(--coral)]"
+                      />
+                      Prompt Caching（仅官方 Anthropic）
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveRoute(role)}
+                      className="h-8 px-4 rounded-full bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text-primary)] text-xs font-semibold transition cursor-pointer"
+                    >
+                      保存
+                    </button>
                   </div>
                 </div>
-                <button
-                  onClick={() => void handleRevokeSession(s.id)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer shrink-0"
-                  title="单点踢出该设备"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Section 3: Passkeys & Active Device Sessions */}
+        {section === 'security' && (
+          <div className="space-y-4">
+            <div className="muse-card rounded-[22px] p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Fingerprint className="h-4 w-4 text-[var(--coral)]" />
+                    Passkey 免密认证
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    绑定 TouchID、Windows Hello 或安卓生物识别凭据
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={passkeyLabel}
+                    onChange={(e) => setPasskeyLabel(e.target.value)}
+                    placeholder="设备名称"
+                    className="h-9 w-36 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!isPasskeySupported()}
+                    onClick={() => void handleEnrollPasskey()}
+                    className="h-9 px-4 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] disabled:opacity-40 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                  >
+                    添加 Passkey
+                  </button>
+                </div>
               </div>
-            ))}
+
+              {passkeys.length > 0 && (
+                <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                  {passkeys.map((pk) => (
+                    <div
+                      key={pk.credential_id}
+                      className="px-4 py-3 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[var(--text-primary)]">{pk.label}</span>
+                        <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">
+                          signCount={pk.sign_count} · {new Date(pk.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeletePasskey(pk.credential_id)}
+                        className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] transition cursor-pointer"
+                        title="吊销"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="muse-card rounded-[22px] p-5 space-y-3.5">
+              <div>
+                <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Laptop className="h-4 w-4 text-[var(--mint)]" />
+                  已登录设备会话 ({authSessions.length})
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  每台设备使用独立随机 Session Token，支持随时单点踢出
+                </p>
+              </div>
+
+              {authSessions.length > 0 && (
+                <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                  {authSessions.map((s) => (
+                    <div
+                      key={s.id}
+                      className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-[var(--text-primary)] truncate">
+                            {s.label}
+                          </span>
+                          {s.is_current && (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--mint-soft)] text-[var(--mint)] text-[10px] font-semibold">
+                              当前设备
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[var(--border)] text-[var(--text-muted)] text-[10px] font-mono">
+                            {s.auth_method}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5">
+                          最近活跃 {new Date(s.last_used_at).toLocaleString()}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeSession(s.id)}
+                        className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] transition cursor-pointer shrink-0"
+                        title="踢出该设备"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

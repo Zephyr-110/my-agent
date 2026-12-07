@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  Activity,
-  Cpu,
+  ChevronDown,
+  ChevronRight,
   GitCommit,
-  HardDrive,
-  History,
-  MemoryStick,
+  RefreshCw,
   RotateCcw,
   Terminal,
 } from 'lucide-react';
@@ -22,6 +20,70 @@ interface OpsViewProps {
   subscribeWs: WsSubscribeFn;
   sendWs: (msg: WsClientMessage) => void;
   onJumpApprovals: () => void;
+}
+
+function progressTone(pct: number): string {
+  if (pct >= 85) return 'bg-[var(--danger)]';
+  if (pct >= 70) return 'bg-[var(--gold)]';
+  return 'bg-[var(--mint)]';
+}
+
+function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
+  const [expanded, setExpanded] = useState(false);
+  const ok = log.exit_code === 0;
+
+  return (
+    <div className="border-b border-[var(--border)] last:border-b-0">
+      <button
+        type="button"
+        onClick={() => log.output_tail && setExpanded((v) => !v)}
+        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--bg-soft)] transition cursor-pointer"
+      >
+        <span className="text-[var(--text-muted)] shrink-0">
+          {log.output_tail ? (
+            expanded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )
+          ) : (
+            <Terminal className="h-3.5 w-3.5 opacity-45" />
+          )}
+        </span>
+
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+            ok
+              ? 'bg-[var(--mint-soft)] text-[var(--mint)]'
+              : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+          }`}
+        >
+          exit {log.exit_code ?? '?'}
+        </span>
+
+        <code className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate">
+          $ {log.command}
+        </code>
+
+        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
+          {log.duration_ms ?? 0}ms
+        </span>
+        <span className="hidden sm:inline text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
+          {new Date(log.created_at).toLocaleTimeString()}
+        </span>
+      </button>
+
+      {expanded && log.output_tail && (
+        <div className="px-4 pb-3">
+          <div className="rounded-xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+            <pre className="px-4 py-3 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap max-h-56 overflow-y-auto leading-relaxed">
+              {log.output_tail}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) {
@@ -74,189 +136,173 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
   const handleRollback = async () => {
     setNotice('');
     const res = await api.requestEtckeeperRollback(commitHash.trim() || undefined);
-    setNotice(`已创建 /etc 回滚 L3 审批单 ${res.approval.id}，请在审批箱确认放行。`);
+    setNotice(`已提交回滚审批单 ${res.approval.id}`);
   };
 
+  const cpuPct = metrics ? Math.min(100, Math.max(0, metrics.cpu_usage_pct)) : 0;
   const memPct =
     metrics && metrics.mem_total_mb > 0
-      ? Math.round((metrics.mem_used_mb / metrics.mem_total_mb) * 100)
+      ? Math.min(100, Math.round((metrics.mem_used_mb / metrics.mem_total_mb) * 100))
       : 0;
+  const swapPct =
+    metrics && metrics.swap_total_mb > 0
+      ? Math.min(100, Math.round((metrics.swap_used_mb / metrics.swap_total_mb) * 100))
+      : 0;
+  const diskPct = metrics ? Math.min(100, Math.max(0, metrics.disk_root_used_pct)) : 0;
+
+  const kpiCards = [
+    {
+      label: 'CPU 负载',
+      value: metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '--',
+      sub: metrics ? `Load ${metrics.load_avg.join(' / ')}` : '--',
+      pct: cpuPct,
+      pillTone: 'bg-[var(--coral-soft)] text-[var(--coral)]',
+    },
+    {
+      label: '内存占用',
+      value: metrics ? `${memPct}%` : '--',
+      sub: metrics ? `${metrics.mem_used_mb} / ${metrics.mem_total_mb} MB` : '--',
+      pct: memPct,
+      pillTone: 'bg-[var(--gold-soft)] text-[var(--gold-deep)]',
+    },
+    {
+      label: 'Swap 交换',
+      value: metrics ? `${swapPct}%` : '--',
+      sub: metrics ? `${metrics.swap_used_mb} / ${metrics.swap_total_mb} MB` : '--',
+      pct: swapPct,
+      pillTone: 'bg-[var(--mint-soft)] text-[var(--mint)]',
+    },
+    {
+      label: '根分区磁盘',
+      value: metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '--',
+      sub: metrics ? `运行 ${Math.floor(metrics.uptime_sec / 3600)} 小时` : '--',
+      pct: diskPct,
+      pillTone: 'bg-[var(--bg-sidebar)] text-[var(--text-secondary)]',
+    },
+  ];
 
   return (
-    <div className="h-full overflow-y-auto p-4 md:p-6 max-w-5xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-zinc-100 flex items-center gap-2">
-          <Activity className="h-5 w-5 text-emerald-400" />
-          2C4G 机器体检与命令审计
-        </h2>
-        <p className="text-xs text-zinc-400 mt-0.5">
-          每 5 秒经 WebSocket 实时推送 Rust ops-hand 系统指标，完整落盘审计所有 Shell 执行流水
-        </p>
-      </div>
-
-      {/* Metrics Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <Cpu className="h-4 w-4 text-emerald-400" />
-            CPU 占用
-          </div>
-          <div className="text-2xl font-bold text-zinc-100 mt-2">
-            {metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '--'}
-          </div>
-          <div className="text-[11px] text-zinc-500 mt-1 font-mono">
-            Load: {metrics ? metrics.load_avg.join(' / ') : '--'}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <MemoryStick className="h-4 w-4 text-sky-400" />
-            内存 (4GB 预算)
-          </div>
-          <div className="text-2xl font-bold text-zinc-100 mt-2">{memPct}%</div>
-          <div className="text-[11px] text-zinc-500 mt-1 font-mono">
-            {metrics ? `${metrics.mem_used_mb} / ${metrics.mem_total_mb} MB` : '--'}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <HardDrive className="h-4 w-4 text-amber-400" />
-            根分区磁盘
-          </div>
-          <div className="text-2xl font-bold text-zinc-100 mt-2">
-            {metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '--'}
-          </div>
-          <div className="text-[11px] text-zinc-500 mt-1 font-mono">
-            Swap: {metrics ? `${metrics.swap_used_mb} / ${metrics.swap_total_mb} MB` : '--'}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <History className="h-4 w-4 text-purple-400" />
-            运行时长
-          </div>
-          <div className="text-2xl font-bold text-zinc-100 mt-2">
-            {metrics ? `${Math.floor(metrics.uptime_sec / 3600)}h` : '--'}
-          </div>
-          <div className="text-[11px] text-zinc-500 mt-1 font-mono">
-            {metrics ? `${metrics.uptime_sec} sec` : '--'}
-          </div>
-        </div>
-      </div>
-
-      {/* etckeeper rollback & snapshot history */}
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-zinc-100 flex items-center gap-1.5">
-              <RotateCcw className="h-4 w-4 text-amber-400" />
-              /etc 配置快照回滚（etckeeper）
-            </div>
-            <div className="text-xs text-zinc-400 mt-0.5">
-              回滚将进入 L3 高危审批箱，确认后签发一次性令牌交由 Rust ops-hand 执行
-            </div>
+            <h2 className="text-xl font-bold text-[var(--text-primary)]">主机体检与审计</h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              抠抠实时盯盘 · 2C4G 内存与命令执行时间线
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={commitHash}
-              onChange={(e) => setCommitHash(e.target.value)}
-              placeholder="commit hash（默认 HEAD~1）"
-              className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-zinc-100 w-44 font-mono"
-            />
-            <button
-              onClick={() => void handleRollback()}
-              className="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-medium cursor-pointer"
-            >
-              申请回滚
-            </button>
-          </div>
-        </div>
-
-        {etcCommits.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {etcCommits.map((c) => (
-              <button
-                key={`${c.hash}-${c.date}`}
-                onClick={() => setCommitHash(c.hash)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 cursor-pointer"
-              >
-                <GitCommit className="h-3 w-3 text-amber-400" />
-                <span className="font-mono text-amber-300">{c.hash}</span>
-                <span className="text-zinc-400 truncate max-w-[180px]">{c.message}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {notice && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-200 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={onJumpApprovals} className="underline font-semibold cursor-pointer">
-            前往审批箱
-          </button>
-        </div>
-      )}
-
-      {/* Shell Audit Logs */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-1.5">
-            <Terminal className="h-4 w-4 text-emerald-400" />
-            Shell 命令审计时间线 ({logs.length})
-          </h3>
           <button
+            type="button"
             onClick={() => setReloadTick((n) => n + 1)}
-            className="text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            className="h-9 px-3.5 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
           >
+            <RefreshCw className="h-3.5 w-3.5" />
             刷新
           </button>
         </div>
 
-        {logs.length === 0 ? (
-          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-8 text-center text-xs text-zinc-500">
-            暂无 Shell 执行审计记录
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {logs.map((log) => (
-              <div
-                key={log.id}
-                className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-2"
+        {/* 4 Airy Pure-White Rounded KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {kpiCards.map((k) => (
+            <div key={k.label} className="muse-card rounded-[22px] p-4 space-y-3">
+              <span
+                className={`inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${k.pillTone}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <code className="text-xs text-emerald-300 font-mono break-all">
-                    $ {log.command}
-                  </code>
-                  <div className="flex items-center gap-2 text-[11px] font-mono">
-                    <span
-                      className={`px-1.5 py-0.5 rounded ${
-                        log.exit_code === 0
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-red-500/15 text-red-300'
-                      }`}
-                    >
-                      exit {log.exit_code ?? '?'}
-                    </span>
-                    <span className="text-zinc-500">{log.duration_ms ?? 0}ms</span>
-                    <span className="text-zinc-500">
-                      {new Date(log.created_at).toLocaleTimeString()}
-                    </span>
-                  </div>
-                </div>
-                {log.output_tail && (
-                  <pre className="rounded-lg bg-black/70 border border-zinc-800/70 p-2 text-[11px] text-zinc-300 font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {log.output_tail}
-                  </pre>
-                )}
+                {k.label}
+              </span>
+              <div className="text-2xl font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                {k.value}
               </div>
-            ))}
+              <div className="h-2 w-full rounded-full bg-[var(--bg-sidebar)] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${progressTone(k.pct)}`}
+                  style={{ width: `${k.pct}%` }}
+                />
+              </div>
+              <div className="text-[11px] font-mono text-[var(--text-muted)] truncate tabular-nums">
+                {k.sub}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* /etc etckeeper Rollback Card */}
+        <div className="muse-card rounded-[22px] p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <RotateCcw className="h-4 w-4 text-[var(--gold-deep)]" />
+              <span>/etc 配置快照回滚</span>
+              <span className="text-xs font-normal text-[var(--text-muted)]">（需 L3 拍板）</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={commitHash}
+                onChange={(e) => setCommitHash(e.target.value)}
+                placeholder="HEAD~1"
+                className="h-9 w-40 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleRollback()}
+                className="h-9 px-4 rounded-full bg-[var(--gold-soft)] hover:opacity-90 border border-[var(--gold-border)] text-[var(--gold-deep)] text-xs font-semibold transition cursor-pointer"
+              >
+                申请回滚
+              </button>
+            </div>
           </div>
-        )}
+
+          {etcCommits.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {etcCommits.map((c) => (
+                <button
+                  key={`${c.hash}-${c.date}`}
+                  type="button"
+                  onClick={() => setCommitHash(c.hash)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[11px] text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <GitCommit className="h-3 w-3 text-[var(--text-muted)]" />
+                  <span className="font-mono font-medium text-[var(--coral)]">{c.hash}</span>
+                  <span className="truncate max-w-[160px]">{c.message}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {notice && (
+            <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--gold-border)] px-3.5 py-2 text-xs text-[var(--gold-deep)] flex items-center justify-between">
+              <span>{notice}</span>
+              <button
+                type="button"
+                onClick={onJumpApprovals}
+                className="underline font-semibold cursor-pointer"
+              >
+                前往审批箱
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Clean Shell Audit Timeline */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-sm font-semibold text-[var(--text-primary)]">命令审计时间线</span>
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+              {logs.length} 条记录
+            </span>
+          </div>
+
+          <div className="muse-card rounded-[22px] overflow-hidden">
+            {logs.length === 0 ? (
+              <div className="py-14 text-center text-xs text-[var(--text-muted)]">
+                暂无命令执行记录，可以在对话里试试 /shell
+              </div>
+            ) : (
+              logs.map((log) => <AuditLogRow key={log.id} log={log} />)
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

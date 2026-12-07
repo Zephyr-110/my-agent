@@ -204,12 +204,59 @@ pub async fn run_server(state: Arc<HandServerState>) -> Result<(), String> {
 
     #[cfg(windows)]
     {
+        let pipe_name = std::env::var("HAND_PIPE_NAME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| r"\\.\pipe\my-agent-hand".to_string());
         let addr = state
             .config
             .listen_tcp
             .clone()
             .unwrap_or_else(|| "127.0.0.1:18791".to_string());
-        run_tcp_listener(&addr, state).await
+
+        let tcp_state = state.clone();
+        let tcp_addr = addr.clone();
+        tokio::spawn(async move {
+            if let Err(err) = run_tcp_listener(&tcp_addr, tcp_state).await {
+                tracing::warn!("TCP dev listener error ({}): {}", tcp_addr, err);
+            }
+        });
+
+        run_named_pipe_listener(&pipe_name, state).await
+    }
+}
+
+#[cfg(windows)]
+async fn run_named_pipe_listener(
+    pipe_name: &str,
+    state: Arc<HandServerState>,
+) -> Result<(), String> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(pipe_name)
+        .map_err(|e| format!("Failed to create Named Pipe {}: {}", pipe_name, e))?;
+
+    tracing::info!(
+        "ops-hand listening on Windows Named Pipe {} (local IPC)",
+        pipe_name
+    );
+
+    loop {
+        server
+            .connect()
+            .await
+            .map_err(|e| format!("Named Pipe accept error: {}", e))?;
+        let connected = server;
+        server = ServerOptions::new()
+            .create(pipe_name)
+            .map_err(|e| format!("Failed to create next Named Pipe instance: {}", e))?;
+
+        let st = state.clone();
+        tokio::spawn(async move {
+            handle_ndjson_stream(connected, st).await;
+        });
     }
 }
 

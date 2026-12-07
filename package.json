@@ -4,6 +4,7 @@
   "private": true,
   "description": "Self-hosted Personal AI Agent (TypeScript Brain + Rust ops-hand + React/Capacitor UI)",
   "scripts": {
+    "dev:hand": "cargo run --manifest-path ops-hand/Cargo.toml",
     "dev:brain": "pnpm --filter @my-agent/brain dev",
     "dev:ui": "pnpm --filter @my-agent/ui dev",
     "build": "pnpm --filter @my-agent/shared build && pnpm --filter @my-agent/brain build && pnpm --filter @my-agent/ui build",

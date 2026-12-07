@@ -436,14 +436,14 @@ export class RuntimeEngine {
               ? 'fast_worker'
               : 'main_ops';
 
-      // Graceful guidance if no LLM provider/API key has been configured yet
+      // Graceful guidance distinguishing "no providers" vs "provider saved, main_ops route unbound"
       if (!this.llm.hasConfiguredRole(role)) {
+        const diag = this.llm.diagnoseRoleReadiness(role);
+        const headline = this.llm.formatRoleNotReadyMessage(role);
         const guidance =
-          `当前角色 \`${role}\` 尚未配置可用的 LLM Provider 或 API Key。\n\n` +
-          `你可以：\n` +
-          `1. 前往 **Settings（模型与路由）** 页面配置 Anthropic / Google / OpenAI / OpenAI-Compatible 凭证；\n` +
-          `2. 或者直接输入 \`/shell <命令>\` 测试 Rust \`ops-hand\` 全权 Shell 与 L3 审批拦截；\n` +
-          `3. 或者输入「帮我去发个广子」体验电子宠物吐槽软广草稿与审批流程。`;
+          diag.ready === false && diag.reason === 'route_unbound'
+            ? `${headline}\n\n只差最后一步绑定模型就能和抠抠开聊啦！在此之前你也可以：\n1. 直接输入 \`/shell echo ok\` 测试本机 \`ops-hand\` 终端；\n2. 输入「帮我去发个广子」试试抠抠的吐槽软广审批流。`
+            : `${headline}\n\n你也可以先体验免模型功能：\n1. 直接输入 \`/shell echo ok\` 测试 Rust \`ops-hand\` 全权 Shell 与 L3 审批拦截；\n2. 输入「帮我去发个广子」体验抠抠吐槽软广草稿与审批流程。`;
         this.db.addMessage({
           sessionId: task.session_id,
           role: 'assistant',

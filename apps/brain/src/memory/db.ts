@@ -217,11 +217,11 @@ export class AgentDatabase {
     const existing = this.listSessions();
     let main = existing.find((s) => s.kind === 'main');
     if (!main) {
-      main = this.createSession({ id: 'sess_main', kind: 'main', title: '主机管家主对话' });
+      main = this.createSession({ id: 'sess_main', kind: 'main', title: '抠抠 · 主对话' });
     }
     let pet = existing.find((s) => s.kind === 'pet');
     if (!pet) {
-      pet = this.createSession({ id: 'sess_pet', kind: 'pet', title: '电子宠物营业台' });
+      pet = this.createSession({ id: 'sess_pet', kind: 'pet', title: '抠抠 · 营业台' });
     }
     return { main, pet };
   }

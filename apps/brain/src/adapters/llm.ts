@@ -49,6 +49,18 @@ export interface ResolvedModelTarget {
   providerOptions?: Record<string, Record<string, unknown>>;
 }
 
+export type RoleReadiness =
+  | { ready: true }
+  | { ready: false; reason: 'no_providers' }
+  | { ready: false; reason: 'route_unbound'; role: LlmRole }
+  | {
+      ready: false;
+      reason: 'missing_api_key';
+      role: LlmRole;
+      providerId: string;
+      envKeyName: string;
+    };
+
 export class LlmRouter {
   constructor(
     private readonly db: AgentDatabase,
@@ -141,6 +153,45 @@ export class LlmRouter {
     return targets.length > 0;
   }
 
+  diagnoseRoleReadiness(role: LlmRole): RoleReadiness {
+    if (this.resolveRoleTargets(role).length > 0) {
+      return { ready: true };
+    }
+    const providers = this.db.listProviders();
+    if (providers.length === 0) {
+      return { ready: false, reason: 'no_providers' };
+    }
+    const route = this.db.getRoleRoute(role) ?? this.db.getRoleRoute('main_ops');
+    if (!route) {
+      return { ready: false, reason: 'route_unbound', role };
+    }
+    const provider = this.db.getProvider(route.provider_id);
+    if (!provider) {
+      return { ready: false, reason: 'route_unbound', role };
+    }
+    return {
+      ready: false,
+      reason: 'missing_api_key',
+      role,
+      providerId: provider.id,
+      envKeyName: provider.env_key_name,
+    };
+  }
+
+  formatRoleNotReadyMessage(role: LlmRole): string {
+    const diag = this.diagnoseRoleReadiness(role);
+    if (diag.ready) return '';
+    if (diag.reason === 'route_unbound') {
+      return role === 'main_ops'
+        ? '已保存模型凭证，请前往 **设置 → 角色路由** 为 `main_ops` 绑定模型。'
+        : `已保存模型凭证，请前往 **设置 → 角色路由** 为 \`main_ops\`（或 \`${role}\`）绑定模型。`;
+    }
+    if (diag.reason === 'missing_api_key') {
+      return `角色 \`${role}\` 已绑定 Provider \`${diag.providerId}\`，但未配置 API Key（\`${diag.envKeyName}\`），请前往 **设置 → 模型凭证** 补填密钥。`;
+    }
+    return '尚未配置任何模型凭证，请前往 **设置 → 模型凭证** 添加模型厂商并保存 API Key，再到 **角色路由** 为 `main_ops` 绑定模型。';
+  }
+
   resolveRoleTargets(role: LlmRole): ResolvedModelTarget[] {
     const route = this.db.getRoleRoute(role) ?? this.db.getRoleRoute('main_ops');
     if (!route) return [];
@@ -229,9 +280,7 @@ export class LlmRouter {
   ): Promise<{ text: string; providerId: string; modelId: string }> {
     const targets = this.resolveRoleTargets(role);
     if (targets.length === 0) {
-      throw new Error(
-        `No configured LLM provider/route with API key for role "${role}". Configure one in Settings.`
-      );
+      throw new Error(this.formatRoleNotReadyMessage(role));
     }
 
     let lastErr: unknown;
@@ -283,9 +332,7 @@ export class LlmRouter {
   }> {
     const targets = this.resolveRoleTargets(role);
     if (targets.length === 0) {
-      throw new Error(
-        `No configured LLM provider/route with API key for role "${role}". Configure one in Settings.`
-      );
+      throw new Error(this.formatRoleNotReadyMessage(role));
     }
 
     let lastErr: unknown;

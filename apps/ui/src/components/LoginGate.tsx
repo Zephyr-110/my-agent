@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Fingerprint, KeyRound, Server, ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronUp, Fingerprint, Sparkles } from 'lucide-react';
 import { api, getStoredBaseUrl, setStoredBaseUrl } from '../lib/api';
 import { isPasskeySupported, loginWithPasskey } from '../lib/webauthn';
+import { PetAvatar } from './PetAvatar';
 
 interface LoginGateProps {
   onAuthenticated: () => void;
@@ -10,6 +11,7 @@ interface LoginGateProps {
 export function LoginGate({ onAuthenticated }: LoginGateProps) {
   const [token, setToken] = useState('');
   const [baseUrl, setBaseUrl] = useState(getStoredBaseUrl());
+  const [showNodeInput, setShowNodeInput] = useState(false);
   const [loading, setLoading] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [error, setError] = useState('');
@@ -30,6 +32,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!token.trim() || loading) return;
     setError('');
     setLoading(true);
     try {
@@ -37,7 +40,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
       await api.login(token.trim());
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败');
+      setError(err instanceof Error ? err.message : '口令不对，抠抠不给开门哦');
     } finally {
       setLoading(false);
     }
@@ -58,71 +61,38 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800/80 bg-zinc-900/70 backdrop-blur-xl p-7 shadow-2xl">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold text-zinc-100 tracking-tight">
-              My Agent 控制台
-            </h1>
-            <p className="text-xs text-zinc-400">
-              2C4G 自托管服务器管家 · 个人助手 · 电子宠物
-            </p>
-          </div>
+    <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center px-5 py-10">
+      <div className="w-full max-w-[392px] muse-card rounded-3xl px-7 py-9 sm:px-9 sm:py-10 flex flex-col items-center">
+        <PetAvatar state={error ? 'alert' : loading ? 'working' : 'idle'} size="lg" />
+
+        <div className="mt-4 flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">抠抠</h1>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[11px] font-mono font-semibold text-[var(--gold-deep)]">
+            Coco
+          </span>
         </div>
+        <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+          输入口令唤醒抱紧星星金币的抠抠
+        </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Master Token
-            </label>
-            <div className="relative">
-              <KeyRound className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="输入 /etc/my-agent/brain.env 中的 MASTER_TOKEN"
-                required
-                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-500/60"
-              />
-            </div>
-            <p className="text-[11px] text-zinc-500 mt-1">
-              本地开发默认口令：<code className="text-zinc-400">dev-master-token</code>
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              服务端地址（Web 同域留空，安卓 APK 填域名）
-            </label>
-            <div className="relative">
-              <Server className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="例如 https://agent.yourdomain.com（默认同源）"
-                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-500/60"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-300">
-              {error}
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className="w-full mt-7 space-y-3">
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="输入 Master Token"
+            autoFocus
+            required
+            className="w-full h-12 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)] transition"
+          />
 
           <button
             type="submit"
             disabled={loading || !token.trim()}
-            className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-sm py-2.5 transition cursor-pointer"
+            className="w-full h-12 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] disabled:opacity-45 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(238,126,115,0.28)] transition cursor-pointer"
           >
-            {loading ? '正在验证...' : '解锁控制台'}
+            <Sparkles className="h-4 w-4" />
+            {loading ? '正在唤醒抠抠…' : '唤醒抠抠'}
           </button>
 
           {passkeyEnabled && (
@@ -130,14 +100,52 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
               type="button"
               disabled={loading}
               onClick={() => void handlePasskey()}
-              className="w-full rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium text-sm py-2.5 flex items-center justify-center gap-2 transition cursor-pointer"
+              className="w-full h-11 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-primary)] font-medium text-xs inline-flex items-center justify-center gap-2 transition cursor-pointer"
             >
-              <Fingerprint className="h-4 w-4 text-emerald-400" />
-              使用 Passkey（指纹 / 面容）登录
+              <Fingerprint className="h-4 w-4 text-[var(--coral)]" />
+              使用 Passkey 一键解锁
             </button>
           )}
+
+          {error && (
+            <div className="rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)] text-center">
+              {error}
+            </div>
+          )}
+
+          <div className="pt-2 flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNodeInput((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition cursor-pointer"
+            >
+              <span>自定义节点地址</span>
+              {showNodeInput ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
+
+            {showNodeInput && (
+              <input
+                type="text"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="https://agent.yourdomain.com（本地留空）"
+                className="w-full h-9 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-4 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)] transition"
+              />
+            )}
+          </div>
         </form>
       </div>
+
+      {(window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1') && (
+        <p className="mt-6 text-[11px] text-[var(--text-muted)]">
+          本地默认口令 <code className="font-mono text-[var(--text-secondary)]">dev-master-token</code>
+        </p>
+      )}
     </div>
   );
 }

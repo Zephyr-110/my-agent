@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { UdsAction, UdsResponse } from '@my-agent/shared';
-import type { HandClientLike, HandCallOptions } from './adapters/hand-client.js';
+import { HandClient, type HandClientLike, type HandCallOptions } from './adapters/hand-client.js';
 import { buildOAuth1Header } from './adapters/social.js';
 import { computeParamsSha256, signApprovalToken, verifyApprovalToken } from './approval/hmac.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
@@ -724,5 +724,39 @@ describe('@my-agent/brain core architecture', () => {
       prodCtx.db.close();
       fs.rmSync(prodDir, { recursive: true, force: true });
     }
+  });
+
+  it('distinguishes unbound main_ops route after provider save and returns actionable ops-hand offline hint', async () => {
+    // 1. Before any provider: no_providers
+    expect(ctx.llm.diagnoseRoleReadiness('main_ops')).toEqual({
+      ready: false,
+      reason: 'no_providers',
+    });
+
+    // 2. After saving a provider without binding main_ops: route_unbound with actionable guidance
+    ctx.llm.upsertProvider({
+      id: 'relay_test',
+      protocol: 'openai-compatible',
+      baseURL: 'https://relay.example.com/v1',
+      apiKey: 'sk-relay-test-123456',
+    });
+    expect(ctx.llm.diagnoseRoleReadiness('main_ops')).toEqual({
+      ready: false,
+      reason: 'route_unbound',
+      role: 'main_ops',
+    });
+    expect(ctx.llm.formatRoleNotReadyMessage('main_ops')).toContain(
+      '已保存模型凭证，请前往 **设置 → 角色路由** 为 `main_ops` 绑定模型'
+    );
+
+    // 3. HandClient fails fast with actionable pnpm dev:hand hint when port is not listening
+    const offlineHand = new HandClient(
+      { ...ctx.config, handTcpAddr: '127.0.0.1:19999' },
+      ctx.db,
+      ctx.wsHub
+    );
+    await expect(
+      offlineHand.call('sys.metrics', {}, { timeoutMs: 2000 })
+    ).rejects.toThrow('ops-hand 未启动（127.0.0.1:19999），请运行 pnpm dev:hand 或 cargo run');
   });
 });

@@ -35,6 +35,8 @@ export interface HandClientLike {
   etckeeper(params: BackupEtckeeperParams, opts?: HandCallOptions): Promise<UdsResponse>;
 }
 
+const CONNECT_TIMEOUT_MS = 3_000;
+
 export class HandClient implements HandClientLike {
   constructor(
     private readonly config: BrainConfig,
@@ -64,7 +66,7 @@ export class HandClient implements HandClientLike {
 
   async sysMetrics(): Promise<SysMetricsData> {
     try {
-      const resp = await this.call('sys.metrics', {}, { timeoutMs: 8_000 });
+      const resp = await this.call('sys.metrics', {}, { timeoutMs: 4_000 });
       if (resp.ok && resp.data) {
         return resp.data as SysMetricsData;
       }
@@ -176,30 +178,89 @@ export class HandClient implements HandClientLike {
     return resp;
   }
 
-  private sendNdjson(
+  private formatNotRunningMessage(): string {
+    const endpoint = this.config.handTcpAddr || this.config.handSocketPath;
+    return `ops-hand 未启动（${endpoint}），请运行 pnpm dev:hand 或 cargo run`;
+  }
+
+  private shouldPreferWindowsPipe(): boolean {
+    return (
+      process.platform === 'win32' &&
+      this.config.handSocketPath.startsWith('\\\\.\\pipe\\') &&
+      (!this.config.handTcpAddr || this.config.handTcpAddr === '127.0.0.1:18791')
+    );
+  }
+
+  private async sendNdjson(
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+    onOutputChunk?: (chunk: string, stream: 'stdout' | 'stderr') => void
+  ): Promise<unknown> {
+    if (this.shouldPreferWindowsPipe()) {
+      try {
+        return await this.sendNdjsonOnce(
+          () => net.createConnection(this.config.handSocketPath),
+          payload,
+          timeoutMs,
+          onOutputChunk
+        );
+      } catch (pipeErr) {
+        // Fallback to local TCP loopback if user is running a TCP-only hand mock
+        if (this.config.handTcpAddr) {
+          return this.sendNdjsonOnce(
+            () => this.connectTcpSocket(this.config.handTcpAddr!),
+            payload,
+            timeoutMs,
+            onOutputChunk
+          );
+        }
+        throw pipeErr;
+      }
+    }
+
+    return this.sendNdjsonOnce(
+      () => this.connectSocket(),
+      payload,
+      timeoutMs,
+      onOutputChunk
+    );
+  }
+
+  private sendNdjsonOnce(
+    openSocket: () => net.Socket,
     payload: Record<string, unknown>,
     timeoutMs: number,
     onOutputChunk?: (chunk: string, stream: 'stdout' | 'stderr') => void
   ): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const socket = this.connectSocket();
+      const socket = openSocket();
       let buffer = '';
       let settled = false;
+      let connected = false;
 
       const finish = (err: Error | null, value?: unknown) => {
         if (settled) return;
         settled = true;
+        clearTimeout(connectTimer);
         clearTimeout(timer);
         socket.destroy();
         if (err) reject(err);
         else resolve(value);
       };
 
+      const connectTimer = setTimeout(() => {
+        if (!connected) {
+          finish(new Error(this.formatNotRunningMessage()));
+        }
+      }, CONNECT_TIMEOUT_MS);
+
       const timer = setTimeout(() => {
-        finish(new Error(`ops-hand request timed out after ${timeoutMs}ms`));
+        finish(new Error(`ops-hand 请求超时（${timeoutMs}ms）`));
       }, timeoutMs);
 
       socket.on('connect', () => {
+        connected = true;
+        clearTimeout(connectTimer);
         socket.write(`${JSON.stringify(payload)}\n`);
       });
 
@@ -229,7 +290,11 @@ export class HandClient implements HandClientLike {
       });
 
       socket.on('error', (err) => {
-        finish(new Error(`Failed to connect to ops-hand: ${err.message}`));
+        if (!connected) {
+          finish(new Error(this.formatNotRunningMessage()));
+          return;
+        }
+        finish(new Error(`ops-hand 连接异常：${err.message}`));
       });
 
       socket.on('end', () => {
@@ -240,13 +305,17 @@ export class HandClient implements HandClientLike {
     });
   }
 
+  private connectTcpSocket(addr: string): net.Socket {
+    const [host, portStr] = addr.split(':');
+    return net.createConnection({
+      host: host || '127.0.0.1',
+      port: Number(portStr || 18791),
+    });
+  }
+
   private connectSocket(): net.Socket {
     if (this.config.handTcpAddr) {
-      const [host, portStr] = this.config.handTcpAddr.split(':');
-      return net.createConnection({
-        host: host || '127.0.0.1',
-        port: Number(portStr || 18791),
-      });
+      return this.connectTcpSocket(this.config.handTcpAddr);
     }
     return net.createConnection(this.config.handSocketPath);
   }

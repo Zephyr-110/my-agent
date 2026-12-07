@@ -149,14 +149,19 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     brainEnvPath,
     handSocketPath:
       overrides.handSocketPath ??
-      (process.env.HAND_SOCKET_PATH || '/run/my-agent/hand.sock'),
+      (process.env.HAND_SOCKET_PATH ||
+        (process.platform === 'win32'
+          ? '\\\\.\\pipe\\my-agent-hand'
+          : '/run/my-agent/hand.sock')),
     handTcpAddr,
-    masterToken:
+    masterToken: (
       overrides.masterToken ??
-      (process.env.MASTER_TOKEN || 'dev-master-token'),
-    handHmacSecret:
+      (process.env.MASTER_TOKEN || 'dev-master-token')
+    ).trim(),
+    handHmacSecret: (
       overrides.handHmacSecret ??
-      (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me'),
+      (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me')
+    ).trim(),
     ntfyUrl: overrides.ntfyUrl ?? (process.env.NTFY_URL || null),
     ntfyTopic: overrides.ntfyTopic ?? (process.env.NTFY_TOPIC || null),
     ntfyToken: overrides.ntfyToken ?? (process.env.NTFY_TOKEN || null),

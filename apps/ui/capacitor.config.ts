@@ -1,6 +1,6 @@
 const config = {
   appId: 'dev.myagent.console',
-  appName: 'My Agent',
+  appName: '抠抠 · Coco',
   webDir: 'dist',
   server: {
     androidScheme: 'https',
