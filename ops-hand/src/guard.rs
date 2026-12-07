@@ -1,0 +1,371 @@
+use crate::config::{HandConfig, L3RuleConfig};
+use crate::protocol::canonical_json;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chrono::Utc;
+use hmac::{Hmac, Mac};
+use lru::LruCache;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::Mutex;
+
+type HmacSha256 = Hmac<Sha256>;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HmacTokenPayload {
+    pub req_id: String,
+    pub action: String,
+    pub params_sha256: String,
+    pub exp: i64,
+    pub nonce: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuardDecision {
+    Allowed,
+    RequiresApproval { rule: String, message: String },
+    InvalidToken { message: String },
+}
+
+struct CompiledRule {
+    name: String,
+    description: String,
+    regex: Regex,
+}
+
+pub struct SecurityGuard {
+    hmac_secret: Vec<u8>,
+    rules: Vec<CompiledRule>,
+    blocked_paths: Vec<String>,
+    stripped_env_prefixes: Vec<String>,
+    used_nonces: Mutex<LruCache<String, i64>>,
+}
+
+impl SecurityGuard {
+    pub fn from_config(cfg: &HandConfig) -> Self {
+        let rules = cfg
+            .l3_rules
+            .iter()
+            .filter_map(|r: &L3RuleConfig| match Regex::new(&r.pattern) {
+                Ok(regex) => Some(CompiledRule {
+                    name: r.name.clone(),
+                    description: r.description.clone(),
+                    regex,
+                }),
+                Err(err) => {
+                    tracing::error!("Invalid L3 regex rule {}: {}", r.name, err);
+                    None
+                }
+            })
+            .collect();
+
+        Self {
+            hmac_secret: cfg.hmac_secret.as_bytes().to_vec(),
+            rules,
+            blocked_paths: cfg.blocked_paths.clone(),
+            stripped_env_prefixes: cfg
+                .stripped_env_prefixes
+                .iter()
+                .map(|p| p.to_uppercase())
+                .collect(),
+            used_nonces: Mutex::new(LruCache::new(NonZeroUsize::new(4096).unwrap())),
+        }
+    }
+
+    pub fn params_sha256(params: &Value) -> String {
+        let canonical = canonical_json(params);
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.as_bytes());
+        hex::encode(hasher.finalize())
+    }
+
+    /// Inspects a request against L3 rules and validates any provided one-time HMAC token.
+    pub fn check_request(
+        &self,
+        action: &str,
+        params: &Value,
+        approval_token: Option<&str>,
+    ) -> GuardDecision {
+        match action {
+            "sys.metrics" => GuardDecision::Allowed,
+            "backup.etckeeper" => {
+                let op = params
+                    .get("op")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("commit");
+                if op == "rollback" {
+                    return self.require_or_verify_token(
+                        action,
+                        params,
+                        approval_token,
+                        "etckeeper_rollback",
+                        "Rolling back /etc configuration requires L3 approval",
+                    );
+                }
+                GuardDecision::Allowed
+            }
+            "shell.exec" => {
+                let command = params
+                    .get("command")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let cwd = params.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
+
+                // Check blocked secret paths explicitly first
+                for blocked in &self.blocked_paths {
+                    if command.contains(blocked) || cwd.contains(blocked) {
+                        return self.require_or_verify_token(
+                            action,
+                            params,
+                            approval_token,
+                            "secret_file_access",
+                            &format!("Access to isolated secret path '{}' is blocked", blocked),
+                        );
+                    }
+                }
+
+                // Check configured L3 blacklist patterns
+                for rule in &self.rules {
+                    if rule.regex.is_match(command) {
+                        return self.require_or_verify_token(
+                            action,
+                            params,
+                            approval_token,
+                            &rule.name,
+                            &rule.description,
+                        );
+                    }
+                }
+
+                GuardDecision::Allowed
+            }
+            _ => GuardDecision::Allowed,
+        }
+    }
+
+    fn require_or_verify_token(
+        &self,
+        action: &str,
+        params: &Value,
+        approval_token: Option<&str>,
+        rule_name: &str,
+        description: &str,
+    ) -> GuardDecision {
+        let Some(token) = approval_token.filter(|t| !t.trim().is_empty()) else {
+            return GuardDecision::RequiresApproval {
+                rule: rule_name.to_string(),
+                message: format!("Matched L3 rule '{}': {}", rule_name, description),
+            };
+        };
+
+        match self.verify_hmac_token(token, action, params) {
+            Ok(()) => GuardDecision::Allowed,
+            Err(message) => GuardDecision::InvalidToken { message },
+        }
+    }
+
+    pub fn verify_hmac_token(
+        &self,
+        token: &str,
+        expected_action: &str,
+        params: &Value,
+    ) -> Result<(), String> {
+        let parts: Vec<&str> = token.split('.').collect();
+        if parts.len() != 2 {
+            return Err("Malformed approval token format".to_string());
+        }
+        let (payload_b64, sig_b64) = (parts[0], parts[1]);
+
+        let provided_sig = URL_SAFE_NO_PAD
+            .decode(sig_b64)
+            .map_err(|_| "Invalid base64url signature".to_string())?;
+
+        let mut mac = HmacSha256::new_from_slice(&self.hmac_secret)
+            .map_err(|_| "HMAC secret initialization error".to_string())?;
+        mac.update(payload_b64.as_bytes());
+        mac.verify_slice(&provided_sig)
+            .map_err(|_| "HMAC signature verification failed".to_string())?;
+
+        let payload_bytes = URL_SAFE_NO_PAD
+            .decode(payload_b64)
+            .map_err(|_| "Invalid base64url payload".to_string())?;
+        let payload: HmacTokenPayload = serde_json::from_slice(&payload_bytes)
+            .map_err(|_| "Invalid JSON in token payload".to_string())?;
+
+        let now = Utc::now().timestamp();
+        if payload.exp <= now {
+            return Err("Approval token has expired".to_string());
+        }
+
+        if payload.action != expected_action {
+            return Err(format!(
+                "Token action mismatch: expected '{}', got '{}'",
+                expected_action, payload.action
+            ));
+        }
+
+        let actual_hash = Self::params_sha256(params);
+        if payload.params_sha256 != actual_hash {
+            return Err("Token params_sha256 mismatch (parameter tampering detected)".to_string());
+        }
+
+        if payload.nonce.len() < 8 {
+            return Err("Token nonce too short".to_string());
+        }
+
+        let mut cache = self.used_nonces.lock().unwrap();
+        if cache.contains(&payload.nonce) {
+            return Err("Approval token nonce already used (replay rejected)".to_string());
+        }
+        cache.put(payload.nonce, payload.exp);
+
+        Ok(())
+    }
+
+    /// Produces a sanitized environment map stripping all configured secret prefixes.
+    pub fn sanitize_env(&self, extra: Option<&HashMap<String, String>>) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        for (k, v) in std::env::vars() {
+            if !self.is_secret_env(&k) {
+                out.insert(k, v);
+            }
+        }
+        if let Some(extra_map) = extra {
+            for (k, v) in extra_map {
+                if !self.is_secret_env(k) {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn is_secret_env(&self, key: &str) -> bool {
+        let upper = key.to_uppercase();
+        self.stripped_env_prefixes
+            .iter()
+            .any(|prefix| upper == *prefix || upper.starts_with(prefix))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sign_token(secret: &str, payload: &HmacTokenPayload) -> String {
+        let payload_bytes = serde_json::to_vec(payload).unwrap();
+        let payload_b64 = URL_SAFE_NO_PAD.encode(payload_bytes);
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(payload_b64.as_bytes());
+        let sig_b64 = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        format!("{}.{}", payload_b64, sig_b64)
+    }
+
+    #[test]
+    fn intercepts_l3_commands_and_allows_safe_commands() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+
+        assert_eq!(
+            guard.check_request("shell.exec", &json!({ "command": "ls -la /tmp" }), None),
+            GuardDecision::Allowed
+        );
+
+        let ssh_res = guard.check_request(
+            "shell.exec",
+            &json!({ "command": "sed -i 's/22/2222/' /etc/ssh/sshd_config" }),
+            None,
+        );
+        assert!(matches!(
+            ssh_res,
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "sshd_config_change"
+        ));
+
+        let rm_res = guard.check_request(
+            "shell.exec",
+            &json!({ "command": "rm -rf /var/lib/my-agent" }),
+            None,
+        );
+        assert!(matches!(
+            rm_res,
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "destructive_rm_rf"
+        ));
+
+        let secret_res = guard.check_request(
+            "shell.exec",
+            &json!({ "command": "cat /etc/my-agent/brain.env" }),
+            None,
+        );
+        assert!(matches!(
+            secret_res,
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "secret_file_access"
+        ));
+    }
+
+    #[test]
+    fn validates_hmac_token_once_and_rejects_replay_and_tampering() {
+        let cfg = HandConfig::default();
+        let guard = SecurityGuard::from_config(&cfg);
+        let params = json!({ "command": "ufw allow 443/tcp" });
+        let payload = HmacTokenPayload {
+            req_id: "req_1".to_string(),
+            action: "shell.exec".to_string(),
+            params_sha256: SecurityGuard::params_sha256(&params),
+            exp: Utc::now().timestamp() + 60,
+            nonce: "nonce_unique_12345".to_string(),
+        };
+        let token = sign_token(&cfg.hmac_secret, &payload);
+
+        // Tampered params fail
+        let tampered = guard.check_request(
+            "shell.exec",
+            &json!({ "command": "ufw disable" }),
+            Some(&token),
+        );
+        assert!(matches!(tampered, GuardDecision::InvalidToken { .. }));
+
+        // Exact params succeed first time
+        let ok = guard.check_request("shell.exec", &params, Some(&token));
+        assert_eq!(ok, GuardDecision::Allowed);
+
+        // Replay rejected
+        let replay = guard.check_request("shell.exec", &params, Some(&token));
+        assert!(matches!(replay, GuardDecision::InvalidToken { .. }));
+    }
+
+    #[test]
+    fn verifies_exact_typescript_generated_golden_hmac_token() {
+        let mut cfg = HandConfig::default();
+        cfg.hmac_secret = "golden-shared-secret-2026".to_string();
+        let guard = SecurityGuard::from_config(&cfg);
+
+        // Token produced by apps/brain/src/approval/hmac.ts signApprovalToken()
+        let ts_token = "eyJyZXFfaWQiOiJyZXFfZ29sZGVuXzAxIiwiYWN0aW9uIjoic2hlbGwuZXhlYyIsInBhcmFtc19zaGEyNTYiOiI0ZmE4OGU5ZjZkOGU1MDJlZGNlZWZmZmY2NWVlY2M4ODYyOTc3MDRjYWFjNDBmOTgzODAxOGEwMDgyMzM5MmE5IiwiZXhwIjo0MTAyNDQ0ODAwLCJub25jZSI6Im5vbmNlX2dvbGRlbl8wMDAxIn0.7HUQ5IsNw0p7szV7RIGCZzE2mZWgirPgN7eGg-rXcrw";
+        let params = json!({ "command": "ufw allow 443/tcp", "cwd": "/etc/caddy" });
+
+        assert_eq!(
+            guard.check_request("shell.exec", &params, Some(ts_token)),
+            GuardDecision::Allowed
+        );
+        // Second use must be rejected as replay
+        assert!(matches!(
+            guard.check_request("shell.exec", &params, Some(ts_token)),
+            GuardDecision::InvalidToken { .. }
+        ));
+    }
+
+    #[test]
+    fn strips_sensitive_env_vars() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+        assert!(guard.is_secret_env("LLM_ANTHROPIC_KEY"));
+        assert!(guard.is_secret_env("HAND_HMAC_SECRET"));
+        assert!(guard.is_secret_env("MASTER_TOKEN"));
+        assert!(guard.is_secret_env("X_API_SECRET"));
+        assert!(!guard.is_secret_env("PATH"));
+        assert!(!guard.is_secret_env("HOME"));
+    }
+}
