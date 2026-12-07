@@ -1,0 +1,43 @@
+# Copy to /etc/my-agent/hand.toml (chmod 0600, owned by root:root)
+
+socket_path = "/run/my-agent/hand.sock"
+socket_mode = 432 # 0660
+hmac_secret = "REPLACE_WITH_64_HEX_SHARED_SECRET"
+max_output_bytes = 32768
+default_timeout_ms = 30000
+
+blocked_paths = [
+  "/etc/my-agent/brain.env",
+  "/etc/my-agent/hand.toml",
+]
+
+stripped_env_prefixes = [
+  "LLM_",
+  "X_API_",
+  "ANTHROPIC_",
+  "OPENAI_",
+  "GOOGLE_",
+  "GEMINI_",
+  "DEEPSEEK_",
+  "QWEN_",
+  "KIMI_",
+  "OPENROUTER_",
+  "HAND_HMAC_SECRET",
+  "MASTER_TOKEN",
+  "NTFY_TOKEN",
+  "DOUYIN_",
+]
+
+[watchdog]
+enabled = true
+brain_health_url = "http://127.0.0.1:8787/healthz"
+interval_sec = 30
+request_timeout_sec = 5
+failure_threshold = 3
+max_restarts_in_window = 3
+restart_window_sec = 300
+brain_service = "agent-brain"
+check_sshd = true
+ntfy_url = "https://ntfy.sh"
+ntfy_topic = "my-agent-private-CHANGE-ME"
+public_base_url = "https://agent.yourdomain.com"

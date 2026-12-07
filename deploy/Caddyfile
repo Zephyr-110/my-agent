@@ -1,0 +1,24 @@
+# Replace with your personal domain (Caddy automatically provisions Let's Encrypt HTTPS)
+agent.yourdomain.com {
+    encode zstd gzip
+
+    # Block external access to internal Watchdog healthcheck (loopback only)
+    @internal_health path /healthz
+    respond @internal_health 403
+
+    # Reverse proxy REST API & WebSocket to TS agent-brain
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle /ws* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    # Serve pre-built Vite static bundle (zero Node SSR overhead on 2C4G VPS)
+    handle {
+        root * /opt/my-agent/www
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -1,0 +1,20 @@
+[Unit]
+Description=Personal Agent Rust ops-hand (Privileged Shell Gate + Watchdog)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=agent-brain
+RuntimeDirectory=my-agent
+RuntimeDirectoryMode=0750
+ExecStart=/opt/my-agent/bin/ops-hand --config /etc/my-agent/hand.toml
+Restart=always
+RestartSec=3
+MemoryMax=64M
+CPUQuota=50%
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target

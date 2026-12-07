@@ -1,0 +1,27 @@
+[Unit]
+Description=Personal Agent TypeScript Brain (Hono + SQLite + AI SDK)
+After=network-online.target ops-hand.service
+Wants=ops-hand.service
+
+[Service]
+Type=simple
+User=agent-brain
+Group=agent-brain
+WorkingDirectory=/opt/my-agent/brain
+EnvironmentFile=/etc/my-agent/brain.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=AGENT_DATA_DIR=/var/lib/my-agent
+Environment=BRAIN_ENV_PATH=/etc/my-agent/brain.env
+Environment=HAND_SOCKET_PATH=/run/my-agent/hand.sock
+ExecStart=/usr/bin/node /opt/my-agent/brain/dist/index.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=300M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/my-agent /etc/my-agent/brain.env /run/my-agent
+
+[Install]
+WantedBy=multi-user.target
