@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Cpu,
   History,
+  Play,
   Plus,
   Sparkles,
   Square,
@@ -165,6 +166,7 @@ export function ChatView({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -267,7 +269,13 @@ export function ChatView({
         if (activeId) void reloadSessionData(activeId);
       } else if (event.type === 'task.status' && event.payload.session_id === activeId) {
         if (
-          ['COMPLETED', 'FAILED', 'ABORTED', 'WAITING_APPROVAL'].includes(event.payload.status)
+          [
+            'COMPLETED',
+            'FAILED',
+            'ABORTED',
+            'WAITING_APPROVAL',
+            'WAITING_CONTINUE',
+          ].includes(event.payload.status)
         ) {
           void reloadSessionData(activeId);
         } else {
@@ -294,6 +302,7 @@ export function ChatView({
   const activeSession = sessions.find((s) => s.id === activeId);
   const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
   const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING');
+  const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
   const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
 
   const mainSession = sessions.find((s) => s.kind === 'main');
@@ -365,6 +374,19 @@ export function ChatView({
   const handleAbort = async (taskId: string) => {
     await api.abortTask(taskId);
     await reloadSessionData(activeId);
+  };
+
+  const handleContinueTask = async (taskId: string) => {
+    setContinuingId(taskId);
+    setStreamDraft('');
+    setLiveTools([]);
+    setLiveShell(null);
+    try {
+      await api.continueTask(taskId, 30);
+      await reloadSessionData(activeId);
+    } finally {
+      setContinuingId(null);
+    }
   };
 
   const insertShellPrefix = () => {
@@ -762,6 +784,24 @@ export function ChatView({
                   <MarkdownBody content={streamDraft} onNavigate={onNavigatePath} />
                   <span className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1 animate-pulse rounded-full" />
                 </div>
+              </div>
+            )}
+
+            {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
+            {!isLoading && waitingContinueTask && !runningTask && (
+              <div className="ml-9 flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={continuingId === waitingContinueTask.id}
+                  onClick={() => void handleContinueTask(waitingContinueTask.id)}
+                  className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shadow-[0_4px_12px_rgba(212,86,74,0.22)] cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
+                </button>
+                <span className="text-xs text-[var(--text-secondary)]">
+                  已完成本阶段 {waitingContinueTask.step_count} / {waitingContinueTask.max_steps} 轮，点击或回复「继续」即可续跑
+                </span>
               </div>
             )}
 

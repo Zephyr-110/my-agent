@@ -464,8 +464,29 @@ export class LlmRouter {
     }
 
     let lastErr: unknown;
+    const timeoutMs = this.config.llmStepTimeoutMs ?? 45_000;
+
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i]!;
+      const stepController = new AbortController();
+      let timedOut = false;
+
+      const onParentAbort = () => {
+        stepController.abort(input.abortSignal?.reason);
+      };
+      if (input.abortSignal) {
+        if (input.abortSignal.aborted) {
+          stepController.abort(input.abortSignal.reason);
+        } else {
+          input.abortSignal.addEventListener('abort', onParentAbort, { once: true });
+        }
+      }
+
+      const stepTimer = setTimeout(() => {
+        timedOut = true;
+        stepController.abort(new Error(`LLM step timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
       try {
         const result = streamText({
           model: target.model,
@@ -477,7 +498,7 @@ export class LlmRouter {
             ? { maxOutputTokens: target.maxOutputTokens }
             : {}),
           ...(target.providerOptions ? { providerOptions: target.providerOptions as never } : {}),
-          ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+          abortSignal: stepController.signal,
         });
 
         let text = '';
@@ -504,11 +525,22 @@ export class LlmRouter {
 
         return { text, toolCalls, providerId: target.providerId, modelId: target.modelId };
       } catch (err) {
-        lastErr = err;
-        if (i < targets.length - 1 && isRetryableFallbackError(err)) {
+        if (input.abortSignal?.aborted) {
+          throw err;
+        }
+        const normalizedErr = timedOut
+          ? new Error(`单轮模型响应超时（超过 ${timeoutMs}ms），请检查模型接口或中转站状态 (timeout)`)
+          : err;
+        lastErr = normalizedErr;
+        if (i < targets.length - 1 && isRetryableFallbackError(normalizedErr)) {
           continue;
         }
-        throw err;
+        throw normalizedErr;
+      } finally {
+        clearTimeout(stepTimer);
+        if (input.abortSignal) {
+          input.abortSignal.removeEventListener('abort', onParentAbort);
+        }
       }
     }
     throw lastErr;

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { UdsAction, UdsResponse } from '@my-agent/shared';
 import { HandClient, type HandClientLike, type HandCallOptions } from './adapters/hand-client.js';
@@ -9,6 +10,7 @@ import { buildOAuth1Header } from './adapters/social.js';
 import { computeParamsSha256, signApprovalToken, verifyApprovalToken } from './approval/hmac.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
 import { maybeCompactSession } from './memory/compaction.js';
+import { AgentDatabase } from './memory/db.js';
 import { runNightlyDreaming } from './memory/dreaming.js';
 import { sanitizeForPet } from './memory/sanitizer.js';
 
@@ -804,7 +806,7 @@ describe('@my-agent/brain core architecture', () => {
     });
     await new Promise((r) => setTimeout(r, 80));
     expect(ctx.db.getTask(echoEnq.taskId)?.status).toBe('COMPLETED');
-    expect(ctx.db.getTask(echoEnq.taskId)?.max_steps).toBe(24);
+    expect(ctx.db.getTask(echoEnq.taskId)?.max_steps).toBe(30);
     expect(seenOutputs).toEqual([
       'executed: echo 1',
       'executed: echo 2',
@@ -818,7 +820,8 @@ describe('@my-agent/brain core architecture', () => {
     const updatedIndex = ctx.vault.readMemory('INDEX.md');
     expect(updatedIndex).toContain('`ops/smoke-ticket.md` — Smoke Ticket #42');
 
-    // 3. Configurable step limit summarizes gracefully and resumes on "继续"
+    // 3. Turn cap strips tools, forces summary via streamSingleStep(tools:{}), enters WAITING_CONTINUE,
+    //    and resumes via both POST /api/chat/tasks/:id/continue (+30 turns) and replying "继续"
     const capDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-stepcap-test-'));
     const capCtx = bootstrapBrain(
       {
@@ -830,21 +833,26 @@ describe('@my-agent/brain core architecture', () => {
         brainEnvPath: path.join(capDir, 'brain.env'),
         masterToken,
         handHmacSecret: hmacSecret,
-        mainMaxSteps: 4,
+        mainMaxSteps: 2,
       },
       mockHand
     );
     try {
       let stepTurns = 0;
+      let sawEmptyToolsSummaryCall = false;
       capCtx.llm.hasConfiguredRole = () => true;
-      capCtx.llm.generateTextForRole = async () => ({
-        text: '已完成前 4 步只读检查，发现基础服务正常，还剩最后 1 步。',
-        providerId: 'mock',
-        modelId: 'mock',
-      });
-      capCtx.llm.streamSingleStep = async () => {
+      capCtx.llm.streamSingleStep = async (_role, input) => {
+        if (Object.keys(input.tools).length === 0) {
+          sawEmptyToolsSummaryCall = true;
+          return {
+            text: '本阶段已完成前 2 轮检查，卡点是还剩最后 1 步，下一步继续执行收尾。',
+            toolCalls: [],
+            providerId: 'mock',
+            modelId: 'mock',
+          };
+        }
         stepTurns += 1;
-        if (stepTurns <= 5) {
+        if (stepTurns <= 3) {
           return {
             text: '',
             toolCalls: [
@@ -863,23 +871,34 @@ describe('@my-agent/brain core architecture', () => {
 
       const capEnq = capCtx.runtime.enqueueUserMessage({
         sessionId: 'sess_main',
-        content: '执行多步检查',
+        content: '执行多轮检查',
       });
       await new Promise((r) => setTimeout(r, 80));
       const paused = capCtx.db.getTask(capEnq.taskId);
-      expect(paused?.status).toBe('COMPLETED');
+      expect(sawEmptyToolsSummaryCall).toBe(true);
+      expect(paused?.status).toBe('WAITING_CONTINUE');
+      expect(paused?.step_count).toBe(2);
       expect(paused?.checkpoint_json).toContain('"stepLimitReached":true');
-      const msgsAfterCap = capCtx.db.listMessages('sess_main', 10);
-      expect(msgsAfterCap[msgsAfterCap.length - 1]?.content).toContain('回复 **「继续」**');
 
-      // Replying "继续" restores checkpoint and finishes remaining step
-      const contEnq = capCtx.runtime.enqueueUserMessage({
-        sessionId: 'sess_main',
-        content: '继续',
+      // Continue via REST API POST /api/chat/tasks/:id/continue (+30 turns)
+      const loginRes = await capCtx.app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: masterToken }),
       });
-      await new Promise((r) => setTimeout(r, 80));
-      expect(contEnq.taskId).toBe(capEnq.taskId);
-      expect(capCtx.db.getTask(capEnq.taskId)?.max_steps).toBe(8);
+      const loginJson = (await loginRes.json()) as { data: { session_token: string } };
+      const contApiRes = await capCtx.app.request(`/api/chat/tasks/${capEnq.taskId}/continue`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${loginJson.data.session_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ extra_turns: 30 }),
+      });
+      expect(contApiRes.status).toBe(202);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(capCtx.db.getTask(capEnq.taskId)?.status).toBe('COMPLETED');
+      expect(capCtx.db.getTask(capEnq.taskId)?.max_steps).toBe(32);
       const msgsAfterResume = capCtx.db.listMessages('sess_main', 10);
       expect(msgsAfterResume[msgsAfterResume.length - 1]?.content).toContain('续跑后全部收尾完成');
 
@@ -915,6 +934,186 @@ describe('@my-agent/brain core architecture', () => {
       capCtx.heartbeat.stop();
       capCtx.db.close();
       fs.rmSync(capDir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts parallel multi-tool calls as 1 Turn, detects repeat/ping-pong loops with soft warning & 4x hard breaker, and smoothly migrates legacy SQLite DBs for WAITING_CONTINUE', async () => {
+    // 1. Parallel multi-tool calls in 1 LLM turn increment step_count by ONLY 1
+    let parallelTurn = 0;
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async () => {
+      parallelTurn += 1;
+      if (parallelTurn === 1) {
+        return {
+          text: '',
+          toolCalls: [
+            { toolCallId: 'p1', toolName: 'read_memory', input: { path: 'USER.md' } },
+            { toolCallId: 'p2', toolName: 'exec_shell', input: { command: 'echo alpha' } },
+            { toolCallId: 'p3', toolName: 'exec_shell', input: { command: 'echo beta' } },
+          ],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      return { text: '3 个并行工具仅消耗 1 轮工具调用！', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+    };
+
+    const parEnq = ctx.runtime.enqueueUserMessage({
+      sessionId: 'sess_main',
+      content: '并行执行 3 个工具',
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const parTask = ctx.db.getTask(parEnq.taskId);
+    expect(parTask?.status).toBe('COMPLETED');
+    // Turn 1 (3 tools) + Turn 2 (final answer) = 2 turns total (NOT 4!)
+    expect(parTask?.step_count).toBe(2);
+
+    // 2. Ping-pong A -> B -> A -> B injects _system_warning soft hint without killing the task
+    let ppStep = 0;
+    const observedWarnings: string[] = [];
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      const lastToolMsg = [...input.messages].reverse().find((m) => m.role === 'tool');
+      if (lastToolMsg && Array.isArray(lastToolMsg.content)) {
+        for (const p of lastToolMsg.content) {
+          const val = (p as { output?: { value?: { _system_warning?: string } } })?.output?.value;
+          if (val?._system_warning) observedWarnings.push(val._system_warning);
+        }
+      }
+      ppStep += 1;
+      if (ppStep === 1) {
+        return {
+          text: '',
+          toolCalls: [{ toolCallId: 'pp1', toolName: 'exec_shell', input: { command: 'echo A', cwd: '/tmp' } }],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      if (ppStep === 2) {
+        return {
+          text: '',
+          toolCalls: [{ toolCallId: 'pp2', toolName: 'exec_shell', input: { command: 'echo B', cwd: '/tmp' } }],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      if (ppStep === 3) {
+        // Reordered keys (cwd before command) must hash to identical canonical fingerprint!
+        return {
+          text: '',
+          toolCalls: [{ toolCallId: 'pp3', toolName: 'exec_shell', input: { cwd: '/tmp', command: 'echo A' } }],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      if (ppStep === 4) {
+        return {
+          text: '',
+          toolCalls: [{ toolCallId: 'pp4', toolName: 'exec_shell', input: { cwd: '/tmp', command: 'echo B' } }],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      return { text: '收到软提醒后已更换思路并完成汇报。', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+    };
+
+    const ppEnq = ctx.runtime.enqueueUserMessage({
+      sessionId: 'sess_main',
+      content: '测试乒乓振荡软提醒',
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(ctx.db.getTask(ppEnq.taskId)?.status).toBe('COMPLETED');
+    expect(observedWarnings.length).toBeGreaterThanOrEqual(1);
+    expect(observedWarnings[0]).toContain('重复或来回振荡调用同一工具');
+
+    // 3. 4 consecutive identical fingerprints (ignoring key order) inject soft warning on 2nd/3rd and trip hard breaker on 4th
+    let repStep = 0;
+    const repWarnings: string[] = [];
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      const lastToolMsg = [...input.messages].reverse().find((m) => m.role === 'tool');
+      if (lastToolMsg && Array.isArray(lastToolMsg.content)) {
+        const val = (lastToolMsg.content[0] as { output?: { value?: { _system_warning?: string } } })
+          ?.output?.value;
+        if (val?._system_warning) repWarnings.push(val._system_warning);
+      }
+      repStep += 1;
+      const toolInput =
+        repStep % 2 === 0
+          ? { cwd: '/var', command: 'echo stuck' }
+          : { command: 'echo stuck', cwd: '/var' };
+      return {
+        text: '',
+        toolCalls: [{ toolCallId: `rep_${repStep}`, toolName: 'exec_shell', input: toolInput }],
+        providerId: 'mock',
+        modelId: 'mock',
+      };
+    };
+
+    const repEnq = ctx.runtime.enqueueUserMessage({
+      sessionId: 'sess_main',
+      content: '测试 4 次重复硬熔断',
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const repTask = ctx.db.getTask(repEnq.taskId);
+    expect(repTask?.status).toBe('FAILED');
+    expect(repTask?.result_summary).toContain('死循环硬熔断');
+    expect(repWarnings.length).toBe(2); // Soft warning injected on 2nd and 3rd calls before 4th trips breaker
+
+    // 4. Legacy SQLite DB (lacking WAITING_CONTINUE in tasks CHECK constraint) migrates smoothly preserving FK links
+    const legacyDbPath = path.join(tmpDir, 'legacy-pre-continue.db');
+    const rawDb = new Database(legacyDbPath);
+    rawDb.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('main', 'subagent', 'pet', 'heartbeat')),
+        title TEXT NOT NULL,
+        summary TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        parent_task_id TEXT,
+        mode TEXT NOT NULL CHECK (mode IN ('ops', 'assistant', 'pet_social', 'dream')),
+        goal TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'COMPLETED', 'FAILED', 'ABORTED')),
+        step_count INTEGER NOT NULL DEFAULT 0,
+        max_steps INTEGER NOT NULL DEFAULT 15,
+        last_error_sig TEXT,
+        same_error_count INTEGER NOT NULL DEFAULT 0,
+        checkpoint_json TEXT,
+        result_summary TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE approvals (
+        id TEXT PRIMARY KEY,
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        category TEXT NOT NULL CHECK (category IN ('ops_shell', 'social_promo', 'social_reply', 'other')),
+        risk_level TEXT NOT NULL CHECK (risk_level IN ('L2', 'L3')),
+        title TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        params_sha256 TEXT,
+        status TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXPIRED')),
+        decision_note TEXT,
+        created_at INTEGER NOT NULL,
+        decided_at INTEGER
+      );
+      INSERT INTO sessions VALUES ('s_old', 'main', 'Old Session', NULL, 1, 1);
+      INSERT INTO tasks VALUES ('t_old', 's_old', NULL, 'ops', 'old goal', 'COMPLETED', 3, 8, NULL, 0, NULL, 'done', 1, 1);
+      INSERT INTO approvals VALUES ('a_old', 't_old', 'ops_shell', 'L3', 'old apr', '{}', NULL, 'APPROVED', NULL, 1, 1);
+    `);
+    rawDb.close();
+
+    const migratedDb = new AgentDatabase(legacyDbPath);
+    try {
+      // FK on approvals must stay intact after table rebuild
+      expect(migratedDb.getApproval('a_old')?.task_id).toBe('t_old');
+      // Updating status to WAITING_CONTINUE must succeed without CHECK constraint error
+      const updated = migratedDb.updateTask('t_old', { status: 'WAITING_CONTINUE' });
+      expect(updated?.status).toBe('WAITING_CONTINUE');
+    } finally {
+      migratedDb.close();
     }
   });
 });

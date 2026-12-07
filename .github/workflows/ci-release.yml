@@ -50,3 +50,67 @@ jobs:
         with:
           name: ops-hand-linux-x86_64-musl
           path: ops-hand/target/x86_64-unknown-linux-musl/release/ops-hand
+
+  release-latest:
+    name: Publish Rolling Latest GitHub Release
+    needs: [test-ts, build-rust-linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download prebuilt TS bundle artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: my-agent-ts-bundle
+          path: release-stage/my-agent-ts-bundle
+
+      - name: Download static Linux ops-hand artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ops-hand-linux-x86_64-musl
+          path: release-stage/rust-bin
+
+      - name: Prepare fixed-name release assets
+        run: |
+          mkdir -p release-assets
+          cp release-stage/rust-bin/ops-hand release-assets/ops-hand-x86_64-unknown-linux-musl
+          chmod +x release-assets/ops-hand-x86_64-unknown-linux-musl
+          (cd release-stage/my-agent-ts-bundle && zip -r ../../release-assets/my-agent-ts-bundle.zip .)
+          ls -lh release-assets
+
+      - name: Publish or update rolling latest prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES="Rolling latest build from \`main\` (\`${SHORT_SHA}\`).
+
+          ### Direct Download Links
+          - \`ops-hand-x86_64-unknown-linux-musl\`
+          - \`my-agent-ts-bundle.zip\`"
+
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" \
+              -f sha="$GITHUB_SHA" \
+              -F force=true
+            gh release edit latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --title "Latest Build (main)" \
+              --notes "$NOTES"
+            gh release upload latest \
+              release-assets/ops-hand-x86_64-unknown-linux-musl \
+              release-assets/my-agent-ts-bundle.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create latest \
+              release-assets/ops-hand-x86_64-unknown-linux-musl \
+              release-assets/my-agent-ts-bundle.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "Latest Build (main)" \
+              --notes "$NOTES"
+          fi

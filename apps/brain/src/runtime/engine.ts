@@ -1,6 +1,7 @@
+import crypto from 'node:crypto';
 import { type ModelMessage, type ToolSet, tool } from 'ai';
 import { z } from 'zod';
-import type { TaskMode, UdsAction } from '@my-agent/shared';
+import { type TaskMode, type UdsAction, canonicalJson } from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
@@ -14,15 +15,61 @@ import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
 
-const DEFAULT_MAIN_MAX_STEPS = 24;
-const DEFAULT_SUBAGENT_MAX_STEPS = 30;
+const DEFAULT_MAIN_MAX_STEPS = 30;
+const DEFAULT_SUBAGENT_MAX_STEPS = 50;
+const DEFAULT_CONTINUE_EXTRA_TURNS = 30;
 const SAME_ERROR_CIRCUIT_THRESHOLD = 3;
+const LOOP_SIG_WINDOW = 12;
+const LOOP_HARD_REPEAT_THRESHOLD = 4;
+const LOOP_SOFT_WARNING_TEXT =
+  '检测到你正在重复或来回振荡调用同一工具，禁止继续以相同参数重试，请立刻更换排查思路或向主人汇报当前进展。';
 const CONTINUE_PROMPT_REGEX = /^(继续|继续吧|继续跑|接着查|接着做|续跑|continue|resume)[。！!.\s]*$/i;
 
 export interface RuntimeEngineOptions {
   mainMaxSteps?: number;
   subagentMaxSteps?: number;
   handHmacSecret?: string;
+}
+
+export function computeToolCallSignature(
+  toolName: string,
+  input: Record<string, unknown>
+): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(canonicalJson(input), 'utf8')
+    .digest('hex');
+  return `${toolName}:${hash}`;
+}
+
+function countTrailingRepeats(sigs: string[]): number {
+  if (sigs.length === 0) return 0;
+  const last = sigs[sigs.length - 1]!;
+  let count = 0;
+  for (let i = sigs.length - 1; i >= 0; i -= 1) {
+    if (sigs[i] === last) count += 1;
+    else break;
+  }
+  return count;
+}
+
+function isPingPongOscillation(sigs: string[]): boolean {
+  const n = sigs.length;
+  if (n < 4) return false;
+  return sigs[n - 4] === sigs[n - 2] && sigs[n - 3] === sigs[n - 1] && sigs[n - 4] !== sigs[n - 3];
+}
+
+function attachLoopSoftWarning(output: unknown): unknown {
+  if (output && typeof output === 'object' && !Array.isArray(output)) {
+    return {
+      ...(output as Record<string, unknown>),
+      _system_warning: LOOP_SOFT_WARNING_TEXT,
+    };
+  }
+  return {
+    result: output,
+    _system_warning: LOOP_SOFT_WARNING_TEXT,
+  };
 }
 
 function isHmacOrTokenFailure(msg: string): boolean {
@@ -69,6 +116,7 @@ interface TaskCheckpoint {
   completedToolResults?: ToolResultPartItem[];
   remainingToolCalls?: QueuedToolCall[];
   recordedToolCalls?: RecordedToolCall[];
+  recentToolSigs?: string[];
   stepLimitReached?: boolean;
 }
 
@@ -140,8 +188,12 @@ export class RuntimeEngine {
     if (prevTask?.checkpoint_json && CONTINUE_PROMPT_REGEX.test(input.content.trim())) {
       try {
         const cp = JSON.parse(prevTask.checkpoint_json) as TaskCheckpoint;
-        if (cp.stepLimitReached && Array.isArray(cp.messages) && cp.messages.length > 0) {
-          const resumed = this.resumeStepLimitedTask(prevTask.id, input.content);
+        if (
+          (prevTask.status === 'WAITING_CONTINUE' || cp.stepLimitReached) &&
+          Array.isArray(cp.messages) &&
+          cp.messages.length > 0
+        ) {
+          const resumed = this.continueTask(prevTask.id, DEFAULT_CONTINUE_EXTRA_TURNS, input.content);
           if (resumed) {
             return { messageId: msg.id, taskId: resumed.id };
           }
@@ -169,9 +221,14 @@ export class RuntimeEngine {
   }
 
   /**
-   * Resumes a task that previously paused at its step limit with a fresh step budget.
+   * Continues a task that paused in `WAITING_CONTINUE` by granting additional turns (default +30)
+   * and restoring `messages` + `recordedToolCalls` + `recentToolSigs` from `checkpoint_json`.
    */
-  resumeStepLimitedTask(taskId: string, continuationPrompt = '请继续刚才未完成的排查与总结。'): TaskRecord | null {
+  continueTask(
+    taskId: string,
+    extraTurns = DEFAULT_CONTINUE_EXTRA_TURNS,
+    continuationPrompt = '主人已批准追加轮次，请基于刚才的阶段总结继续执行下一步计划。'
+  ): TaskRecord | null {
     const task = this.db.getTask(taskId);
     if (!task || !task.checkpoint_json) return null;
 
@@ -181,10 +238,11 @@ export class RuntimeEngine {
     } catch {
       return null;
     }
-    if (!cp.stepLimitReached || !Array.isArray(cp.messages)) return null;
+    if (task.status !== 'WAITING_CONTINUE' && !cp.stepLimitReached) return null;
+    if (!Array.isArray(cp.messages)) return null;
 
-    const extraBudget = task.max_steps >= this.subagentMaxSteps ? this.subagentMaxSteps : this.mainMaxSteps;
-    const nextMaxSteps = task.step_count + extraBudget;
+    const grant = Math.max(1, Math.min(100, Math.floor(extraTurns || DEFAULT_CONTINUE_EXTRA_TURNS)));
+    const nextMaxSteps = Math.max(task.max_steps, task.step_count) + grant;
     const resumedMessages: ModelMessage[] = [
       ...cp.messages,
       { role: 'user', content: continuationPrompt },
@@ -195,9 +253,20 @@ export class RuntimeEngine {
       checkpoint_json: null,
       result_summary: null,
     })!;
-    this.broadcastTaskStatus(updated, `Resuming task (budget extended to ${nextMaxSteps} steps)`);
-    void this.executeTask(updated.id, resumedMessages, cp.recordedToolCalls ?? []);
+    this.broadcastTaskStatus(updated, `已追加 ${grant} 轮，继续执行（上限 ${nextMaxSteps} 轮）`);
+    void this.executeTask(
+      updated.id,
+      resumedMessages,
+      cp.recordedToolCalls ?? [],
+      undefined,
+      cp.recentToolSigs ?? []
+    );
     return updated;
+  }
+
+  /** Backward-compatible alias for `continueTask`. */
+  resumeStepLimitedTask(taskId: string, continuationPrompt?: string): TaskRecord | null {
+    return this.continueTask(taskId, DEFAULT_CONTINUE_EXTRA_TURNS, continuationPrompt);
   }
 
   /**
@@ -267,7 +336,8 @@ export class RuntimeEngine {
     if (
       task.status === 'PENDING' ||
       task.status === 'RUNNING' ||
-      task.status === 'WAITING_APPROVAL'
+      task.status === 'WAITING_APPROVAL' ||
+      task.status === 'WAITING_CONTINUE'
     ) {
       const updated = this.db.updateTask(taskId, {
         status: 'ABORTED',
@@ -448,6 +518,7 @@ export class RuntimeEngine {
             }
           : {}),
         recordedToolCalls: resumedToolCalls,
+        recentToolSigs: checkpoint.recentToolSigs ?? [],
       }),
     });
 
@@ -457,7 +528,8 @@ export class RuntimeEngine {
       resumedToolCalls,
       remainingToolCalls.length > 0
         ? { completedToolResults: combinedResults, remainingToolCalls }
-        : undefined
+        : undefined,
+      checkpoint.recentToolSigs ?? []
     );
   }
 
@@ -468,7 +540,8 @@ export class RuntimeEngine {
     taskId: string,
     restoredMessages?: ModelMessage[],
     restoredToolCalls?: RecordedToolCall[],
-    restoredTurnState?: RestoredTurnState
+    restoredTurnState?: RestoredTurnState,
+    restoredRecentSigs?: string[]
   ): Promise<void> {
     let task = this.db.getTask(taskId);
     if (!task) return;
@@ -559,6 +632,9 @@ export class RuntimeEngine {
 
       const { tools, executors } = this.buildToolsForTask(task, isPetMode);
       const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
+      const recentToolSigs: string[] = restoredRecentSigs
+        ? restoredRecentSigs.slice(-LOOP_SIG_WINDOW)
+        : [];
       let finalText = '';
 
       // If resuming mid-turn with remaining tool calls queued after the approved tool,
@@ -571,6 +647,7 @@ export class RuntimeEngine {
           initialResults: restoredTurnState.completedToolResults,
           executors,
           recordedToolCalls,
+          recentToolSigs,
           abortSignal: controller.signal,
         });
         if (resumeOutcome.stopped) {
@@ -585,7 +662,9 @@ export class RuntimeEngine {
 
         const currentTask = this.db.getTask(task.id)!;
         if (currentTask.step_count >= currentTask.max_steps) {
+          // Strip tools (`tools: {}`) and force a final phase summary, then suspend in WAITING_CONTINUE
           const summaryText = await this.summarizeAtStepLimit({
+            task,
             role,
             systemPrompt,
             messages,
@@ -593,30 +672,26 @@ export class RuntimeEngine {
             maxSteps: currentTask.max_steps,
             abortSignal: controller.signal,
           });
-          const fullReply = `${summaryText}\n\n---\n> 已达到本轮工具步数上限（${currentTask.max_steps} 步），以上为已完成部分的摘要。回复 **「继续」** 即可接着当前进度续跑。`;
           const stepCp: TaskCheckpoint = {
-            messages,
+            messages: [...messages, { role: 'assistant', content: summaryText }],
             recordedToolCalls,
+            recentToolSigs: recentToolSigs.slice(-LOOP_SIG_WINDOW),
             stepLimitReached: true,
           };
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
-            content: fullReply,
+            content: summaryText,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
           });
-          this.wsHub.broadcast({
-            type: 'chat.delta',
-            payload: { session_id: task.session_id, task_id: task.id, delta_text: fullReply },
-          });
-          const pausedSummary = this.db.updateTask(task.id, {
-            status: 'COMPLETED',
+          const waitingContinue = this.db.updateTask(task.id, {
+            status: 'WAITING_CONTINUE',
             checkpoint_json: JSON.stringify(stepCp),
             result_summary: summaryText.slice(0, 500),
           })!;
           this.broadcastTaskStatus(
-            pausedSummary,
-            `Step limit (${currentTask.max_steps}) reached — summary delivered, reply "继续" to resume`
+            waitingContinue,
+            `已达本阶段 ${currentTask.max_steps} 轮上限，等待点击继续`
           );
           return;
         }
@@ -637,6 +712,16 @@ export class RuntimeEngine {
             });
           },
         });
+
+        // Count strictly by LLM Turn (1 model round-trip = +1, regardless of parallel tool count)
+        const nextTurn = this.db.getTask(task.id)!.step_count + 1;
+        const updatedTurnTask = this.db.updateTask(task.id, { step_count: nextTurn })!;
+        this.broadcastTaskStatus(
+          updatedTurnTask,
+          stepResult.toolCalls.length > 0
+            ? `Turn ${nextTurn}/${updatedTurnTask.max_steps}: ${stepResult.toolCalls.map((t) => t.toolName).join(', ')}`
+            : `Turn ${nextTurn}/${updatedTurnTask.max_steps}: Completed`
+        );
 
         finalText = stepResult.text;
 
@@ -712,6 +797,7 @@ export class RuntimeEngine {
           initialResults: [],
           executors,
           recordedToolCalls,
+          recentToolSigs,
           abortSignal: controller.signal,
         });
         if (turnOutcome.stopped) {
@@ -753,8 +839,10 @@ export class RuntimeEngine {
   }
 
   /**
-   * Executes a turn's tool calls sequentially, preserving `completedToolResults` and
-   * `remainingToolCalls` inside `checkpoint_json` whenever an L3 approval pauses mid-turn.
+   * Executes a turn's tool calls sequentially with:
+   * - Two-stage dead-loop detection (canonical call fingerprint + A->B->A->B ping-pong oscillation)
+   * - Checkpoint preservation (`completedToolResults`, `remainingToolCalls`, `recentToolSigs`) on L3 approval pause
+   * Note: `step_count` is NOT incremented here — turns are counted once per `streamSingleStep`.
    */
   private async executeTurnToolCalls(params: {
     task: TaskRecord;
@@ -766,9 +854,18 @@ export class RuntimeEngine {
       (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>
     >;
     recordedToolCalls: RecordedToolCall[];
+    recentToolSigs: string[];
     abortSignal: AbortSignal;
   }): Promise<{ stopped: boolean }> {
-    const { task, messages, toolCalls, executors, recordedToolCalls, abortSignal } = params;
+    const {
+      task,
+      messages,
+      toolCalls,
+      executors,
+      recordedToolCalls,
+      recentToolSigs,
+      abortSignal,
+    } = params;
     const toolResultParts: ToolResultPartItem[] = [...params.initialResults];
 
     for (let i = 0; i < toolCalls.length; i += 1) {
@@ -776,12 +873,53 @@ export class RuntimeEngine {
         throw new Error('TASK_ABORTED');
       }
       const tc = toolCalls[i]!;
-      const nextStep = this.db.getTask(task.id)!.step_count + 1;
-      const updatedStepTask = this.db.updateTask(task.id, { step_count: nextStep })!;
-      this.broadcastTaskStatus(
-        updatedStepTask,
-        `Step ${nextStep}/${updatedStepTask.max_steps}: ${tc.toolName}`
-      );
+
+      // Track recent 12 canonical tool-call fingerprints (`toolName:sha256(canonicalJson(input))`)
+      const callSig = computeToolCallSignature(tc.toolName, tc.input);
+      recentToolSigs.push(callSig);
+      if (recentToolSigs.length > LOOP_SIG_WINDOW) {
+        recentToolSigs.splice(0, recentToolSigs.length - LOOP_SIG_WINDOW);
+      }
+
+      const consecutiveSame = countTrailingRepeats(recentToolSigs);
+      const pingPong = isPingPongOscillation(recentToolSigs);
+
+      // Stage 2: Hard Circuit Breaker on 4 consecutive identical fingerprints
+      if (consecutiveSame >= LOOP_HARD_REPEAT_THRESHOLD) {
+        const breakerMsg = `触发死循环硬熔断：连续 ${consecutiveSame} 次以相同参数重复调用 \`${tc.toolName}\`，已中止任务并发送告警。`;
+        recordedToolCalls.push({
+          tool: tc.toolName,
+          input: tc.input,
+          status: 'error',
+          summary: breakerMsg,
+        });
+        this.db.addMessage({
+          sessionId: task.session_id,
+          role: 'assistant',
+          content: breakerMsg,
+          toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+        });
+        this.wsHub.broadcast({
+          type: 'chat.delta',
+          payload: { session_id: task.session_id, task_id: task.id, delta_text: breakerMsg },
+        });
+        const failed = this.db.updateTask(task.id, {
+          status: 'FAILED',
+          result_summary: breakerMsg,
+        })!;
+        this.broadcastTaskStatus(failed, breakerMsg);
+        void this.notify.send({
+          title: '[死循环熔断] 连续重复调用已中止',
+          message: breakerMsg,
+          priority: 4,
+          tags: ['rotating_light'],
+          clickPath: '/chat',
+        });
+        return { stopped: true };
+      }
+
+      // Stage 1: Soft warning on 2+ consecutive repeats or A->B->A->B ping-pong oscillation
+      const injectSoftWarning = consecutiveSame >= 2 || pingPong;
 
       this.wsHub.broadcast({
         type: 'chat.tool_call',
@@ -796,11 +934,15 @@ export class RuntimeEngine {
 
       const executor = executors[tc.toolName];
       if (!executor) {
+        const missingOut = { error: `Unknown or forbidden tool: ${tc.toolName}` };
         toolResultParts.push({
           type: 'tool-result',
           toolCallId: tc.toolCallId,
           toolName: tc.toolName,
-          output: { type: 'json', value: { error: `Unknown or forbidden tool: ${tc.toolName}` } },
+          output: {
+            type: 'json',
+            value: injectSoftWarning ? attachLoopSoftWarning(missingOut) : missingOut,
+          },
         });
         continue;
       }
@@ -829,7 +971,10 @@ export class RuntimeEngine {
           type: 'tool-result',
           toolCallId: tc.toolCallId,
           toolName: tc.toolName,
-          output: { type: 'json', value: output },
+          output: {
+            type: 'json',
+            value: injectSoftWarning ? attachLoopSoftWarning(output) : output,
+          },
         });
       } catch (err) {
         if (err instanceof ApprovalPauseSignal) {
@@ -840,13 +985,13 @@ export class RuntimeEngine {
             summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
             approval_id: err.approvalId,
           });
-          // Persist ALL completed results + pending tool + remaining queued calls for safe resume!
           const cp: TaskCheckpoint = {
             messages,
             pendingTool: err.pendingTool,
             completedToolResults: toolResultParts,
             remainingToolCalls: toolCalls.slice(i + 1),
             recordedToolCalls,
+            recentToolSigs: recentToolSigs.slice(-LOOP_SIG_WINDOW),
           };
           const waitingTask = this.db.updateTask(task.id, {
             status: 'WAITING_APPROVAL',
@@ -933,11 +1078,15 @@ export class RuntimeEngine {
           return { stopped: true };
         }
 
+        const errPayload = { error: errMsg };
         toolResultParts.push({
           type: 'tool-result',
           toolCallId: tc.toolCallId,
           toolName: tc.toolName,
-          output: { type: 'json', value: { error: errMsg } },
+          output: {
+            type: 'json',
+            value: injectSoftWarning ? attachLoopSoftWarning(errPayload) : errPayload,
+          },
         });
       }
     }
@@ -1260,6 +1409,7 @@ export class RuntimeEngine {
   }
 
   private async summarizeAtStepLimit(input: {
+    task: TaskRecord;
     role: 'main_ops' | 'fast_worker' | 'memory_dream' | 'pet_social';
     systemPrompt: string;
     messages: ModelMessage[];
@@ -1267,17 +1417,24 @@ export class RuntimeEngine {
     maxSteps: number;
     abortSignal: AbortSignal;
   }): Promise<string> {
+    const limitPrompt =
+      '已达到本阶段轮次上限，请立刻停止工具调用，简洁汇报已完成的工作、当前卡点及下一步计划。';
     try {
-      const res = await this.llm.generateTextForRole(input.role, {
-        system: input.systemPrompt,
-        messages: [
-          ...input.messages,
-          {
-            role: 'user',
-            content: `本轮已执行 ${input.maxSteps} 次工具调用并达到步数上限。请立刻停止调用工具，仅基于已收集的结果用简洁清晰的中文输出：1）已完成事项与关键发现；2）尚未完成的事项与下一步建议。`,
-          },
-        ],
+      const res = await this.llm.streamSingleStep(input.role, {
+        system: `${input.systemPrompt}\n\n---\n\n[系统指令] ${limitPrompt}`,
+        messages: [...input.messages, { role: 'user', content: limitPrompt }],
+        tools: {},
         abortSignal: input.abortSignal,
+        onTextDelta: (delta) => {
+          this.wsHub.broadcast({
+            type: 'chat.delta',
+            payload: {
+              session_id: input.task.session_id,
+              task_id: input.task.id,
+              delta_text: delta,
+            },
+          });
+        },
       });
       if (res.text.trim()) return res.text.trim();
     } catch {
@@ -1287,10 +1444,19 @@ export class RuntimeEngine {
     const lines = input.recordedToolCalls
       .slice(-10)
       .map((t, idx) => `${idx + 1}. \`${t.tool}\`（${t.status}）：${t.summary}`);
-    return (
-      `### 已完成步骤摘要（共 ${input.recordedToolCalls.length} 次工具调用）\n` +
-      (lines.length > 0 ? lines.join('\n') : '- 本轮尚未产生可展示的工具结果。')
-    );
+    const fallback =
+      `### 本阶段工作汇报（已达 ${input.maxSteps} 轮上限）\n` +
+      (lines.length > 0 ? lines.join('\n') : '- 本阶段尚未产生可展示的工具结果。') +
+      '\n\n如需继续推进，点击下方「再给 30 轮继续」或回复「继续」即可接着当前断点执行。';
+    this.wsHub.broadcast({
+      type: 'chat.delta',
+      payload: {
+        session_id: input.task.session_id,
+        task_id: input.task.id,
+        delta_text: fallback,
+      },
+    });
+    return fallback;
   }
 
   private broadcastTaskStatus(task: TaskRecord, summary: string): void {

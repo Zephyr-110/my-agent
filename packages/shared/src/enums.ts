@@ -13,6 +13,7 @@ export const TaskStatusSchema = z.enum([
   'PENDING',
   'RUNNING',
   'WAITING_APPROVAL',
+  'WAITING_CONTINUE',
   'COMPLETED',
   'FAILED',
   'ABORTED',

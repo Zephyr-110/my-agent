@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   mode             TEXT NOT NULL CHECK (mode IN ('ops', 'assistant', 'pet_social', 'dream')),
   goal             TEXT NOT NULL,
   status           TEXT NOT NULL CHECK (
-    status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'COMPLETED', 'FAILED', 'ABORTED')
+    status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_CONTINUE', 'COMPLETED', 'FAILED', 'ABORTED')
   ),
   step_count       INTEGER NOT NULL DEFAULT 0,
   max_steps        INTEGER NOT NULL DEFAULT 15,
@@ -200,6 +200,62 @@ export class AgentDatabase {
     this.sqlite.pragma('busy_timeout = 5000');
     this.sqlite.pragma('foreign_keys = ON');
     this.sqlite.exec(SCHEMA_SQL);
+    this.migrateTasksStatusConstraint();
+  }
+
+  /**
+   * Smoothly migrates pre-existing SQLite databases whose `tasks.status` CHECK
+   * constraint predates `WAITING_CONTINUE`, preserving all rows and foreign-key links.
+   */
+  private migrateTasksStatusConstraint(): void {
+    const row = this.sqlite
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+      .get() as { sql?: string } | undefined;
+    if (!row?.sql || row.sql.includes('WAITING_CONTINUE')) {
+      return;
+    }
+
+    this.sqlite.pragma('foreign_keys = OFF');
+    try {
+      const migrateTx = this.sqlite.transaction(() => {
+        this.sqlite.exec(`
+          CREATE TABLE tasks_new (
+            id               TEXT PRIMARY KEY,
+            session_id       TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            parent_task_id   TEXT,
+            mode             TEXT NOT NULL CHECK (mode IN ('ops', 'assistant', 'pet_social', 'dream')),
+            goal             TEXT NOT NULL,
+            status           TEXT NOT NULL CHECK (
+              status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_CONTINUE', 'COMPLETED', 'FAILED', 'ABORTED')
+            ),
+            step_count       INTEGER NOT NULL DEFAULT 0,
+            max_steps        INTEGER NOT NULL DEFAULT 30,
+            last_error_sig   TEXT,
+            same_error_count INTEGER NOT NULL DEFAULT 0,
+            checkpoint_json  TEXT,
+            result_summary   TEXT,
+            created_at       INTEGER NOT NULL,
+            updated_at       INTEGER NOT NULL
+          );
+          INSERT INTO tasks_new (
+            id, session_id, parent_task_id, mode, goal, status,
+            step_count, max_steps, last_error_sig, same_error_count,
+            checkpoint_json, result_summary, created_at, updated_at
+          )
+          SELECT
+            id, session_id, parent_task_id, mode, goal, status,
+            step_count, max_steps, last_error_sig, same_error_count,
+            checkpoint_json, result_summary, created_at, updated_at
+          FROM tasks;
+          DROP TABLE tasks;
+          ALTER TABLE tasks_new RENAME TO tasks;
+          CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at);
+        `);
+      });
+      migrateTx();
+    } finally {
+      this.sqlite.pragma('foreign_keys = ON');
+    }
   }
 
   close(): void {

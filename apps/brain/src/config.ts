@@ -25,6 +25,7 @@ export interface BrainConfig {
   dreamHourLocal: number;
   mainMaxSteps: number;
   subagentMaxSteps: number;
+  llmStepTimeoutMs: number;
   uiDistDir: string | null;
 }
 
@@ -42,8 +43,14 @@ function normalizeSecretValue(raw: string): string {
 
 function parseStepLimit(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 4) return fallback;
-  return Math.min(100, Math.floor(n));
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(200, Math.floor(n));
+}
+
+function parsePositiveMs(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1000) return fallback;
+  return Math.min(600_000, Math.floor(n));
 }
 
 export function loadEnvFile(filePath: string): void {
@@ -194,9 +201,13 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     dreamHourLocal:
       overrides.dreamHourLocal ?? Number(process.env.DREAM_HOUR_LOCAL || 3),
     mainMaxSteps:
-      overrides.mainMaxSteps ?? parseStepLimit(process.env.MAIN_MAX_STEPS, 24),
+      overrides.mainMaxSteps ??
+      parseStepLimit(process.env.MAIN_MAX_TURNS ?? process.env.MAIN_MAX_STEPS, 30),
     subagentMaxSteps:
-      overrides.subagentMaxSteps ?? parseStepLimit(process.env.SUBAGENT_MAX_STEPS, 30),
+      overrides.subagentMaxSteps ??
+      parseStepLimit(process.env.SUBAGENT_MAX_TURNS ?? process.env.SUBAGENT_MAX_STEPS, 50),
+    llmStepTimeoutMs:
+      overrides.llmStepTimeoutMs ?? parsePositiveMs(process.env.LLM_STEP_TIMEOUT_MS, 45_000),
     uiDistDir: overrides.uiDistDir ?? (process.env.UI_DIST_DIR || null),
   };
 }

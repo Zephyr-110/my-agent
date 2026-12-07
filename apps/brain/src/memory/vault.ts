@@ -91,7 +91,7 @@ const DEFAULT_MEMORY_FILES: Record<string, string> = {
 ## 1. 仓库与架构
 - 双语言 Monorepo：TypeScript（\`packages/shared\`、\`apps/brain\`、\`apps/ui\`）+ Rust（\`ops-hand\`）
 - 四层记忆：L1 常驻注入 + L2 工作记忆与 Pre-Compaction Flush + L3 文件索引库（\`write_memory\` 自动同步 \`INDEX.md\`）+ L4 夜间 Dreaming
-- 步数策略：主对话默认 \`MAIN_MAX_STEPS=24\`、后台分身默认 \`SUBAGENT_MAX_STEPS=30\`（均可在 \`brain.env\` 配置）；超限时自动输出阶段性摘要并支持回复「继续」续跑。
+- 轮次策略：按 LLM Turn 计数，主对话默认 \`MAIN_MAX_TURNS=30\`、后台分身默认 \`SUBAGENT_MAX_TURNS=50\`、单轮模型超时 \`LLM_STEP_TIMEOUT_MS=45000\`（均可在 \`brain.env\` 配置）；到上限时摘工具强制阶段汇报并挂起为 \`WAITING_CONTINUE\`，支持一键「再给 30 轮继续」或回复「继续」续跑。
 
 ## 2. 启动与重启步骤
 - 重启服务：\`sudo systemctl restart ops-hand agent-brain\`

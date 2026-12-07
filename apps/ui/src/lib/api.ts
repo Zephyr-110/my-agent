@@ -241,6 +241,13 @@ export const api = {
     });
   },
 
+  continueTask(taskId: string, extraTurns = 30): Promise<TaskDto> {
+    return request(`/api/chat/tasks/${encodeURIComponent(taskId)}/continue`, {
+      method: 'POST',
+      body: JSON.stringify({ extra_turns: extraTurns }),
+    });
+  },
+
   listApprovals(status?: ApprovalStatus): Promise<ApprovalDto[]> {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return request(`/api/approvals${qs}`);

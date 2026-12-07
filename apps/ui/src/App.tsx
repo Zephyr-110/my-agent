@@ -152,6 +152,8 @@ export function App() {
           });
         } else if (event.payload.status === 'FAILED') {
           setLiveActivity({ kind: 'alert', text: '任务执行异常，请查看对话详情' });
+        } else if (event.payload.status === 'WAITING_CONTINUE') {
+          setLiveActivity({ kind: 'idle', text: '已达阶段轮次上限 · 等待点击继续' });
         } else if (
           event.payload.status === 'COMPLETED' ||
           event.payload.status === 'ABORTED' ||

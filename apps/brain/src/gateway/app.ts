@@ -465,14 +465,40 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     return c.json({ ok: true, data: task });
   });
 
-  app.post('/api/chat/tasks/:taskId/resume', (c) => {
+  app.post('/api/chat/tasks/:taskId/continue', async (c) => {
     const taskId = c.req.param('taskId');
-    const task = deps.runtime.resumeStepLimitedTask(taskId);
+    const body = (await c.req.json().catch(() => ({}))) as { extra_turns?: number };
+    const extraTurns =
+      typeof body.extra_turns === 'number' && Number.isFinite(body.extra_turns)
+        ? body.extra_turns
+        : 30;
+    const task = deps.runtime.continueTask(taskId, extraTurns);
     if (!task) {
       return c.json(
         {
           ok: false,
-          error: { code: 'NOT_FOUND', message: 'Task not found or has no resumable step-limit checkpoint' },
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Task not found or not waiting to continue',
+          },
+        },
+        404
+      );
+    }
+    return c.json({ ok: true, data: task }, 202);
+  });
+
+  app.post('/api/chat/tasks/:taskId/resume', (c) => {
+    const taskId = c.req.param('taskId');
+    const task = deps.runtime.continueTask(taskId, 30);
+    if (!task) {
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Task not found or has no resumable checkpoint',
+          },
         },
         404
       );
