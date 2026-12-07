@@ -1,0 +1,986 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import type {
+  ApprovalCategory,
+  ApprovalDto,
+  ApprovalStatus,
+  LlmProtocol,
+  LlmRole,
+  LlmRoleRouteDto,
+  MessageDto,
+  MessageRole,
+  OpsAuditLogDto,
+  PetSnippetDto,
+  RiskLevel,
+  SessionDto,
+  SessionKind,
+  SocialPlatform,
+  SocialPostDto,
+  SocialPostStatus,
+  SocialPostType,
+  TaskDto,
+  TaskMode,
+  TaskStatus,
+} from '@my-agent/shared';
+import { makeId, nowMs } from '../utils/id.js';
+
+export interface LlmProviderRow {
+  id: string;
+  protocol: LlmProtocol;
+  base_url: string | null;
+  env_key_name: string;
+  updated_at: number;
+}
+
+export interface TaskRecord extends TaskDto {
+  checkpoint_json: string | null;
+}
+
+export interface FtsSearchHit {
+  message_id: string;
+  session_id: string;
+  session_title: string;
+  session_kind: SessionKind;
+  role: MessageRole;
+  snippet: string;
+  created_at: number;
+}
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS sessions (
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('main', 'subagent', 'pet', 'heartbeat')),
+  title       TEXT NOT NULL,
+  summary     TEXT,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  role         TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system', 'tool')),
+  content      TEXT NOT NULL,
+  tool_calls   TEXT,
+  is_compacted INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_session_time ON messages(session_id, created_at);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+  message_id UNINDEXED,
+  session_id UNINDEXED,
+  content,
+  tokenize = 'unicode61'
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id               TEXT PRIMARY KEY,
+  session_id       TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  parent_task_id   TEXT,
+  mode             TEXT NOT NULL CHECK (mode IN ('ops', 'assistant', 'pet_social', 'dream')),
+  goal             TEXT NOT NULL,
+  status           TEXT NOT NULL CHECK (
+    status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'COMPLETED', 'FAILED', 'ABORTED')
+  ),
+  step_count       INTEGER NOT NULL DEFAULT 0,
+  max_steps        INTEGER NOT NULL DEFAULT 15,
+  last_error_sig   TEXT,
+  same_error_count INTEGER NOT NULL DEFAULT 0,
+  checkpoint_json  TEXT,
+  result_summary   TEXT,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  category        TEXT NOT NULL CHECK (category IN ('ops_shell', 'social_promo', 'social_reply', 'other')),
+  risk_level      TEXT NOT NULL CHECK (risk_level IN ('L2', 'L3')),
+  title           TEXT NOT NULL,
+  payload_json    TEXT NOT NULL,
+  params_sha256   TEXT,
+  status          TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXPIRED')),
+  decision_note   TEXT,
+  created_at      INTEGER NOT NULL,
+  decided_at      INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_pending ON approvals(status, created_at);
+
+CREATE TABLE IF NOT EXISTS pet_snippets (
+  id          TEXT PRIMARY KEY,
+  source_ref  TEXT,
+  content     TEXT NOT NULL,
+  is_used     INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_posts (
+  id           TEXT PRIMARY KEY,
+  platform     TEXT NOT NULL CHECK (platform IN ('x', 'douyin')),
+  post_type    TEXT NOT NULL CHECK (post_type IN ('daily', 'promo', 'reply')),
+  external_id  TEXT,
+  content      TEXT NOT NULL,
+  media_paths  TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('DRAFT', 'PUBLISHED', 'FAILED')),
+  published_at INTEGER,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ops_audit_logs (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT,
+  approval_id  TEXT,
+  command      TEXT NOT NULL,
+  exit_code    INTEGER,
+  output_tail  TEXT,
+  duration_ms  INTEGER,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS llm_providers (
+  id           TEXT PRIMARY KEY,
+  protocol     TEXT NOT NULL CHECK (protocol IN ('anthropic', 'google', 'openai', 'openai-compatible')),
+  base_url     TEXT,
+  env_key_name TEXT NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS llm_role_routes (
+  role             TEXT PRIMARY KEY CHECK (role IN ('main_ops', 'fast_worker', 'memory_dream', 'pet_social')),
+  provider_id      TEXT NOT NULL REFERENCES llm_providers(id),
+  model_id         TEXT NOT NULL,
+  fallback_prov_id TEXT REFERENCES llm_providers(id),
+  fallback_model   TEXT,
+  temperature      REAL,
+  max_tokens       INTEGER,
+  provider_opts    TEXT,
+  updated_at       INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webauthn_credentials (
+  credential_id       TEXT PRIMARY KEY,
+  label               TEXT NOT NULL,
+  public_key_spki_b64 TEXT NOT NULL,
+  sign_count          INTEGER NOT NULL DEFAULT 0,
+  transports          TEXT,
+  created_at          INTEGER NOT NULL,
+  last_used_at        INTEGER
+);
+`;
+
+export class AgentDatabase {
+  public readonly sqlite: Database.Database;
+
+  constructor(dbPath: string) {
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.sqlite = new Database(dbPath);
+    this.sqlite.pragma('journal_mode = WAL');
+    this.sqlite.pragma('synchronous = NORMAL');
+    this.sqlite.pragma('busy_timeout = 5000');
+    this.sqlite.pragma('foreign_keys = ON');
+    this.sqlite.exec(SCHEMA_SQL);
+  }
+
+  close(): void {
+    this.sqlite.close();
+  }
+
+  healthCheck(): boolean {
+    const row = this.sqlite.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+    return row?.ok === 1;
+  }
+
+  // --- Sessions ---
+
+  ensureDefaultSessions(): { main: SessionDto; pet: SessionDto } {
+    const existing = this.listSessions();
+    let main = existing.find((s) => s.kind === 'main');
+    if (!main) {
+      main = this.createSession({ id: 'sess_main', kind: 'main', title: '主机管家主对话' });
+    }
+    let pet = existing.find((s) => s.kind === 'pet');
+    if (!pet) {
+      pet = this.createSession({ id: 'sess_pet', kind: 'pet', title: '电子宠物营业台' });
+    }
+    return { main, pet };
+  }
+
+  listSessions(): SessionDto[] {
+    return this.sqlite
+      .prepare('SELECT * FROM sessions ORDER BY updated_at DESC')
+      .all() as SessionDto[];
+  }
+
+  getSession(id: string): SessionDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM sessions WHERE id = ?')
+      .get(id) as SessionDto | undefined;
+    return row ?? null;
+  }
+
+  createSession(input: { id?: string; kind: SessionKind; title: string }): SessionDto {
+    const now = nowMs();
+    const id = input.id ?? makeId('sess');
+    this.sqlite
+      .prepare(
+        'INSERT INTO sessions (id, kind, title, summary, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, ?)'
+      )
+      .run(id, input.kind, input.title, now, now);
+    return this.getSession(id)!;
+  }
+
+  updateSessionSummary(id: string, summary: string): void {
+    this.sqlite
+      .prepare('UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?')
+      .run(summary, nowMs(), id);
+  }
+
+  touchSession(id: string): void {
+    this.sqlite
+      .prepare('UPDATE sessions SET updated_at = ? WHERE id = ?')
+      .run(nowMs(), id);
+  }
+
+  // --- Messages & FTS5 ---
+
+  addMessage(input: {
+    id?: string;
+    sessionId: string;
+    role: MessageRole;
+    content: string;
+    toolCalls?: unknown;
+  }): MessageDto {
+    const id = input.id ?? makeId('msg');
+    const now = nowMs();
+    const toolCallsJson =
+      input.toolCalls !== undefined && input.toolCalls !== null
+        ? JSON.stringify(input.toolCalls)
+        : null;
+
+    const tx = this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          'INSERT INTO messages (id, session_id, role, content, tool_calls, is_compacted, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
+        )
+        .run(id, input.sessionId, input.role, input.content, toolCallsJson, now);
+      this.sqlite
+        .prepare('INSERT INTO messages_fts (message_id, session_id, content) VALUES (?, ?, ?)')
+        .run(id, input.sessionId, input.content);
+      this.sqlite
+        .prepare('UPDATE sessions SET updated_at = ? WHERE id = ?')
+        .run(now, input.sessionId);
+    });
+    tx();
+
+    return {
+      id,
+      session_id: input.sessionId,
+      role: input.role,
+      content: input.content,
+      tool_calls: input.toolCalls ?? null,
+      is_compacted: false,
+      created_at: now,
+    };
+  }
+
+  listMessages(sessionId: string, limit = 30, beforeId?: string): MessageDto[] {
+    let rows: Array<Record<string, unknown>>;
+    if (beforeId) {
+      const anchor = this.sqlite
+        .prepare('SELECT created_at FROM messages WHERE id = ?')
+        .get(beforeId) as { created_at: number } | undefined;
+      if (anchor) {
+        rows = this.sqlite
+          .prepare(
+            'SELECT * FROM messages WHERE session_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?'
+          )
+          .all(sessionId, anchor.created_at, limit) as Array<Record<string, unknown>>;
+      } else {
+        rows = [];
+      }
+    } else {
+      rows = this.sqlite
+        .prepare(
+          'SELECT * FROM messages WHERE session_id = ? ORDER BY created_at DESC LIMIT ?'
+        )
+        .all(sessionId, limit) as Array<Record<string, unknown>>;
+    }
+    return rows.reverse().map(this.mapMessageRow);
+  }
+
+  getUncompactedMessages(sessionId: string): MessageDto[] {
+    const rows = this.sqlite
+      .prepare(
+        'SELECT * FROM messages WHERE session_id = ? AND is_compacted = 0 ORDER BY created_at ASC'
+      )
+      .all(sessionId) as Array<Record<string, unknown>>;
+    return rows.map(this.mapMessageRow);
+  }
+
+  markMessagesCompacted(messageIds: string[]): void {
+    if (messageIds.length === 0) return;
+    const placeholders = messageIds.map(() => '?').join(',');
+    this.sqlite
+      .prepare(`UPDATE messages SET is_compacted = 1 WHERE id IN (${placeholders})`)
+      .run(...messageIds);
+  }
+
+  searchSessionsFts(query: string, limit = 10): FtsSearchHit[] {
+    const sanitized = query
+      .replace(/["'*^():-]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((term) => `"${term}"`)
+      .join(' OR ');
+
+    if (!sanitized) return [];
+
+    try {
+      const rows = this.sqlite
+        .prepare(
+          `SELECT
+             f.message_id,
+             f.session_id,
+             s.title AS session_title,
+             s.kind AS session_kind,
+             m.role,
+             snippet(messages_fts, 2, '[', ']', '...', 18) AS snippet,
+             m.created_at
+           FROM messages_fts f
+           JOIN messages m ON m.id = f.message_id
+           JOIN sessions s ON s.id = f.session_id
+           WHERE messages_fts MATCH ?
+           ORDER BY bm25(messages_fts)
+           LIMIT ?`
+        )
+        .all(sanitized, limit) as FtsSearchHit[];
+      return rows;
+    } catch {
+      // Fallback LIKE search if FTS syntax cannot parse unusual Unicode punctuation
+      const like = `%${query.trim()}%`;
+      const rows = this.sqlite
+        .prepare(
+          `SELECT
+             m.id AS message_id,
+             m.session_id,
+             s.title AS session_title,
+             s.kind AS session_kind,
+             m.role,
+             substr(m.content, 1, 200) AS snippet,
+             m.created_at
+           FROM messages m
+           JOIN sessions s ON s.id = m.session_id
+           WHERE m.content LIKE ?
+           ORDER BY m.created_at DESC
+           LIMIT ?`
+        )
+        .all(like, limit) as FtsSearchHit[];
+      return rows;
+    }
+  }
+
+  private mapMessageRow(row: Record<string, unknown>): MessageDto {
+    let toolCalls: unknown = null;
+    if (typeof row.tool_calls === 'string' && row.tool_calls.length > 0) {
+      try {
+        toolCalls = JSON.parse(row.tool_calls);
+      } catch {
+        toolCalls = null;
+      }
+    }
+    return {
+      id: String(row.id),
+      session_id: String(row.session_id),
+      role: row.role as MessageRole,
+      content: String(row.content),
+      tool_calls: toolCalls,
+      is_compacted: Number(row.is_compacted) === 1,
+      created_at: Number(row.created_at),
+    };
+  }
+
+  // --- Tasks ---
+
+  createTask(input: {
+    id?: string;
+    sessionId: string;
+    parentTaskId?: string | null;
+    mode: TaskMode;
+    goal: string;
+    maxSteps: number;
+    status?: TaskStatus;
+  }): TaskRecord {
+    const id = input.id ?? makeId('tsk');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO tasks (
+          id, session_id, parent_task_id, mode, goal, status,
+          step_count, max_steps, last_error_sig, same_error_count,
+          checkpoint_json, result_summary, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, 0, NULL, NULL, ?, ?)`
+      )
+      .run(
+        id,
+        input.sessionId,
+        input.parentTaskId ?? null,
+        input.mode,
+        input.goal,
+        input.status ?? 'PENDING',
+        input.maxSteps,
+        now,
+        now
+      );
+    return this.getTask(id)!;
+  }
+
+  getTask(id: string): TaskRecord | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM tasks WHERE id = ?')
+      .get(id) as TaskRecord | undefined;
+    return row ?? null;
+  }
+
+  updateTask(
+    id: string,
+    patch: Partial<{
+      status: TaskStatus;
+      step_count: number;
+      last_error_sig: string | null;
+      same_error_count: number;
+      checkpoint_json: string | null;
+      result_summary: string | null;
+    }>
+  ): TaskRecord | null {
+    const current = this.getTask(id);
+    if (!current) return null;
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `UPDATE tasks SET
+          status = ?,
+          step_count = ?,
+          last_error_sig = ?,
+          same_error_count = ?,
+          checkpoint_json = ?,
+          result_summary = ?,
+          updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        patch.status ?? current.status,
+        patch.step_count ?? current.step_count,
+        patch.last_error_sig !== undefined ? patch.last_error_sig : current.last_error_sig,
+        patch.same_error_count ?? current.same_error_count,
+        patch.checkpoint_json !== undefined ? patch.checkpoint_json : current.checkpoint_json,
+        patch.result_summary !== undefined ? patch.result_summary : current.result_summary,
+        now,
+        id
+      );
+    return this.getTask(id);
+  }
+
+  listTasksBySession(sessionId: string, limit = 20): TaskDto[] {
+    const rows = this.sqlite
+      .prepare('SELECT * FROM tasks WHERE session_id = ? ORDER BY created_at DESC LIMIT ?')
+      .all(sessionId, limit) as TaskRecord[];
+    return rows.map(({ checkpoint_json: _cp, ...dto }) => dto);
+  }
+
+  // --- Approvals ---
+
+  createApproval(input: {
+    id?: string;
+    taskId?: string | null;
+    category: ApprovalCategory;
+    riskLevel: RiskLevel;
+    title: string;
+    payload: Record<string, unknown>;
+    paramsSha256?: string | null;
+  }): ApprovalDto {
+    const id = input.id ?? makeId('apr');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO approvals (
+          id, task_id, category, risk_level, title, payload_json,
+          params_sha256, status, decision_note, created_at, decided_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL, ?, NULL)`
+      )
+      .run(
+        id,
+        input.taskId ?? null,
+        input.category,
+        input.riskLevel,
+        input.title,
+        JSON.stringify(input.payload),
+        input.paramsSha256 ?? null,
+        now
+      );
+    return this.getApproval(id)!;
+  }
+
+  getApproval(id: string): ApprovalDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM approvals WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapApprovalRow(row) : null;
+  }
+
+  listApprovals(status?: ApprovalStatus, limit = 50): ApprovalDto[] {
+    const rows = status
+      ? (this.sqlite
+          .prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+          .all(status, limit) as Array<Record<string, unknown>>)
+      : (this.sqlite
+          .prepare('SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapApprovalRow(r));
+  }
+
+  listApprovalsBySession(sessionId: string, limit = 20): ApprovalDto[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT a.* FROM approvals a
+         JOIN tasks t ON t.id = a.task_id
+         WHERE t.session_id = ?
+         ORDER BY a.created_at DESC
+         LIMIT ?`
+      )
+      .all(sessionId, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapApprovalRow(r));
+  }
+
+  updateApprovalDecision(input: {
+    id: string;
+    status: ApprovalStatus;
+    payload?: Record<string, unknown>;
+    paramsSha256?: string | null;
+    decisionNote?: string | null;
+  }): ApprovalDto | null {
+    const existing = this.getApproval(input.id);
+    if (!existing) return null;
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `UPDATE approvals
+         SET status = ?, payload_json = ?, params_sha256 = ?, decision_note = ?, decided_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        input.status,
+        JSON.stringify(input.payload ?? existing.payload),
+        input.paramsSha256 !== undefined ? input.paramsSha256 : existing.params_sha256,
+        input.decisionNote ?? existing.decision_note,
+        now,
+        input.id
+      );
+    return this.getApproval(input.id);
+  }
+
+  private mapApprovalRow(row: Record<string, unknown>): ApprovalDto {
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = JSON.parse(String(row.payload_json || '{}')) as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+    return {
+      id: String(row.id),
+      task_id: row.task_id ? String(row.task_id) : null,
+      category: row.category as ApprovalCategory,
+      risk_level: row.risk_level as RiskLevel,
+      title: String(row.title),
+      payload,
+      params_sha256: row.params_sha256 ? String(row.params_sha256) : null,
+      status: row.status as ApprovalStatus,
+      decision_note: row.decision_note ? String(row.decision_note) : null,
+      created_at: Number(row.created_at),
+      decided_at: row.decided_at !== null && row.decided_at !== undefined ? Number(row.decided_at) : null,
+    };
+  }
+
+  // --- Pet Snippets & Social Posts ---
+
+  addPetSnippet(input: { sourceRef?: string | null; content: string }): PetSnippetDto {
+    const id = makeId('snp');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        'INSERT INTO pet_snippets (id, source_ref, content, is_used, created_at) VALUES (?, ?, ?, 0, ?)'
+      )
+      .run(id, input.sourceRef ?? null, input.content, now);
+    return {
+      id,
+      source_ref: input.sourceRef ?? null,
+      content: input.content,
+      is_used: false,
+      created_at: now,
+    };
+  }
+
+  listPetSnippets(used?: boolean, limit = 50): PetSnippetDto[] {
+    const rows =
+      used === undefined
+        ? (this.sqlite
+            .prepare('SELECT * FROM pet_snippets ORDER BY created_at DESC LIMIT ?')
+            .all(limit) as Array<Record<string, unknown>>)
+        : (this.sqlite
+            .prepare(
+              'SELECT * FROM pet_snippets WHERE is_used = ? ORDER BY created_at DESC LIMIT ?'
+            )
+            .all(used ? 1 : 0, limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => ({
+      id: String(r.id),
+      source_ref: r.source_ref ? String(r.source_ref) : null,
+      content: String(r.content),
+      is_used: Number(r.is_used) === 1,
+      created_at: Number(r.created_at),
+    }));
+  }
+
+  markPetSnippetUsed(id: string): void {
+    this.sqlite.prepare('UPDATE pet_snippets SET is_used = 1 WHERE id = ?').run(id);
+  }
+
+  createSocialPost(input: {
+    platform: SocialPlatform;
+    postType: SocialPostType;
+    content: string;
+    mediaPaths?: string[];
+    status?: SocialPostStatus;
+    externalId?: string | null;
+    publishedAt?: number | null;
+  }): SocialPostDto {
+    const id = makeId('pst');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO social_posts (
+          id, platform, post_type, external_id, content, media_paths, status, published_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.platform,
+        input.postType,
+        input.externalId ?? null,
+        input.content,
+        JSON.stringify(input.mediaPaths ?? []),
+        input.status ?? 'DRAFT',
+        input.publishedAt ?? null,
+        now
+      );
+    return this.getSocialPost(id)!;
+  }
+
+  getSocialPost(id: string): SocialPostDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM social_posts WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapSocialPostRow(row) : null;
+  }
+
+  updateSocialPost(
+    id: string,
+    patch: Partial<{
+      content: string;
+      status: SocialPostStatus;
+      external_id: string | null;
+      published_at: number | null;
+    }>
+  ): SocialPostDto | null {
+    const current = this.getSocialPost(id);
+    if (!current) return null;
+    this.sqlite
+      .prepare(
+        `UPDATE social_posts SET content = ?, status = ?, external_id = ?, published_at = ? WHERE id = ?`
+      )
+      .run(
+        patch.content ?? current.content,
+        patch.status ?? current.status,
+        patch.external_id !== undefined ? patch.external_id : current.external_id,
+        patch.published_at !== undefined ? patch.published_at : current.published_at,
+        id
+      );
+    return this.getSocialPost(id);
+  }
+
+  listSocialPosts(platform?: SocialPlatform, limit = 50): SocialPostDto[] {
+    const rows = platform
+      ? (this.sqlite
+          .prepare('SELECT * FROM social_posts WHERE platform = ? ORDER BY created_at DESC LIMIT ?')
+          .all(platform, limit) as Array<Record<string, unknown>>)
+      : (this.sqlite
+          .prepare('SELECT * FROM social_posts ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapSocialPostRow(r));
+  }
+
+  private mapSocialPostRow(row: Record<string, unknown>): SocialPostDto {
+    let mediaPaths: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.media_paths || '[]'));
+      if (Array.isArray(parsed)) mediaPaths = parsed.map(String);
+    } catch {
+      mediaPaths = [];
+    }
+    return {
+      id: String(row.id),
+      platform: row.platform as SocialPlatform,
+      post_type: row.post_type as SocialPostType,
+      external_id: row.external_id ? String(row.external_id) : null,
+      content: String(row.content),
+      media_paths: mediaPaths,
+      status: row.status as SocialPostStatus,
+      published_at:
+        row.published_at !== null && row.published_at !== undefined
+          ? Number(row.published_at)
+          : null,
+      created_at: Number(row.created_at),
+    };
+  }
+
+  // --- Ops Audit Logs ---
+
+  addAuditLog(input: {
+    taskId?: string | null;
+    approvalId?: string | null;
+    command: string;
+    exitCode?: number | null;
+    outputTail?: string | null;
+    durationMs?: number | null;
+  }): OpsAuditLogDto {
+    const id = makeId('aud');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO ops_audit_logs (
+          id, task_id, approval_id, command, exit_code, output_tail, duration_ms, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.taskId ?? null,
+        input.approvalId ?? null,
+        input.command,
+        input.exitCode ?? null,
+        input.outputTail ?? null,
+        input.durationMs ?? null,
+        now
+      );
+    return {
+      id,
+      task_id: input.taskId ?? null,
+      approval_id: input.approvalId ?? null,
+      command: input.command,
+      exit_code: input.exitCode ?? null,
+      output_tail: input.outputTail ?? null,
+      duration_ms: input.durationMs ?? null,
+      created_at: now,
+    };
+  }
+
+  listAuditLogs(limit = 50, offset = 0): OpsAuditLogDto[] {
+    return this.sqlite
+      .prepare('SELECT * FROM ops_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?')
+      .all(limit, offset) as OpsAuditLogDto[];
+  }
+
+  // --- LLM Providers & Role Routes ---
+
+  listProviders(): LlmProviderRow[] {
+    return this.sqlite
+      .prepare('SELECT * FROM llm_providers ORDER BY id ASC')
+      .all() as LlmProviderRow[];
+  }
+
+  getProvider(id: string): LlmProviderRow | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM llm_providers WHERE id = ?')
+      .get(id) as LlmProviderRow | undefined;
+    return row ?? null;
+  }
+
+  upsertProvider(input: {
+    id: string;
+    protocol: LlmProtocol;
+    baseUrl?: string | null;
+    envKeyName: string;
+  }): LlmProviderRow {
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO llm_providers (id, protocol, base_url, env_key_name, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           protocol = excluded.protocol,
+           base_url = excluded.base_url,
+           env_key_name = excluded.env_key_name,
+           updated_at = excluded.updated_at`
+      )
+      .run(input.id, input.protocol, input.baseUrl || null, input.envKeyName, now);
+    return this.getProvider(input.id)!;
+  }
+
+  listRoleRoutes(): LlmRoleRouteDto[] {
+    const rows = this.sqlite
+      .prepare('SELECT * FROM llm_role_routes ORDER BY role ASC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapRoleRouteRow(r));
+  }
+
+  getRoleRoute(role: LlmRole): LlmRoleRouteDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM llm_role_routes WHERE role = ?')
+      .get(role) as Record<string, unknown> | undefined;
+    return row ? this.mapRoleRouteRow(row) : null;
+  }
+
+  upsertRoleRoute(input: {
+    role: LlmRole;
+    providerId: string;
+    modelId: string;
+    fallbackProvId?: string | null;
+    fallbackModel?: string | null;
+    temperature?: number | null;
+    maxTokens?: number | null;
+    providerOpts?: Record<string, unknown> | null;
+  }): LlmRoleRouteDto {
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO llm_role_routes (
+          role, provider_id, model_id, fallback_prov_id, fallback_model,
+          temperature, max_tokens, provider_opts, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(role) DO UPDATE SET
+          provider_id = excluded.provider_id,
+          model_id = excluded.model_id,
+          fallback_prov_id = excluded.fallback_prov_id,
+          fallback_model = excluded.fallback_model,
+          temperature = excluded.temperature,
+          max_tokens = excluded.max_tokens,
+          provider_opts = excluded.provider_opts,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        input.role,
+        input.providerId,
+        input.modelId,
+        input.fallbackProvId ?? null,
+        input.fallbackModel ?? null,
+        input.temperature ?? null,
+        input.maxTokens ?? null,
+        input.providerOpts ? JSON.stringify(input.providerOpts) : null,
+        now
+      );
+    return this.getRoleRoute(input.role)!;
+  }
+
+  private mapRoleRouteRow(row: Record<string, unknown>): LlmRoleRouteDto {
+    let providerOpts: Record<string, unknown> | null = null;
+    if (typeof row.provider_opts === 'string' && row.provider_opts.length > 0) {
+      try {
+        providerOpts = JSON.parse(row.provider_opts) as Record<string, unknown>;
+      } catch {
+        providerOpts = null;
+      }
+    }
+    return {
+      role: row.role as LlmRole,
+      provider_id: String(row.provider_id),
+      model_id: String(row.model_id),
+      fallback_prov_id: row.fallback_prov_id ? String(row.fallback_prov_id) : null,
+      fallback_model: row.fallback_model ? String(row.fallback_model) : null,
+      temperature:
+        row.temperature !== null && row.temperature !== undefined
+          ? Number(row.temperature)
+          : null,
+      max_tokens:
+        row.max_tokens !== null && row.max_tokens !== undefined
+          ? Number(row.max_tokens)
+          : null,
+      provider_opts: providerOpts,
+      updated_at: Number(row.updated_at),
+    };
+  }
+
+  // --- WebAuthn / Passkey Credentials ---
+
+  listPasskeys(): Array<{
+    credential_id: string;
+    label: string;
+    public_key_spki_b64: string;
+    sign_count: number;
+    transports: string[];
+    created_at: number;
+    last_used_at: number | null;
+  }> {
+    const rows = this.sqlite
+      .prepare('SELECT * FROM webauthn_credentials ORDER BY created_at DESC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      credential_id: String(r.credential_id),
+      label: String(r.label),
+      public_key_spki_b64: String(r.public_key_spki_b64),
+      sign_count: Number(r.sign_count),
+      transports: r.transports ? (JSON.parse(String(r.transports)) as string[]) : [],
+      created_at: Number(r.created_at),
+      last_used_at:
+        r.last_used_at !== null && r.last_used_at !== undefined
+          ? Number(r.last_used_at)
+          : null,
+    }));
+  }
+
+  getPasskey(credentialId: string) {
+    return this.listPasskeys().find((c) => c.credential_id === credentialId) ?? null;
+  }
+
+  addPasskey(input: {
+    credentialId: string;
+    label: string;
+    publicKeySpkiB64: string;
+    transports?: string[];
+  }): void {
+    this.sqlite
+      .prepare(
+        `INSERT OR REPLACE INTO webauthn_credentials (
+          credential_id, label, public_key_spki_b64, sign_count, transports, created_at, last_used_at
+        ) VALUES (?, ?, ?, 0, ?, ?, NULL)`
+      )
+      .run(
+        input.credentialId,
+        input.label,
+        input.publicKeySpkiB64,
+        JSON.stringify(input.transports ?? []),
+        nowMs()
+      );
+  }
+
+  touchPasskeySignCount(credentialId: string, signCount: number): void {
+    this.sqlite
+      .prepare(
+        'UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE credential_id = ?'
+      )
+      .run(signCount, nowMs(), credentialId);
+  }
+
+  deletePasskey(credentialId: string): boolean {
+    const res = this.sqlite
+      .prepare('DELETE FROM webauthn_credentials WHERE credential_id = ?')
+      .run(credentialId);
+    return res.changes > 0;
+  }
+}

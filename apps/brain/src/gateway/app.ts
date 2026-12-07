@@ -1,0 +1,660 @@
+import crypto from 'node:crypto';
+import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { cors } from 'hono/cors';
+import {
+  type ApprovalStatus,
+  CreateSessionBodySchema,
+  DecideApprovalBodySchema,
+  EtckeeperRollbackBodySchema,
+  LlmRoleSchema,
+  LoginBodySchema,
+  PatchSkillBodySchema,
+  PutVaultFileBodySchema,
+  SendMessageBodySchema,
+  type SocialPlatform,
+  TriggerDailyBodySchema,
+  UpsertProviderBodySchema,
+  UpsertRoleRouteBodySchema,
+} from '@my-agent/shared';
+import type { HandClientLike } from '../adapters/hand-client.js';
+import type { LlmRouter } from '../adapters/llm.js';
+import type { NotifyAdapter } from '../adapters/notify.js';
+import type { SocialAdapter } from '../adapters/social.js';
+import { computeParamsSha256 } from '../approval/hmac.js';
+import type { ApprovalService } from '../approval/service.js';
+import type { BrainConfig } from '../config.js';
+import type { AgentDatabase } from '../memory/db.js';
+import { runNightlyDreaming } from '../memory/dreaming.js';
+import type { VaultManager } from '../memory/vault.js';
+import type { PetPersonaService } from '../persona/pet.js';
+import type { SkillRegistry } from '../persona/skills.js';
+import type { RuntimeEngine } from '../runtime/engine.js';
+import type { PasskeyService } from './passkey.js';
+import type { WsHub } from './ws-hub.js';
+
+export interface BrainAppDeps {
+  config: BrainConfig;
+  db: AgentDatabase;
+  vault: VaultManager;
+  skills: SkillRegistry;
+  llm: LlmRouter;
+  hand: HandClientLike;
+  notify: NotifyAdapter;
+  social: SocialAdapter;
+  approvals: ApprovalService;
+  pet: PetPersonaService;
+  runtime: RuntimeEngine;
+  passkey: PasskeyService;
+  wsHub: WsHub;
+}
+
+const SESSION_COOKIE_NAME = 'agent_session';
+
+export function deriveSessionToken(masterToken: string): string {
+  return crypto
+    .createHmac('sha256', masterToken)
+    .update('my-agent-web-session-v1')
+    .digest('hex');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function isAuthorizedToken(candidate: string | undefined, masterToken: string): boolean {
+  if (!candidate) return false;
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  return (
+    timingSafeEqualStr(trimmed, masterToken) ||
+    timingSafeEqualStr(trimmed, deriveSessionToken(masterToken))
+  );
+}
+
+export function createBrainApp(deps: BrainAppDeps): Hono {
+  const app = new Hono();
+  const startedAt = Date.now();
+
+  app.use(
+    '/api/*',
+    cors({
+      origin: (origin) => origin || '*',
+      credentials: true,
+      allowHeaders: ['Content-Type', 'Authorization'],
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    })
+  );
+
+  // Unified health check (both /healthz for Rust Watchdog & /api/healthz per API doc)
+  const healthHandler = (c: { json: (data: unknown, status?: number) => Response }) => {
+    const sqliteOk = deps.db.healthCheck();
+    return c.json(
+      {
+        ok: sqliteOk,
+        uptime_sec: Math.floor((Date.now() - startedAt) / 1000),
+        sqlite: sqliteOk ? 'ok' : 'error',
+      },
+      sqliteOk ? 200 : 503
+    );
+  };
+  app.get('/healthz', (c) => healthHandler(c));
+  app.get('/api/healthz', (c) => healthHandler(c));
+
+  // --- Auth endpoints ---
+  app.post('/api/auth/login', async (c) => {
+    const parsed = LoginBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing master token' } },
+        400
+      );
+    }
+    if (!isAuthorizedToken(parsed.data.token, deps.config.masterToken)) {
+      return c.json(
+        { ok: false, error: { code: 'UNAUTHORIZED', message: 'Invalid Master Token' } },
+        401
+      );
+    }
+    const sessionToken = deriveSessionToken(deps.config.masterToken);
+    setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 30,
+    });
+    return c.json({ ok: true, data: { session_token: sessionToken } });
+  });
+
+  app.post('/api/auth/logout', (c) => {
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    return c.json({ ok: true, data: { logged_out: true } });
+  });
+
+  // --- Public Passkey (WebAuthn) login endpoints ---
+  const resolveOrigin = (c: { req: { header: (k: string) => string | undefined; url: string } }) =>
+    c.req.header('origin') || new URL(c.req.url).origin;
+
+  app.get('/api/auth/passkey/status', (c) => {
+    const creds = deps.db.listPasskeys();
+    return c.json({ ok: true, data: { enabled: creds.length > 0, count: creds.length } });
+  });
+
+  app.post('/api/auth/passkey/login/options', (c) => {
+    try {
+      const options = deps.passkey.createLoginOptions(resolveOrigin(c));
+      return c.json({ ok: true, data: options });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
+    }
+  });
+
+  app.post('/api/auth/passkey/login/verify', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      credentialId?: string;
+      clientDataJSON?: string;
+      authenticatorData?: string;
+      signature?: string;
+    };
+    if (
+      !body.credentialId ||
+      !body.clientDataJSON ||
+      !body.authenticatorData ||
+      !body.signature
+    ) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing WebAuthn assertion fields' } },
+        400
+      );
+    }
+    try {
+      const verified = deps.passkey.verifyLogin({
+        credentialId: body.credentialId,
+        clientDataJSON: body.clientDataJSON,
+        authenticatorData: body.authenticatorData,
+        signature: body.signature,
+      });
+      const sessionToken = deriveSessionToken(deps.config.masterToken);
+      setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+      return c.json({
+        ok: true,
+        data: { session_token: sessionToken, credential_id: verified.credential_id },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'UNAUTHORIZED', message: msg } }, 401);
+    }
+  });
+
+  // --- Auth guard for all remaining /api/* routes ---
+  app.use('/api/*', async (c, next) => {
+    const pathname = new URL(c.req.url).pathname;
+    if (
+      pathname === '/api/healthz' ||
+      pathname === '/api/auth/login' ||
+      pathname === '/api/auth/logout' ||
+      pathname === '/api/auth/passkey/status' ||
+      pathname === '/api/auth/passkey/login/options' ||
+      pathname === '/api/auth/passkey/login/verify'
+    ) {
+      return next();
+    }
+
+    const authHeader = c.req.header('Authorization');
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+
+    if (
+      !isAuthorizedToken(bearer, deps.config.masterToken) &&
+      !isAuthorizedToken(cookieToken, deps.config.masterToken)
+    ) {
+      return c.json(
+        { ok: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } },
+        401
+      );
+    }
+    return next();
+  });
+
+  app.get('/api/auth/me', (c) => {
+    return c.json({
+      ok: true,
+      data: {
+        authenticated: true,
+        ws_token: deriveSessionToken(deps.config.masterToken),
+      },
+    });
+  });
+
+  // --- Authenticated Passkey Management ---
+  app.get('/api/auth/passkey/credentials', (c) => {
+    const creds = deps.db.listPasskeys().map(({ public_key_spki_b64: _pk, ...pub }) => pub);
+    return c.json({ ok: true, data: creds });
+  });
+
+  app.post('/api/auth/passkey/register/options', (c) => {
+    const options = deps.passkey.createRegistrationOptions(resolveOrigin(c));
+    return c.json({ ok: true, data: options });
+  });
+
+  app.post('/api/auth/passkey/register/verify', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      credentialId?: string;
+      label?: string;
+      clientDataJSON?: string;
+      publicKeySpki?: string;
+      transports?: string[];
+    };
+    if (!body.credentialId || !body.clientDataJSON || !body.publicKeySpki) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing WebAuthn registration fields' } },
+        400
+      );
+    }
+    try {
+      const saved = deps.passkey.verifyRegistration({
+        credentialId: body.credentialId,
+        label: body.label,
+        clientDataJSON: body.clientDataJSON,
+        publicKeySpki: body.publicKeySpki,
+        transports: body.transports,
+      });
+      return c.json({ ok: true, data: saved }, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
+    }
+  });
+
+  app.delete('/api/auth/passkey/credentials/:id', (c) => {
+    const deleted = deps.db.deletePasskey(c.req.param('id'));
+    if (!deleted) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Passkey not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: { deleted: true } });
+  });
+
+  // --- 2.2 Chat & Tasks ---
+  app.get('/api/chat/sessions', (c) => {
+    return c.json({ ok: true, data: deps.db.listSessions() });
+  });
+
+  app.post('/api/chat/sessions', async (c) => {
+    const parsed = CreateSessionBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const title =
+      parsed.data.title ||
+      (parsed.data.kind === 'pet' ? '电子宠物新会话' : '主机管家新对话');
+    const session = deps.db.createSession({ kind: parsed.data.kind, title });
+    return c.json({ ok: true, data: session }, 201);
+  });
+
+  app.get('/api/chat/sessions/:id/messages', (c) => {
+    const id = c.req.param('id');
+    const session = deps.db.getSession(id);
+    if (!session) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Session not found' } },
+        404
+      );
+    }
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 30)));
+    const beforeId = c.req.query('before_id');
+    const messages = deps.db.listMessages(id, limit, beforeId);
+    const tasks = deps.db.listTasksBySession(id, 20);
+    const approvals = deps.db.listApprovalsBySession(id, 20);
+    return c.json({ ok: true, data: { session, messages, tasks, approvals } });
+  });
+
+  app.post('/api/chat/sessions/:id/messages', async (c) => {
+    const id = c.req.param('id');
+    const session = deps.db.getSession(id);
+    if (!session) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Session not found' } },
+        404
+      );
+    }
+    const parsed = SendMessageBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+
+    const result = deps.runtime.enqueueUserMessage({
+      sessionId: id,
+      content: parsed.data.content,
+    });
+    return c.json(
+      { ok: true, data: { message_id: result.messageId, task_id: result.taskId } },
+      202
+    );
+  });
+
+  app.post('/api/chat/tasks/:taskId/abort', (c) => {
+    const taskId = c.req.param('taskId');
+    const task = deps.runtime.abortTask(taskId);
+    if (!task) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Task not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: task });
+  });
+
+  // --- 2.3 Approvals ---
+  app.get('/api/approvals', (c) => {
+    const status = c.req.query('status') as ApprovalStatus | undefined;
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
+    const approvals = deps.db.listApprovals(status || undefined, limit);
+    return c.json({ ok: true, data: approvals });
+  });
+
+  app.post('/api/approvals/:id/decide', async (c) => {
+    const id = c.req.param('id');
+    const parsed = DecideApprovalBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      const result = await deps.approvals.decide({
+        id,
+        decision: parsed.data.decision,
+        editedPayload: parsed.data.edited_payload,
+        reason: parsed.data.reason,
+      });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'APPROVAL_NOT_FOUND') {
+        return c.json(
+          { ok: false, error: { code: 'NOT_FOUND', message: 'Approval not found' } },
+          404
+        );
+      }
+      if (msg.startsWith('APPROVAL_ALREADY_DECIDED')) {
+        return c.json({ ok: false, error: { code: 'CONFLICT', message: msg } }, 409);
+      }
+      return c.json({ ok: false, error: { code: 'INTERNAL_ERROR', message: msg } }, 500);
+    }
+  });
+
+  // --- 2.4 Ops Metrics & Audit ---
+  app.get('/api/ops/metrics', async (c) => {
+    const metrics = await deps.hand.sysMetrics();
+    return c.json({ ok: true, data: metrics });
+  });
+
+  app.get('/api/ops/audit-logs', (c) => {
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
+    const offset = Math.max(0, Number(c.req.query('offset') || 0));
+    return c.json({ ok: true, data: deps.db.listAuditLogs(limit, offset) });
+  });
+
+  app.get('/api/ops/etckeeper/log', async (c) => {
+    const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || 15)));
+    try {
+      const resp = await deps.hand.etckeeper({ op: 'log', limit });
+      const data = resp.data as { commits?: Array<{ hash: string; date: string; message: string }> } | null;
+      return c.json({ ok: true, data: data?.commits ?? [] });
+    } catch {
+      return c.json({ ok: true, data: [] });
+    }
+  });
+
+  app.post('/api/ops/etckeeper/rollback', async (c) => {
+    const parsed = EtckeeperRollbackBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const params: Record<string, unknown> = {
+      op: 'rollback',
+      ...(parsed.data.commit_hash ? { commit_hash: parsed.data.commit_hash } : {}),
+    };
+    const approval = await deps.approvals.createPending({
+      category: 'ops_shell',
+      riskLevel: 'L3',
+      title: `/etc 配置回滚 (${parsed.data.commit_hash ?? 'HEAD~1'})`,
+      payload: {
+        action: 'backup.etckeeper',
+        params,
+        command: `etckeeper rollback ${parsed.data.commit_hash ?? 'HEAD~1'}`,
+        reason: parsed.data.reason ?? 'User requested /etc rollback from Ops console',
+      },
+      paramsSha256: computeParamsSha256(params),
+    });
+    return c.json({ ok: true, data: { approval } }, 202);
+  });
+
+  // --- 2.5 Vault & Skills ---
+  app.get('/api/vault/files', (c) => {
+    return c.json({
+      ok: true,
+      data: {
+        files: deps.vault.listVaultFiles(),
+        skills: deps.skills.listSkills(),
+      },
+    });
+  });
+
+  app.get('/api/vault/file', (c) => {
+    const filePath = c.req.query('path');
+    if (!filePath) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing query parameter: path' } },
+        400
+      );
+    }
+    try {
+      const content = deps.vault.readVaultFile(filePath);
+      return c.json({ ok: true, data: { path: filePath, content } });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = msg.includes('not found') ? 404 : 400;
+      return c.json(
+        { ok: false, error: { code: status === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message: msg } },
+        status
+      );
+    }
+  });
+
+  app.put('/api/vault/file', async (c) => {
+    const parsed = PutVaultFileBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      deps.vault.writeVaultFile(parsed.data.path, parsed.data.content);
+      return c.json({ ok: true, data: { path: parsed.data.path, saved: true } });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
+    }
+  });
+
+  app.get('/api/vault/skills', (c) => {
+    return c.json({ ok: true, data: deps.skills.listSkills() });
+  });
+
+  app.patch('/api/vault/skills/:name', async (c) => {
+    const name = c.req.param('name');
+    const parsed = PatchSkillBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      const skill = deps.skills.setSkillEnabled(name, parsed.data.enabled);
+      return c.json({ ok: true, data: skill });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'NOT_FOUND', message: msg } }, 404);
+    }
+  });
+
+  // --- 2.6 Pet & Social ---
+  app.get('/api/pet/snippets', (c) => {
+    const usedQuery = c.req.query('used');
+    const used =
+      usedQuery === undefined ? undefined : usedQuery === 'true' || usedQuery === '1';
+    return c.json({ ok: true, data: deps.db.listPetSnippets(used, 50) });
+  });
+
+  app.get('/api/pet/posts', (c) => {
+    const platform = c.req.query('platform') as SocialPlatform | undefined;
+    return c.json({ ok: true, data: deps.db.listSocialPosts(platform || undefined, 50) });
+  });
+
+  app.post('/api/pet/trigger-daily', async (c) => {
+    const parsed = TriggerDailyBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const result = await deps.pet.draftDailyPost({
+      platform: parsed.data.platform,
+      autoPublish: parsed.data.auto_publish,
+      hint: parsed.data.hint,
+    });
+    return c.json({ ok: true, data: result }, 201);
+  });
+
+  app.get('/api/pet/status', (c) => {
+    return c.json({ ok: true, data: deps.social.getStatus() });
+  });
+
+  app.post('/api/pet/draft-reply', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      platform?: SocialPlatform;
+      author?: string;
+      text?: string;
+      reply_to_id?: string;
+    };
+    if (!body.text || !body.text.trim()) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing external text' } },
+        400
+      );
+    }
+    const result = await deps.pet.draftExternalReply({
+      platform: body.platform === 'douyin' ? 'douyin' : 'x',
+      author: (body.author || 'guest').slice(0, 64),
+      externalText: body.text,
+      replyToId: body.reply_to_id,
+    });
+    return c.json({ ok: true, data: result }, 201);
+  });
+
+  app.post('/api/pet/trigger-dream', async (c) => {
+    const result = await runNightlyDreaming({
+      db: deps.db,
+      vault: deps.vault,
+      llm: deps.llm,
+    });
+    return c.json({ ok: true, data: result });
+  });
+
+  // --- 2.7 Settings (Model Providers & Role Routing) ---
+  app.get('/api/settings/models', (c) => {
+    return c.json({
+      ok: true,
+      data: {
+        providers: deps.llm.listPublicProviders(),
+        routes: deps.llm.listRoleRoutes(),
+      },
+    });
+  });
+
+  app.put('/api/settings/models/providers/:id', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid provider id' } },
+        400
+      );
+    }
+    const parsed = UpsertProviderBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const provider = deps.llm.upsertProvider({
+      id,
+      protocol: parsed.data.protocol,
+      baseURL: parsed.data.baseURL || undefined,
+      apiKey: parsed.data.apiKey,
+      envKeyName: parsed.data.envKeyName,
+    });
+    return c.json({ ok: true, data: provider });
+  });
+
+  app.put('/api/settings/models/routes/:role', async (c) => {
+    const roleParsed = LlmRoleSchema.safeParse(c.req.param('role'));
+    if (!roleParsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid model role' } },
+        400
+      );
+    }
+    const parsed = UpsertRoleRouteBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      const route = deps.llm.upsertRoleRoute({
+        role: roleParsed.data,
+        providerId: parsed.data.providerId,
+        modelId: parsed.data.modelId,
+        fallbackProviderId: parsed.data.fallbackProviderId,
+        fallbackModelId: parsed.data.fallbackModelId,
+        temperature: parsed.data.temperature,
+        maxTokens: parsed.data.maxTokens,
+        providerOptions: parsed.data.providerOptions,
+      });
+      return c.json({ ok: true, data: route });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
+    }
+  });
+
+  return app;
+}

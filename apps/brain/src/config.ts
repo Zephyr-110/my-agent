@@ -1,0 +1,138 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface BrainConfig {
+  port: number;
+  host: string;
+  dataDir: string;
+  dbPath: string;
+  memoriesDir: string;
+  skillsDir: string;
+  mediaTmpDir: string;
+  brainEnvPath: string;
+  handSocketPath: string;
+  handTcpAddr: string | null;
+  masterToken: string;
+  handHmacSecret: string;
+  ntfyUrl: string | null;
+  ntfyTopic: string | null;
+  ntfyToken: string | null;
+  publicBaseUrl: string;
+  douyinCliBin: string;
+  heartbeatIntervalMs: number;
+  dreamHourLocal: number;
+  uiDistDir: string | null;
+}
+
+export function loadEnvFile(filePath: string): void {
+  if (!fs.existsSync(filePath)) return;
+  const raw = fs.readFileSync(filePath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+export function upsertEnvFileKey(filePath: string, key: string, value: string): void {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = fs.existsSync(filePath)
+    ? fs.readFileSync(filePath, 'utf8').split(/\r?\n/)
+    : [];
+
+  const sanitizedVal = value.replace(/\r?\n/g, '');
+  let found = false;
+  const updated = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('#') && trimmed.startsWith(`${key}=`)) {
+      found = true;
+      return `${key}=${JSON.stringify(sanitizedVal)}`;
+    }
+    return line;
+  });
+  if (!found) {
+    updated.push(`${key}=${JSON.stringify(sanitizedVal)}`);
+  }
+
+  fs.writeFileSync(filePath, `${updated.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n')}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  process.env[key] = sanitizedVal;
+}
+
+export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
+  const defaultDataDir =
+    process.env.AGENT_DATA_DIR ||
+    (process.platform === 'linux' && fs.existsSync('/var/lib/my-agent')
+      ? '/var/lib/my-agent'
+      : path.resolve(process.cwd(), '.agent-data'));
+
+  const brainEnvPath =
+    overrides.brainEnvPath ||
+    process.env.BRAIN_ENV_PATH ||
+    (process.platform === 'linux' && fs.existsSync('/etc/my-agent/brain.env')
+      ? '/etc/my-agent/brain.env'
+      : path.join(defaultDataDir, 'brain.env'));
+
+  loadEnvFile(brainEnvPath);
+
+  const dataDir = overrides.dataDir || defaultDataDir;
+  const handTcpEnv = process.env.HAND_TCP_ADDR;
+  const handTcpAddr =
+    overrides.handTcpAddr !== undefined
+      ? overrides.handTcpAddr
+      : handTcpEnv !== undefined
+        ? handTcpEnv || null
+        : process.platform === 'win32'
+          ? '127.0.0.1:18791'
+          : null;
+
+  return {
+    port: overrides.port ?? Number(process.env.PORT || 8787),
+    host: overrides.host ?? (process.env.HOST || '127.0.0.1'),
+    dataDir,
+    dbPath: overrides.dbPath ?? (process.env.AGENT_DB_PATH || path.join(dataDir, 'agent.db')),
+    memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
+    skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),
+    mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
+    brainEnvPath,
+    handSocketPath:
+      overrides.handSocketPath ??
+      (process.env.HAND_SOCKET_PATH || '/run/my-agent/hand.sock'),
+    handTcpAddr,
+    masterToken:
+      overrides.masterToken ??
+      (process.env.MASTER_TOKEN || 'dev-master-token'),
+    handHmacSecret:
+      overrides.handHmacSecret ??
+      (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me'),
+    ntfyUrl: overrides.ntfyUrl ?? (process.env.NTFY_URL || null),
+    ntfyTopic: overrides.ntfyTopic ?? (process.env.NTFY_TOPIC || null),
+    ntfyToken: overrides.ntfyToken ?? (process.env.NTFY_TOKEN || null),
+    publicBaseUrl:
+      overrides.publicBaseUrl ??
+      (process.env.PUBLIC_BASE_URL || 'http://localhost:5173'),
+    douyinCliBin:
+      overrides.douyinCliBin ?? (process.env.DOUYIN_CLI_BIN || 'douyin-cli'),
+    heartbeatIntervalMs:
+      overrides.heartbeatIntervalMs ??
+      Number(process.env.HEARTBEAT_INTERVAL_MS || 60_000),
+    dreamHourLocal:
+      overrides.dreamHourLocal ?? Number(process.env.DREAM_HOUR_LOCAL || 3),
+    uiDistDir: overrides.uiDistDir ?? (process.env.UI_DIST_DIR || null),
+  };
+}

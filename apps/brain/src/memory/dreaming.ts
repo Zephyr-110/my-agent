@@ -1,0 +1,145 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { AgentDatabase } from './db.js';
+import { buildPetSliceFromWork } from './sanitizer.js';
+import type { VaultManager } from './vault.js';
+import type { LlmRouter } from '../adapters/llm.js';
+import { todayDateString, yesterdayDateString } from '../utils/id.js';
+
+const execFileAsync = promisify(execFile);
+
+export interface DreamingResult {
+  date: string;
+  snippetsCreated: number;
+  mediaCleaned: number;
+  indexUpdated: boolean;
+  gitCommitted: boolean;
+  summary: string;
+}
+
+/**
+ * L4 Nightly Dreaming job:
+ * 1. Reads today/yesterday daily logs
+ * 2. Consolidates durable insights via `memory_dream` role (or deterministic fallback)
+ * 3. Extracts sanitized slices into `pet_snippets`
+ * 4. Rebuilds `INDEX.md` (strictly <= 200 lines)
+ * 5. Cleans `media_tmp/` files older than 7 days
+ * 6. Commits `memories/` git repository if initialized
+ */
+export async function runNightlyDreaming(params: {
+  db: AgentDatabase;
+  vault: VaultManager;
+  llm?: LlmRouter;
+}): Promise<DreamingResult> {
+  const today = todayDateString();
+  const yesterday = yesterdayDateString();
+
+  let combinedDaily = '';
+  for (const d of [yesterday, today]) {
+    try {
+      const content = params.vault.readMemory(`daily/${d}.md`);
+      if (content.trim()) {
+        combinedDaily += `\n### ${d}\n${content}\n`;
+      }
+    } catch {
+      // ignore missing daily log
+    }
+  }
+
+  let snippetsCreated = 0;
+  let summary = 'No new daily logs to consolidate.';
+
+  if (combinedDaily.trim()) {
+    let petSlices: string[] = [];
+    if (params.llm && params.llm.hasConfiguredRole('memory_dream')) {
+      try {
+        const res = await params.llm.generateTextForRole('memory_dream', {
+          system:
+            'You are the nightly L4 Memory Dreamer. Consolidate daily logs. Output strict JSON: {"summary": string, "ops_note": string|null, "pet_slices": string[]}. Never include IPs, tokens, or secrets in pet_slices.',
+          prompt: combinedDaily.slice(0, 12_000),
+        });
+        const match = res.text.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]) as {
+            summary?: string;
+            ops_note?: string | null;
+            pet_slices?: string[];
+          };
+          if (parsed.summary) summary = parsed.summary;
+          if (parsed.ops_note && parsed.ops_note.trim()) {
+            const existing = safeRead(params.vault, 'ops/server-baseline.md');
+            params.vault.writeMemory(
+              'ops/server-baseline.md',
+              `${existing.trimEnd()}\n\n## Dreaming ${today}\n${parsed.ops_note.trim()}\n`
+            );
+          }
+          if (Array.isArray(parsed.pet_slices)) {
+            petSlices = parsed.pet_slices.filter((s) => typeof s === 'string');
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (petSlices.length === 0) {
+      const lines = combinedDaily
+        .split(/\r?\n/)
+        .filter((l) => l.trim().startsWith('- '))
+        .slice(-3);
+      for (const l of lines) {
+        const slice = buildPetSliceFromWork(l.replace(/^-\s*(\[[^\]]+\]\s*)?/, ''));
+        if (slice) petSlices.push(slice);
+      }
+      if (summary === 'No new daily logs to consolidate.') {
+        summary = `Consolidated ${lines.length} daily entries for ${today}.`;
+      }
+    }
+
+    for (const rawSlice of petSlices) {
+      const safe = buildPetSliceFromWork(rawSlice);
+      if (safe) {
+        params.db.addPetSnippet({ sourceRef: `dream:${today}`, content: safe });
+        snippetsCreated += 1;
+      }
+    }
+  }
+
+  params.vault.rebuildIndex();
+  const mediaCleaned = params.vault.cleanupOldMedia(7);
+  const gitCommitted = await tryGitCommitVault(params.vault.memoriesDir, `dream: ${today}`);
+
+  return {
+    date: today,
+    snippetsCreated,
+    mediaCleaned,
+    indexUpdated: true,
+    gitCommitted,
+    summary,
+  };
+}
+
+function safeRead(vault: VaultManager, rel: string): string {
+  try {
+    return vault.readMemory(rel);
+  } catch {
+    return '';
+  }
+}
+
+async function tryGitCommitVault(memoriesDir: string, message: string): Promise<boolean> {
+  if (!fs.existsSync(path.join(memoriesDir, '.git'))) {
+    return false;
+  }
+  try {
+    await execFileAsync('git', ['-C', memoriesDir, 'add', '-A']);
+    const { stdout } = await execFileAsync('git', ['-C', memoriesDir, 'status', '--porcelain']);
+    if (!stdout.trim()) return false;
+    await execFileAsync('git', ['-C', memoriesDir, 'commit', '-m', message]);
+    return true;
+  } catch {
+    return false;
+  }
+}

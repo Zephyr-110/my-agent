@@ -1,0 +1,1038 @@
+import { type ModelMessage, type ToolSet, tool } from 'ai';
+import { z } from 'zod';
+import type { TaskMode, UdsAction } from '@my-agent/shared';
+import type { HandClientLike } from '../adapters/hand-client.js';
+import type { LlmRouter } from '../adapters/llm.js';
+import type { NotifyAdapter } from '../adapters/notify.js';
+import { computeParamsSha256 } from '../approval/hmac.js';
+import type { ApprovalService } from '../approval/service.js';
+import type { WsHub } from '../gateway/ws-hub.js';
+import { maybeCompactSession } from '../memory/compaction.js';
+import type { AgentDatabase, TaskRecord } from '../memory/db.js';
+import { buildPetSliceFromWork } from '../memory/sanitizer.js';
+import type { VaultManager } from '../memory/vault.js';
+import type { PetPersonaService } from '../persona/pet.js';
+import { AsyncSemaphore } from '../utils/id.js';
+
+const MAIN_MAX_STEPS = 8;
+const SUBAGENT_MAX_STEPS = 15;
+const SAME_ERROR_CIRCUIT_THRESHOLD = 3;
+
+interface RecordedToolCall {
+  tool: string;
+  input: Record<string, unknown>;
+  status: 'completed' | 'error' | 'waiting_approval';
+  summary: string;
+  approval_id?: string;
+}
+
+interface PendingToolApprovalCheckpoint {
+  toolCallId: string;
+  toolName: string;
+  action: UdsAction;
+  input: Record<string, unknown>;
+}
+
+interface TaskCheckpoint {
+  messages: ModelMessage[];
+  pendingTool?: PendingToolApprovalCheckpoint;
+  recordedToolCalls?: RecordedToolCall[];
+}
+
+class ApprovalPauseSignal extends Error {
+  constructor(
+    public readonly approvalId: string,
+    public readonly rule: string,
+    public readonly detail: string,
+    public readonly pendingTool: PendingToolApprovalCheckpoint
+  ) {
+    super(`Approval required (${rule}): ${detail}`);
+    this.name = 'ApprovalPauseSignal';
+  }
+}
+
+export class RuntimeEngine {
+  public readonly subagentSemaphore = new AsyncSemaphore(3);
+  private readonly runningControllers = new Map<string, AbortController>();
+
+  constructor(
+    private readonly db: AgentDatabase,
+    private readonly vault: VaultManager,
+    private readonly llm: LlmRouter,
+    private readonly hand: HandClientLike,
+    private readonly approvals: ApprovalService,
+    private readonly pet: PetPersonaService,
+    private readonly notify: NotifyAdapter,
+    private readonly wsHub: WsHub
+  ) {
+    this.approvals.setTaskResumeHandler((input) => this.resumeTaskAfterApproval(input));
+  }
+
+  /**
+   * Entrypoint for user messages posted to a session.
+   * Creates the user message + task immediately and kicks off the async loop.
+   */
+  enqueueUserMessage(input: {
+    sessionId: string;
+    content: string;
+  }): { messageId: string; taskId: string } {
+    const session = this.db.getSession(input.sessionId);
+    if (!session) {
+      throw new Error(`Session "${input.sessionId}" not found`);
+    }
+
+    const msg = this.db.addMessage({
+      sessionId: session.id,
+      role: 'user',
+      content: input.content,
+    });
+
+    const mode: TaskMode = session.kind === 'pet' ? 'pet_social' : 'ops';
+    const maxSteps = session.kind === 'subagent' ? SUBAGENT_MAX_STEPS : MAIN_MAX_STEPS;
+
+    const task = this.db.createTask({
+      sessionId: session.id,
+      mode,
+      goal: input.content.slice(0, 500),
+      maxSteps,
+      status: 'PENDING',
+    });
+
+    this.broadcastTaskStatus(task, 'Task queued');
+    void this.executeTask(task.id);
+
+    return { messageId: msg.id, taskId: task.id };
+  }
+
+  /**
+   * Spawns a background sub-agent with isolated context and 15-step budget.
+   */
+  spawnSubagentTask(input: {
+    parentTaskId: string;
+    parentSessionId: string;
+    goal: string;
+    mode?: TaskMode;
+  }): { sessionId: string; taskId: string } {
+    const mode: TaskMode = input.mode ?? 'ops';
+    const subSession = this.db.createSession({
+      kind: 'subagent',
+      title: `后台任务: ${input.goal.slice(0, 36)}`,
+    });
+    this.db.addMessage({
+      sessionId: subSession.id,
+      role: 'user',
+      content: input.goal,
+    });
+    const task = this.db.createTask({
+      sessionId: subSession.id,
+      parentTaskId: input.parentTaskId,
+      mode,
+      goal: input.goal,
+      maxSteps: SUBAGENT_MAX_STEPS,
+      status: 'PENDING',
+    });
+
+    void this.subagentSemaphore.runExclusive(async () => {
+      await this.executeTask(task.id);
+      const finished = this.db.getTask(task.id);
+      if (finished && finished.result_summary) {
+        this.db.addMessage({
+          sessionId: input.parentSessionId,
+          role: 'assistant',
+          content: `[后台任务 ${task.id} (${finished.status})]\n${finished.result_summary}`,
+        });
+      }
+    });
+
+    return { sessionId: subSession.id, taskId: task.id };
+  }
+
+  abortTask(taskId: string): TaskRecord | null {
+    const task = this.db.getTask(taskId);
+    if (!task) return null;
+
+    const controller = this.runningControllers.get(taskId);
+    if (controller) {
+      controller.abort();
+      this.runningControllers.delete(taskId);
+    }
+
+    if (
+      task.status === 'PENDING' ||
+      task.status === 'RUNNING' ||
+      task.status === 'WAITING_APPROVAL'
+    ) {
+      const updated = this.db.updateTask(taskId, {
+        status: 'ABORTED',
+        result_summary: 'Task aborted by user',
+      })!;
+      this.broadcastTaskStatus(updated, 'Task aborted by user');
+      return updated;
+    }
+    return task;
+  }
+
+  /**
+   * Resumes a WAITING_APPROVAL task after user approves / edits / rejects.
+   */
+  async resumeTaskAfterApproval(input: {
+    taskId: string;
+    approvalId: string;
+    approved: boolean;
+    approvalToken?: string;
+    finalPayload: Record<string, unknown>;
+    reason?: string;
+  }): Promise<void> {
+    const task = this.db.getTask(input.taskId);
+    if (!task || task.status !== 'WAITING_APPROVAL') return;
+
+    let checkpoint: TaskCheckpoint = { messages: [] };
+    if (task.checkpoint_json) {
+      try {
+        checkpoint = JSON.parse(task.checkpoint_json) as TaskCheckpoint;
+      } catch {
+        checkpoint = { messages: [] };
+      }
+    }
+
+    if (!checkpoint.pendingTool) {
+      // Non-shell approval (e.g. social promo approved/rejected)
+      const note = input.approved
+        ? `审批 ${input.approvalId} 已通过并完成执行。`
+        : `审批 ${input.approvalId} 已被拒绝：${input.reason ?? '用户取消'}`;
+      const done = this.db.updateTask(task.id, {
+        status: 'COMPLETED',
+        result_summary: note,
+        checkpoint_json: null,
+      })!;
+      this.db.addMessage({
+        sessionId: task.session_id,
+        role: 'assistant',
+        content: note,
+      });
+      this.wsHub.broadcast({
+        type: 'chat.delta',
+        payload: { session_id: task.session_id, task_id: task.id, delta_text: note },
+      });
+      this.broadcastTaskStatus(done, note);
+      return;
+    }
+
+    const pending = checkpoint.pendingTool;
+    let toolOutput: unknown;
+
+    if (!input.approved) {
+      toolOutput = {
+        ok: false,
+        rejected_by_user: true,
+        reason: input.reason ?? 'User rejected L3 operation',
+      };
+    } else {
+      const finalParams =
+        (input.finalPayload.params as Record<string, unknown> | undefined) ?? pending.input;
+      this.wsHub.broadcast({
+        type: 'chat.tool_call',
+        payload: {
+          session_id: task.session_id,
+          task_id: task.id,
+          tool: pending.toolName,
+          status: 'started',
+          summary: `Executing approved ${pending.action}`,
+        },
+      });
+
+      const resp =
+        pending.action === 'backup.etckeeper'
+          ? await this.hand.etckeeper(
+              finalParams as { op: 'commit' | 'rollback'; commit_hash?: string; message?: string },
+              {
+                approvalToken: input.approvalToken,
+                taskId: task.id,
+                approvalId: input.approvalId,
+              }
+            )
+          : await this.hand.execShell(
+              finalParams as { command: string; cwd?: string },
+              {
+                approvalToken: input.approvalToken,
+                taskId: task.id,
+                approvalId: input.approvalId,
+              }
+            );
+
+      this.wsHub.broadcast({
+        type: 'chat.tool_call',
+        payload: {
+          session_id: task.session_id,
+          task_id: task.id,
+          tool: pending.toolName,
+          status: resp.ok ? 'completed' : 'error',
+          summary: resp.ok ? 'Approved command executed' : resp.error?.message ?? 'Execution failed',
+        },
+      });
+      toolOutput = resp;
+    }
+
+    // If this was a direct `/shell` command without an LLM, finish cleanly with output
+    if (checkpoint.messages.length === 0) {
+      const reply = input.approved
+        ? `已通过审批 (${input.approvalId}) 并执行完毕：\n\`\`\`json\n${JSON.stringify(toolOutput, null, 2)}\n\`\`\``
+        : `已拒绝 L3 操作 (${input.approvalId})：${input.reason ?? '用户取消'}`;
+      const done = this.db.updateTask(task.id, {
+        status: 'COMPLETED',
+        result_summary: reply.slice(0, 500),
+        checkpoint_json: null,
+      })!;
+      this.db.addMessage({
+        sessionId: task.session_id,
+        role: 'assistant',
+        content: reply,
+      });
+      this.wsHub.broadcast({
+        type: 'chat.delta',
+        payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
+      });
+      this.broadcastTaskStatus(done, 'Completed after approval');
+      return;
+    }
+
+    // Append tool-result message to restored checkpoint and continue LLM state machine!
+    const resumedMessages: ModelMessage[] = [
+      ...checkpoint.messages,
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: pending.toolCallId,
+            toolName: pending.toolName,
+            output: { type: 'json', value: toolOutput as never },
+          },
+        ],
+      },
+    ];
+
+    const resumedToolCalls: RecordedToolCall[] = [
+      ...(checkpoint.recordedToolCalls ?? []),
+      {
+        tool: pending.toolName,
+        input: pending.input,
+        status: input.approved ? 'completed' : 'error',
+        summary: input.approved
+          ? `Approved (${input.approvalId}) & executed`
+          : `Rejected (${input.approvalId}): ${input.reason ?? 'user denied'}`,
+        approval_id: input.approvalId,
+      },
+    ];
+
+    this.db.updateTask(task.id, {
+      status: 'RUNNING',
+      checkpoint_json: JSON.stringify({
+        messages: resumedMessages,
+        recordedToolCalls: resumedToolCalls,
+      }),
+    });
+
+    await this.executeTask(task.id, resumedMessages, resumedToolCalls);
+  }
+
+  /**
+   * Core resumable state-machine execution loop.
+   */
+  async executeTask(
+    taskId: string,
+    restoredMessages?: ModelMessage[],
+    restoredToolCalls?: RecordedToolCall[]
+  ): Promise<void> {
+    let task = this.db.getTask(taskId);
+    if (!task) return;
+    if (task.status === 'ABORTED' || task.status === 'COMPLETED') return;
+
+    const controller = new AbortController();
+    this.runningControllers.set(taskId, controller);
+
+    task = this.db.updateTask(taskId, { status: 'RUNNING' })!;
+    this.broadcastTaskStatus(task, 'Running');
+
+    try {
+      const session = this.db.getSession(task.session_id);
+      if (!session) throw new Error('Session disappeared');
+
+      // 1. Direct `/shell <cmd>` shortcut for ops sessions (allows zero-LLM testing & instant ops!)
+      if (!restoredMessages && task.mode !== 'pet_social' && task.goal.trim().startsWith('/shell ')) {
+        await this.handleDirectShellCommand(task, task.goal.trim().slice('/shell '.length).trim());
+        return;
+      }
+
+      // 2. Explicit dialogue-triggered promo intent ("帮我去发个广子" / "宣传一下")
+      if (!restoredMessages && this.pet.isPromoIntent(task.goal)) {
+        const { post, approval } = await this.pet.draftPromoRoast({
+          userInstruction: task.goal,
+          taskId: task.id,
+        });
+        const reply = `已切入电子宠物吐槽广子管线，读取了 \`profile/freelance-card.md\` 与近期日记，生成 **${post.platform.toUpperCase()}** 软广草稿并送入审批箱（\`${approval.id}\`）：\n\n> ${post.content}\n\n请前往审批箱确认、修改或拒绝。`;
+        this.db.addMessage({
+          sessionId: task.session_id,
+          role: 'assistant',
+          content: reply,
+        });
+        this.wsHub.broadcast({
+          type: 'chat.delta',
+          payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
+        });
+        const done = this.db.updateTask(task.id, {
+          status: 'COMPLETED',
+          result_summary: `Generated promo draft (${approval.id})`,
+        })!;
+        this.broadcastTaskStatus(done, 'Promo draft queued for approval');
+        return;
+      }
+
+      const role =
+        task.mode === 'pet_social'
+          ? 'pet_social'
+          : task.mode === 'dream'
+            ? 'memory_dream'
+            : session.kind === 'subagent' || session.kind === 'heartbeat'
+              ? 'fast_worker'
+              : 'main_ops';
+
+      // Graceful guidance if no LLM provider/API key has been configured yet
+      if (!this.llm.hasConfiguredRole(role)) {
+        const guidance =
+          `当前角色 \`${role}\` 尚未配置可用的 LLM Provider 或 API Key。\n\n` +
+          `你可以：\n` +
+          `1. 前往 **Settings（模型与路由）** 页面配置 Anthropic / Google / OpenAI / OpenAI-Compatible 凭证；\n` +
+          `2. 或者直接输入 \`/shell <命令>\` 测试 Rust \`ops-hand\` 全权 Shell 与 L3 审批拦截；\n` +
+          `3. 或者输入「帮我去发个广子」体验电子宠物吐槽软广草稿与审批流程。`;
+        this.db.addMessage({
+          sessionId: task.session_id,
+          role: 'assistant',
+          content: guidance,
+        });
+        this.wsHub.broadcast({
+          type: 'chat.delta',
+          payload: { session_id: task.session_id, task_id: task.id, delta_text: guidance },
+        });
+        const done = this.db.updateTask(task.id, {
+          status: 'COMPLETED',
+          result_summary: 'Returned model configuration guidance',
+        })!;
+        this.broadcastTaskStatus(done, 'Awaiting LLM configuration');
+        return;
+      }
+
+      const isPetMode = task.mode === 'pet_social';
+      const systemPrompt = isPetMode
+        ? this.pet.buildPetSystemPrompt()
+        : this.buildOpsSystemPrompt(session.summary);
+
+      const messages: ModelMessage[] = restoredMessages
+        ? [...restoredMessages]
+        : this.loadSessionModelMessages(task.session_id);
+
+      const { tools, executors } = this.buildToolsForTask(task, isPetMode);
+      const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
+      let finalText = '';
+
+      while (true) {
+        if (controller.signal.aborted) {
+          throw new Error('TASK_ABORTED');
+        }
+
+        const currentTask = this.db.getTask(task.id)!;
+        if (currentTask.step_count >= currentTask.max_steps) {
+          const msg = `达到步数硬上限 (${currentTask.max_steps} 步)，已安全中止循环防止失控。`;
+          this.db.addMessage({
+            sessionId: task.session_id,
+            role: 'assistant',
+            content: msg,
+            toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+          });
+          const failed = this.db.updateTask(task.id, {
+            status: 'FAILED',
+            result_summary: msg,
+          })!;
+          this.broadcastTaskStatus(failed, msg);
+          return;
+        }
+
+        const stepResult = await this.llm.streamSingleStep(role, {
+          system: systemPrompt,
+          messages,
+          tools,
+          abortSignal: controller.signal,
+          onTextDelta: (delta) => {
+            this.wsHub.broadcast({
+              type: 'chat.delta',
+              payload: {
+                session_id: task.session_id,
+                task_id: task.id,
+                delta_text: delta,
+              },
+            });
+          },
+        });
+
+        finalText = stepResult.text;
+
+        if (stepResult.toolCalls.length === 0) {
+          // Final assistant response
+          this.db.addMessage({
+            sessionId: task.session_id,
+            role: 'assistant',
+            content: finalText || '（已完成）',
+            toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+          });
+          const completed = this.db.updateTask(task.id, {
+            status: 'COMPLETED',
+            result_summary: finalText.slice(0, 500),
+            checkpoint_json: null,
+          })!;
+          this.broadcastTaskStatus(completed, 'Completed');
+
+          // Feed sanitized work snippet to electronic pet pool & run L2 compaction check
+          if (!isPetMode && finalText.length > 20) {
+            const snippet = buildPetSliceFromWork(`${task.goal} -> ${finalText.slice(0, 140)}`);
+            if (snippet) {
+              this.db.addPetSnippet({ sourceRef: `task:${task.id}`, content: snippet });
+            }
+          }
+          void maybeCompactSession({
+            sessionId: task.session_id,
+            db: this.db,
+            vault: this.vault,
+            llm: this.llm,
+          });
+          return;
+        }
+
+        // Record assistant turn with tool-call parts
+        const assistantParts: Array<
+          | { type: 'text'; text: string }
+          | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
+        > = [];
+        if (stepResult.text) {
+          assistantParts.push({ type: 'text', text: stepResult.text });
+        }
+        for (const tc of stepResult.toolCalls) {
+          assistantParts.push({
+            type: 'tool-call',
+            toolCallId: tc.toolCallId,
+            toolName: tc.toolName,
+            input: tc.input,
+          });
+        }
+        messages.push({ role: 'assistant', content: assistantParts as never });
+
+        const toolResultParts: Array<{
+          type: 'tool-result';
+          toolCallId: string;
+          toolName: string;
+          output: { type: 'json'; value: unknown };
+        }> = [];
+
+        for (const tc of stepResult.toolCalls) {
+          const nextStep = this.db.getTask(task.id)!.step_count + 1;
+          const updatedStepTask = this.db.updateTask(task.id, { step_count: nextStep })!;
+          this.broadcastTaskStatus(updatedStepTask, `Step ${nextStep}/${updatedStepTask.max_steps}: ${tc.toolName}`);
+
+          this.wsHub.broadcast({
+            type: 'chat.tool_call',
+            payload: {
+              session_id: task.session_id,
+              task_id: task.id,
+              tool: tc.toolName,
+              status: 'started',
+              summary: JSON.stringify(tc.input).slice(0, 160),
+            },
+          });
+
+          const executor = executors[tc.toolName];
+          if (!executor) {
+            toolResultParts.push({
+              type: 'tool-result',
+              toolCallId: tc.toolCallId,
+              toolName: tc.toolName,
+              output: { type: 'json', value: { error: `Unknown or forbidden tool: ${tc.toolName}` } },
+            });
+            continue;
+          }
+
+          try {
+            const output = await executor(tc.input, tc.toolCallId);
+            // Reset repeated-error counter on success
+            this.db.updateTask(task.id, { last_error_sig: null, same_error_count: 0 });
+            const summaryStr = JSON.stringify(output).slice(0, 160);
+            recordedToolCalls.push({
+              tool: tc.toolName,
+              input: tc.input,
+              status: 'completed',
+              summary: summaryStr,
+            });
+            this.wsHub.broadcast({
+              type: 'chat.tool_call',
+              payload: {
+                session_id: task.session_id,
+                task_id: task.id,
+                tool: tc.toolName,
+                status: 'completed',
+                summary: summaryStr,
+              },
+            });
+            toolResultParts.push({
+              type: 'tool-result',
+              toolCallId: tc.toolCallId,
+              toolName: tc.toolName,
+              output: { type: 'json', value: output },
+            });
+          } catch (err) {
+            if (err instanceof ApprovalPauseSignal) {
+              recordedToolCalls.push({
+                tool: tc.toolName,
+                input: tc.input,
+                status: 'waiting_approval',
+                summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
+                approval_id: err.approvalId,
+              });
+              // Persist checkpoint and SUSPEND coroutine cleanly!
+              const cp: TaskCheckpoint = {
+                messages,
+                pendingTool: err.pendingTool,
+                recordedToolCalls,
+              };
+              const waitingTask = this.db.updateTask(task.id, {
+                status: 'WAITING_APPROVAL',
+                checkpoint_json: JSON.stringify(cp),
+                result_summary: `Waiting for approval ${err.approvalId} (${err.rule})`,
+              })!;
+              this.wsHub.broadcast({
+                type: 'chat.tool_call',
+                payload: {
+                  session_id: task.session_id,
+                  task_id: task.id,
+                  tool: tc.toolName,
+                  status: 'waiting_approval',
+                  summary: `L3 approval required (${err.rule}): ${err.approvalId}`,
+                },
+              });
+              this.broadcastTaskStatus(
+                waitingTask,
+                `Suspended awaiting approval ${err.approvalId}`
+              );
+              return;
+            }
+
+            // Repeated-error circuit breaker check
+            const errMsg = err instanceof Error ? err.message : String(err);
+            recordedToolCalls.push({
+              tool: tc.toolName,
+              input: tc.input,
+              status: 'error',
+              summary: errMsg.slice(0, 160),
+            });
+            const sig = `${tc.toolName}:${errMsg.slice(0, 120)}`;
+            const snap = this.db.getTask(task.id)!;
+            const count = snap.last_error_sig === sig ? snap.same_error_count + 1 : 1;
+            this.db.updateTask(task.id, { last_error_sig: sig, same_error_count: count });
+
+            this.wsHub.broadcast({
+              type: 'chat.tool_call',
+              payload: {
+                session_id: task.session_id,
+                task_id: task.id,
+                tool: tc.toolName,
+                status: 'error',
+                summary: errMsg.slice(0, 160),
+              },
+            });
+
+            if (count >= SAME_ERROR_CIRCUIT_THRESHOLD) {
+              const breakerMsg = `触发重复报错熔断（连续 ${count} 次相同错误 \`${sig}\`），已中止任务并告警。`;
+              this.db.addMessage({
+                sessionId: task.session_id,
+                role: 'assistant',
+                content: breakerMsg,
+              });
+              const failed = this.db.updateTask(task.id, {
+                status: 'FAILED',
+                result_summary: breakerMsg,
+              })!;
+              this.broadcastTaskStatus(failed, breakerMsg);
+              void this.notify.send({
+                title: '[熔断告警] 任务重复报错中止',
+                message: breakerMsg,
+                priority: 4,
+                tags: ['rotating_light'],
+                clickPath: '/chat',
+              });
+              return;
+            }
+
+            toolResultParts.push({
+              type: 'tool-result',
+              toolCallId: tc.toolCallId,
+              toolName: tc.toolName,
+              output: { type: 'json', value: { error: errMsg } },
+            });
+          }
+        }
+
+        messages.push({ role: 'tool', content: toolResultParts as never });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'TASK_ABORTED' || controller.signal.aborted) {
+        const aborted = this.db.updateTask(task.id, {
+          status: 'ABORTED',
+          result_summary: 'Task aborted',
+        });
+        if (aborted) this.broadcastTaskStatus(aborted, 'Aborted');
+        return;
+      }
+
+      const failed = this.db.updateTask(task.id, {
+        status: 'FAILED',
+        result_summary: msg.slice(0, 500),
+      })!;
+      this.db.addMessage({
+        sessionId: task.session_id,
+        role: 'assistant',
+        content: `任务执行出错：${msg}`,
+      });
+      this.wsHub.broadcast({
+        type: 'chat.delta',
+        payload: {
+          session_id: task.session_id,
+          task_id: task.id,
+          delta_text: `任务执行出错：${msg}`,
+        },
+      });
+      this.broadcastTaskStatus(failed, msg);
+    } finally {
+      this.runningControllers.delete(taskId);
+    }
+  }
+
+  private async handleDirectShellCommand(task: TaskRecord, command: string): Promise<void> {
+    if (!command) {
+      this.db.updateTask(task.id, { status: 'FAILED', result_summary: 'Empty /shell command' });
+      return;
+    }
+
+    this.wsHub.broadcast({
+      type: 'chat.tool_call',
+      payload: {
+        session_id: task.session_id,
+        task_id: task.id,
+        tool: 'exec_shell',
+        status: 'started',
+        summary: command.slice(0, 160),
+      },
+    });
+
+    const params = { command };
+    const resp = await this.hand.execShell(params, { taskId: task.id });
+
+    if (resp.requires_approval) {
+      const rule = resp.error?.rule ?? 'l3_guard';
+      const detail = resp.error?.message ?? 'L3 high-risk shell command intercepted';
+      const approval = await this.approvals.createPending({
+        taskId: task.id,
+        category: 'ops_shell',
+        riskLevel: 'L3',
+        title: `L3 高危命令拦截 (${rule})`,
+        payload: {
+          action: 'shell.exec',
+          command,
+          params,
+          rule,
+          reason: detail,
+        },
+        paramsSha256: computeParamsSha256(params),
+      });
+
+      const cp: TaskCheckpoint = {
+        messages: [],
+        pendingTool: {
+          toolCallId: `direct_${task.id}`,
+          toolName: 'exec_shell',
+          action: 'shell.exec',
+          input: params,
+        },
+      };
+      const waiting = this.db.updateTask(task.id, {
+        status: 'WAITING_APPROVAL',
+        step_count: 1,
+        checkpoint_json: JSON.stringify(cp),
+        result_summary: `Intercepted by L3 rule (${rule}), approval ${approval.id}`,
+      })!;
+
+      const notice = `⚠️ 命令命中 L3 高危安全规则 \`${rule}\`，已挂起任务并生成审批单 \`${approval.id}\`：\n\`\`\`bash\n${command}\n\`\`\`\n请在审批箱确认放行或拒绝。`;
+      this.db.addMessage({ sessionId: task.session_id, role: 'assistant', content: notice });
+      this.wsHub.broadcast({
+        type: 'chat.delta',
+        payload: { session_id: task.session_id, task_id: task.id, delta_text: notice },
+      });
+      this.broadcastTaskStatus(waiting, `Waiting approval ${approval.id}`);
+      return;
+    }
+
+    const data = resp.data as
+      | { exit_code: number; stdout: string; stderr: string; duration_ms: number; truncated: boolean }
+      | undefined;
+
+    const reply = resp.ok && data
+      ? `命令退出码 \`${data.exit_code}\`（耗时 ${data.duration_ms}ms${data.truncated ? '，已截断' : ''}）：\n\`\`\`\n${data.stdout || '(empty stdout)'}${data.stderr ? `\n--- stderr ---\n${data.stderr}` : ''}\n\`\`\``
+      : `执行失败：${resp.error?.message ?? 'unknown error'}`;
+
+    this.db.addMessage({ sessionId: task.session_id, role: 'assistant', content: reply });
+    this.wsHub.broadcast({
+      type: 'chat.delta',
+      payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
+    });
+    const done = this.db.updateTask(task.id, {
+      status: resp.ok ? 'COMPLETED' : 'FAILED',
+      step_count: 1,
+      result_summary: reply.slice(0, 500),
+    })!;
+    this.broadcastTaskStatus(done, resp.ok ? 'Shell command completed' : 'Shell command failed');
+  }
+
+  private buildOpsSystemPrompt(sessionSummary: string | null): string {
+    const memoryPrompt = this.vault.assembleMemoryPrompt({ petMode: false });
+    const summaryBlock = sessionSummary
+      ? `\n\n---\n\n## L2 Compacted Session Summary\n${sessionSummary}`
+      : '';
+    return `${memoryPrompt}${summaryBlock}`;
+  }
+
+  private loadSessionModelMessages(sessionId: string): ModelMessage[] {
+    const uncompacted = this.db.getUncompactedMessages(sessionId).slice(-20);
+    return uncompacted
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        content: m.content,
+      }));
+  }
+
+  /**
+   * Constructs tool definitions AND physical execution handlers.
+   * CRITICAL SECURITY BOUNDARY:
+   * When `isPetMode === true`, `exec_shell`, `etckeeper_commit`, `search_sessions`,
+   * `read_session`, and `spawn_task` are PHYSICALLY OMITTED from the tool registry!
+   */
+  private buildToolsForTask(
+    task: TaskRecord,
+    isPetMode: boolean
+  ): {
+    tools: ToolSet;
+    executors: Record<string, (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>>;
+  } {
+    const tools: ToolSet = {};
+    const executors: Record<
+      string,
+      (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>
+    > = {};
+
+    // L3 Memory read tool (available in both modes, physically directory-isolated in pet mode)
+    tools.read_memory = tool({
+      description: isPetMode
+        ? 'Read a markdown file from memories/ (persona/, profile/, daily/ only).'
+        : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md, profile/freelance-card.md).',
+      inputSchema: z.object({
+        path: z.string().describe('Relative path under memories/, e.g. ops/server-baseline.md'),
+      }),
+    });
+    executors.read_memory = async (input) => {
+      const content = this.vault.readMemory(String(input.path), { petMode: isPetMode });
+      return { path: input.path, content };
+    };
+
+    if (isPetMode) {
+      tools.draft_pet_daily = tool({
+        description: 'Draft an electronic pet daily slice post for X or Douyin.',
+        inputSchema: z.object({
+          platform: z.enum(['x', 'douyin']).default('x'),
+          hint: z.string().optional(),
+        }),
+      });
+      executors.draft_pet_daily = async (input) => {
+        const res = await this.pet.draftDailyPost({
+          platform: (input.platform as 'x' | 'douyin') ?? 'x',
+          hint: typeof input.hint === 'string' ? input.hint : undefined,
+        });
+        return { post_id: res.post.id, approval_id: res.approval?.id, content: res.post.content };
+      };
+
+      tools.draft_pet_promo = tool({
+        description:
+          'Draft a dialogue-triggered "roast owner + promote freelance" soft-ad post and submit to approvals.',
+        inputSchema: z.object({
+          platform: z.enum(['x', 'douyin']).default('x'),
+          instruction: z.string(),
+        }),
+      });
+      executors.draft_pet_promo = async (input) => {
+        const res = await this.pet.draftPromoRoast({
+          platform: (input.platform as 'x' | 'douyin') ?? 'x',
+          userInstruction: String(input.instruction),
+          taskId: task.id,
+        });
+        return { post_id: res.post.id, approval_id: res.approval.id, content: res.post.content };
+      };
+
+      return { tools, executors };
+    }
+
+    // --- Authenticated Ops / Assistant Tools ONLY ---
+
+    tools.exec_shell = tool({
+      description:
+        'Execute a shell command on the Linux VPS via Rust ops-hand. High-risk L3 commands automatically pause for owner approval.',
+      inputSchema: z.object({
+        command: z.string().describe('Shell command to execute'),
+        cwd: z.string().optional().describe('Optional working directory'),
+      }),
+    });
+    executors.exec_shell = async (input, toolCallId) => {
+      const params: Record<string, unknown> = {
+        command: String(input.command),
+        ...(typeof input.cwd === 'string' ? { cwd: input.cwd } : {}),
+      };
+      const resp = await this.hand.execShell(
+        params as { command: string; cwd?: string },
+        { taskId: task.id }
+      );
+      if (resp.requires_approval) {
+        const rule = resp.error?.rule ?? 'l3_guard';
+        const detail = resp.error?.message ?? 'Matched L3 high-risk rule';
+        const approval = await this.approvals.createPending({
+          taskId: task.id,
+          category: 'ops_shell',
+          riskLevel: 'L3',
+          title: `L3 高危运维命令 (${rule})`,
+          payload: {
+            action: 'shell.exec',
+            command: params.command,
+            params,
+            rule,
+            reason: detail,
+          },
+          paramsSha256: computeParamsSha256(params),
+        });
+        throw new ApprovalPauseSignal(approval.id, rule, detail, {
+          toolCallId,
+          toolName: 'exec_shell',
+          action: 'shell.exec',
+          input: params,
+        });
+      }
+      if (!resp.ok) {
+        throw new Error(resp.error?.message ?? 'shell.exec failed');
+      }
+      return resp.data;
+    };
+
+    tools.etckeeper_commit = tool({
+      description: 'Commit a snapshot of /etc configuration changes via etckeeper.',
+      inputSchema: z.object({
+        message: z.string().describe('Commit message describing the /etc change'),
+      }),
+    });
+    executors.etckeeper_commit = async (input) => {
+      const resp = await this.hand.etckeeper(
+        { op: 'commit', message: String(input.message) },
+        { taskId: task.id }
+      );
+      if (!resp.ok) throw new Error(resp.error?.message ?? 'etckeeper commit failed');
+      return resp.data;
+    };
+
+    tools.write_memory = tool({
+      description: 'Write or append durable knowledge to a markdown file under memories/.',
+      inputSchema: z.object({
+        path: z.string().describe('Relative path under memories/, e.g. ops/caddy-notes.md'),
+        content: z.string(),
+      }),
+    });
+    executors.write_memory = async (input) => {
+      this.vault.writeMemory(String(input.path), String(input.content), { petMode: false });
+      return { ok: true, path: input.path };
+    };
+
+    tools.search_sessions = tool({
+      description:
+        'Cross-session read-only full-text search (SQLite FTS5). Only call when the user asks to recall past conversations or background tasks.',
+      inputSchema: z.object({
+        query: z.string(),
+        limit: z.number().int().min(1).max(20).optional(),
+      }),
+    });
+    executors.search_sessions = async (input) => {
+      return this.db.searchSessionsFts(String(input.query), Number(input.limit ?? 8));
+    };
+
+    tools.read_session = tool({
+      description: 'Read recent messages from another session by session_id.',
+      inputSchema: z.object({
+        session_id: z.string(),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+    });
+    executors.read_session = async (input) => {
+      return this.db.listMessages(String(input.session_id), Number(input.limit ?? 15));
+    };
+
+    tools.spawn_task = tool({
+      description:
+        'Spawn a background Sub-agent with isolated context and 15-step budget for long-running troubleshooting or multi-step work.',
+      inputSchema: z.object({
+        goal: z.string(),
+        mode: z.enum(['ops', 'assistant']).optional(),
+      }),
+    });
+    executors.spawn_task = async (input) => {
+      return this.spawnSubagentTask({
+        parentTaskId: task.id,
+        parentSessionId: task.session_id,
+        goal: String(input.goal),
+        mode: (input.mode as 'ops' | 'assistant') ?? 'ops',
+      });
+    };
+
+    tools.draft_pet_promo = tool({
+      description:
+        'Route an explicit owner promo request to the isolated pet persona pipeline to draft a soft-ad for approval.',
+      inputSchema: z.object({
+        platform: z.enum(['x', 'douyin']).default('x'),
+        instruction: z.string(),
+      }),
+    });
+    executors.draft_pet_promo = async (input) => {
+      const res = await this.pet.draftPromoRoast({
+        platform: (input.platform as 'x' | 'douyin') ?? 'x',
+        userInstruction: String(input.instruction),
+        taskId: task.id,
+      });
+      return { post_id: res.post.id, approval_id: res.approval.id, content: res.post.content };
+    };
+
+    return { tools, executors };
+  }
+
+  private broadcastTaskStatus(task: TaskRecord, summary: string): void {
+    this.wsHub.broadcast({
+      type: 'task.status',
+      payload: {
+        task_id: task.id,
+        session_id: task.session_id,
+        status: task.status,
+        step: task.step_count,
+        max_steps: task.max_steps,
+        summary,
+      },
+    });
+  }
+}

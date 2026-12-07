@@ -1,0 +1,191 @@
+import type http from 'node:http';
+import { serve } from '@hono/node-server';
+import { WebSocketServer } from 'ws';
+import { WsClientMessageSchema } from '@my-agent/shared';
+import { HandClient, type HandClientLike } from './adapters/hand-client.js';
+import { LlmRouter } from './adapters/llm.js';
+import { NotifyAdapter } from './adapters/notify.js';
+import { SocialAdapter } from './adapters/social.js';
+import { ApprovalService } from './approval/service.js';
+import { type BrainConfig, loadConfig } from './config.js';
+import { type BrainAppDeps, createBrainApp, isAuthorizedToken } from './gateway/app.js';
+import { PasskeyService } from './gateway/passkey.js';
+import { WsHub } from './gateway/ws-hub.js';
+import { AgentDatabase } from './memory/db.js';
+import { VaultManager } from './memory/vault.js';
+import { PetPersonaService } from './persona/pet.js';
+import { SkillRegistry } from './persona/skills.js';
+import { RuntimeEngine } from './runtime/engine.js';
+import { HeartbeatScheduler } from './runtime/heartbeat.js';
+import { makeId } from './utils/id.js';
+
+export interface BrainRuntimeContext extends BrainAppDeps {
+  app: ReturnType<typeof createBrainApp>;
+  heartbeat: HeartbeatScheduler;
+}
+
+export function bootstrapBrain(
+  overrides: Partial<BrainConfig> = {},
+  customHand?: HandClientLike
+): BrainRuntimeContext {
+  const config = loadConfig(overrides);
+  const db = new AgentDatabase(config.dbPath);
+  const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir);
+  vault.ensureInitialized();
+  db.ensureDefaultSessions();
+
+  const skills = new SkillRegistry(config.skillsDir);
+  const wsHub = new WsHub();
+  const llm = new LlmRouter(db, config);
+  const notify = new NotifyAdapter(config);
+  const social = new SocialAdapter(config);
+  const hand = customHand ?? new HandClient(config, db, wsHub);
+  const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
+  const pet = new PetPersonaService(db, vault, skills, llm, approvals, social);
+  const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub);
+  const passkey = new PasskeyService(db);
+  const heartbeat = new HeartbeatScheduler(
+    config,
+    db,
+    vault,
+    hand,
+    llm,
+    runtime,
+    pet,
+    notify,
+    wsHub
+  );
+
+  const deps: BrainAppDeps = {
+    config,
+    db,
+    vault,
+    skills,
+    llm,
+    hand,
+    notify,
+    social,
+    approvals,
+    pet,
+    runtime,
+    passkey,
+    wsHub,
+  };
+  const app = createBrainApp(deps);
+
+  return { ...deps, app, heartbeat };
+}
+
+export function attachWebSocketServer(
+  server: http.Server,
+  ctx: BrainRuntimeContext
+): WebSocketServer {
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    if (reqUrl.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+
+    const tokenQuery = reqUrl.searchParams.get('token') ?? undefined;
+    const authHeader = req.headers.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+    const cookieHeader = req.headers.cookie ?? '';
+    const cookieMatch = cookieHeader.match(/(?:^|;\s*)agent_session=([^;]+)/);
+    const cookieToken = cookieMatch?.[1];
+
+    const ok =
+      isAuthorizedToken(tokenQuery, ctx.config.masterToken) ||
+      isAuthorizedToken(bearer, ctx.config.masterToken) ||
+      isAuthorizedToken(cookieToken, ctx.config.masterToken);
+
+    if (!ok) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws) => {
+    const clientId = makeId('ws');
+    ctx.wsHub.addClient({
+      id: clientId,
+      subscribedOps: false,
+      send: (data) => {
+        if (ws.readyState === ws.OPEN) ws.send(data);
+      },
+      close: () => ws.close(),
+    });
+
+    ws.on('message', (raw) => {
+      try {
+        const parsed = WsClientMessageSchema.safeParse(JSON.parse(raw.toString('utf8')));
+        if (!parsed.success) return;
+        if (parsed.data.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
+        } else if (parsed.data.type === 'subscribe_ops') {
+          ctx.wsHub.setOpsSubscription(clientId, parsed.data.enabled);
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    });
+
+    ws.on('close', () => {
+      ctx.wsHub.removeClient(clientId);
+    });
+  });
+
+  return wss;
+}
+
+export function startBrainServer(overrides: Partial<BrainConfig> = {}) {
+  const ctx = bootstrapBrain(overrides);
+  const server = serve(
+    {
+      fetch: ctx.app.fetch,
+      hostname: ctx.config.host,
+      port: ctx.config.port,
+    },
+    (info) => {
+      console.log(
+        `[agent-brain] listening on http://${ctx.config.host}:${info.port} (dataDir=${ctx.config.dataDir})`
+      );
+    }
+  ) as unknown as http.Server;
+
+  const wss = attachWebSocketServer(server, ctx);
+  ctx.heartbeat.start();
+
+  const shutdown = () => {
+    ctx.heartbeat.stop();
+    wss.close();
+    server.close();
+    ctx.db.close();
+  };
+
+  return { ctx, server, wss, shutdown };
+}
+
+// Only start automatically when invoked directly as entrypoint
+const isMain =
+  process.argv[1] &&
+  (process.argv[1].endsWith('index.ts') || process.argv[1].endsWith('index.js'));
+
+if (isMain) {
+  const { shutdown } = startBrainServer();
+  process.on('SIGINT', () => {
+    shutdown();
+    process.exit(0);
+  });
+  process.on('SIGTERM', () => {
+    shutdown();
+    process.exit(0);
+  });
+}
