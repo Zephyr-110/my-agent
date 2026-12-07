@@ -12,12 +12,15 @@ export type SysMetricsParams = z.infer<typeof SysMetricsParamsSchema>;
 
 export const SysMetricsDataSchema = z.object({
   cpu_usage_pct: z.number(),
+  cpu_cores: z.number().optional(),
   load_avg: z.tuple([z.number(), z.number(), z.number()]),
   mem_total_mb: z.number(),
   mem_used_mb: z.number(),
   swap_total_mb: z.number(),
   swap_used_mb: z.number(),
   disk_root_used_pct: z.number(),
+  disk_root_used_gb: z.number().optional(),
+  disk_root_total_gb: z.number().optional(),
   uptime_sec: z.number(),
 });
 export type SysMetricsData = z.infer<typeof SysMetricsDataSchema>;

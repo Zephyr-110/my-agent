@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  GitCommit,
+  Clock,
   RefreshCw,
   RotateCcw,
   Terminal,
+  X,
 } from 'lucide-react';
 import type {
   EtckeeperCommit,
@@ -15,6 +18,7 @@ import type {
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import type { WsSubscribeFn } from '../lib/ws';
+import { PageHeader } from './PageHeader';
 
 interface OpsViewProps {
   subscribeWs: WsSubscribeFn;
@@ -22,10 +26,33 @@ interface OpsViewProps {
   onJumpApprovals: () => void;
 }
 
+const THRESHOLD_PCT = 85;
+
 function progressTone(pct: number): string {
-  if (pct >= 85) return 'bg-[var(--danger)]';
-  if (pct >= 70) return 'bg-[var(--gold)]';
-  return 'bg-[var(--mint)]';
+  if (pct >= THRESHOLD_PCT) return 'bg-[var(--danger)]';
+  if (pct >= 70) return 'bg-[var(--warning)]';
+  return 'bg-[var(--success)]';
+}
+
+function formatUptime(sec: number): string {
+  const days = Math.floor(sec / 86400);
+  const hours = Math.floor((sec % 86400) / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${mins} 分钟`;
+  return `${Math.max(1, mins)} 分钟`;
+}
+
+function formatMbPair(usedMb: number, totalMb: number): string {
+  if (totalMb >= 1024) {
+    return `已用 ${(usedMb / 1024).toFixed(1)} / ${(totalMb / 1024).toFixed(1)} GB`;
+  }
+  return `已用 ${usedMb} / ${totalMb} MB`;
+}
+
+function formatClockTime(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
 
 function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
@@ -52,13 +79,13 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
         </span>
 
         <span
-          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+          className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0 ${
             ok
-              ? 'bg-[var(--mint-soft)] text-[var(--mint)]'
+              ? 'bg-[var(--success-soft)] text-[var(--success)]'
               : 'bg-[var(--danger-soft)] text-[var(--danger)]'
           }`}
         >
-          exit {log.exit_code ?? '?'}
+          {ok ? '成功' : `退出 ${log.exit_code ?? '?'}`}
         </span>
 
         <code className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate">
@@ -90,39 +117,74 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
-  const [commitHash, setCommitHash] = useState('');
+  const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
+  const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
+  const [submittingRollback, setSubmittingRollback] = useState(false);
   const [notice, setNotice] = useState('');
-  const [reloadTick, setReloadTick] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
 
+  const fetchSnapshot = useCallback(async (isInitial = false) => {
+    if (isInitial) setLoading(true);
+    else setRefreshing(true);
+    try {
+      const [m, audit, commits] = await Promise.all([
+        api.getMetrics(),
+        api.listAuditLogs(50),
+        api.getEtckeeperLog(15),
+      ]);
+      setMetrics(m);
+      setLogs(audit);
+      setEtcCommits(commits);
+      if (commits.length > 0) {
+        setSelectedCommit((prev) =>
+          commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
+        );
+      }
+      setLastUpdated(Date.now());
+    } catch {
+      // keep previous metrics visible on transient error
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  // Auto-load on mount + 30-second periodic refresh
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([api.getMetrics(), api.listAuditLogs(50), api.getEtckeeperLog(10)])
-      .then(([m, audit, commits]) => {
-        if (cancelled) return;
-        setMetrics(m);
-        setLogs(audit);
-        setEtcCommits(commits);
-      })
-      .catch(() => {});
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void fetchSnapshot(true);
+    });
+    const timer = window.setInterval(() => {
+      if (active) void fetchSnapshot(false);
+    }, 30_000);
     return () => {
-      cancelled = true;
+      active = false;
+      window.clearInterval(timer);
     };
-  }, [reloadTick]);
+  }, [fetchSnapshot]);
 
+  // Live WS subscription for faster metric updates
   useEffect(() => {
     sendWs({ type: 'subscribe_ops', enabled: true });
     const unsub = subscribeWs((event) => {
       if (event.type === 'ops.metrics') {
         setMetrics((prev) => ({
           cpu_usage_pct: event.payload.cpu_usage_pct,
+          cpu_cores: event.payload.cpu_cores ?? prev?.cpu_cores,
           mem_used_mb: event.payload.mem_used_mb,
           mem_total_mb: event.payload.mem_total_mb ?? prev?.mem_total_mb ?? 3948,
-          swap_total_mb: prev?.swap_total_mb ?? 4096,
+          swap_total_mb: event.payload.swap_total_mb ?? prev?.swap_total_mb ?? 4096,
           swap_used_mb: event.payload.swap_used_mb ?? prev?.swap_used_mb ?? 0,
           disk_root_used_pct: event.payload.disk_root_used_pct,
+          disk_root_used_gb: event.payload.disk_root_used_gb ?? prev?.disk_root_used_gb,
+          disk_root_total_gb: event.payload.disk_root_total_gb ?? prev?.disk_root_total_gb,
           load_avg: event.payload.load_avg ?? prev?.load_avg ?? [0, 0, 0],
           uptime_sec: event.payload.uptime_sec ?? prev?.uptime_sec ?? 0,
         }));
+        setLastUpdated(Date.now());
       } else if (event.type === 'ops.shell_output') {
         void api.listAuditLogs(50).then(setLogs);
       }
@@ -133,10 +195,17 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
     };
   }, [sendWs, subscribeWs]);
 
-  const handleRollback = async () => {
+  const handleConfirmRollback = async () => {
+    setSubmittingRollback(true);
     setNotice('');
-    const res = await api.requestEtckeeperRollback(commitHash.trim() || undefined);
-    setNotice(`已提交回滚审批单 ${res.approval.id}`);
+    try {
+      const target = selectedCommit.trim() || 'HEAD~1';
+      const res = await api.requestEtckeeperRollback(target);
+      setNotice(`已提交回滚至 ${target} 的 L3 高危审批单（${res.approval.id}），请前往审批页通过`);
+      setConfirmRollbackOpen(false);
+    } finally {
+      setSubmittingRollback(false);
+    }
   };
 
   const cpuPct = metrics ? Math.min(100, Math.max(0, metrics.cpu_usage_pct)) : 0;
@@ -150,153 +219,245 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       : 0;
   const diskPct = metrics ? Math.min(100, Math.max(0, metrics.disk_root_used_pct)) : 0;
 
+  // Health conclusion summary
+  const alerts: string[] = [];
+  if (metrics) {
+    if (cpuPct >= THRESHOLD_PCT) alerts.push(`CPU ${cpuPct.toFixed(1)}%`);
+    if (memPct >= THRESHOLD_PCT) alerts.push(`内存 ${memPct}%`);
+    if (diskPct >= THRESHOLD_PCT) alerts.push(`磁盘 ${diskPct.toFixed(1)}%`);
+  }
+  const hasAlert = alerts.length > 0;
+  const coresLabel = metrics?.cpu_cores ? `${metrics.cpu_cores} 核` : '主机';
+  const ramGbLabel = metrics ? `${Math.max(1, Math.round(metrics.mem_total_mb / 1024))}G` : '';
+
+  const diskSub =
+    metrics && metrics.disk_root_total_gb !== undefined && metrics.disk_root_used_gb !== undefined
+      ? `已用 ${metrics.disk_root_used_gb.toFixed(1)} / ${metrics.disk_root_total_gb.toFixed(1)} GB`
+      : metrics
+        ? `根分区已用 ${metrics.disk_root_used_pct.toFixed(1)}%`
+        : '—';
+
   const kpiCards = [
     {
-      label: 'CPU 负载',
-      value: metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '--',
-      sub: metrics ? `Load ${metrics.load_avg.join(' / ')}` : '--',
+      label: 'CPU 占用',
+      value: metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '…',
+      sub: metrics
+        ? `负载 ${metrics.load_avg.map((n) => n.toFixed(2)).join(' / ')}`
+        : '正在采集…',
       pct: cpuPct,
-      pillTone: 'bg-[var(--coral-soft)] text-[var(--coral)]',
+      alert: cpuPct >= THRESHOLD_PCT,
     },
     {
       label: '内存占用',
-      value: metrics ? `${memPct}%` : '--',
-      sub: metrics ? `${metrics.mem_used_mb} / ${metrics.mem_total_mb} MB` : '--',
+      value: metrics ? `${memPct}%` : '…',
+      sub: metrics ? formatMbPair(metrics.mem_used_mb, metrics.mem_total_mb) : '正在采集…',
       pct: memPct,
-      pillTone: 'bg-[var(--gold-soft)] text-[var(--gold-deep)]',
+      alert: memPct >= THRESHOLD_PCT,
     },
     {
-      label: 'Swap 交换',
-      value: metrics ? `${swapPct}%` : '--',
-      sub: metrics ? `${metrics.swap_used_mb} / ${metrics.swap_total_mb} MB` : '--',
+      label: 'Swap 交换空间',
+      value: metrics ? `${swapPct}%` : '…',
+      sub:
+        metrics && metrics.swap_total_mb > 0
+          ? formatMbPair(metrics.swap_used_mb, metrics.swap_total_mb)
+          : metrics
+            ? '未启用 Swap（0 / 0 MB）'
+            : '正在采集…',
       pct: swapPct,
-      pillTone: 'bg-[var(--mint-soft)] text-[var(--mint)]',
+      alert: false,
     },
     {
       label: '根分区磁盘',
-      value: metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '--',
-      sub: metrics ? `运行 ${Math.floor(metrics.uptime_sec / 3600)} 小时` : '--',
+      value: metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '…',
+      sub: diskSub,
       pct: diskPct,
-      pillTone: 'bg-[var(--bg-sidebar)] text-[var(--text-secondary)]',
+      alert: diskPct >= THRESHOLD_PCT,
     },
   ];
 
+  const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
+
   return (
     <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
-      <div className="max-w-4xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">主机体检与审计</h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              抠抠实时盯盘 · 2C4G 内存与命令执行时间线
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setReloadTick((n) => n + 1)}
-            className="h-9 px-3.5 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            刷新
-          </button>
-        </div>
-
-        {/* 4 Airy Pure-White Rounded KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {kpiCards.map((k) => (
-            <div key={k.label} className="muse-card rounded-[22px] p-4 space-y-3">
-              <span
-                className={`inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${k.pillTone}`}
-              >
-                {k.label}
+      <div className="max-w-4xl mx-auto space-y-5">
+        <PageHeader
+          title="主机体检"
+          description="实时监测服务器健康状态、配置快照与命令执行审计（每 30 秒自动刷新）"
+          actions={
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+                <Clock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                {lastUpdated ? `最后更新 ${formatClockTime(lastUpdated)}` : '正在获取…'}
               </span>
-              <div className="text-2xl font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                {k.value}
-              </div>
-              <div className="h-2 w-full rounded-full bg-[var(--bg-sidebar)] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${progressTone(k.pct)}`}
-                  style={{ width: `${k.pct}%` }}
-                />
-              </div>
-              <div className="text-[11px] font-mono text-[var(--text-muted)] truncate tabular-nums">
-                {k.sub}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* /etc etckeeper Rollback Card */}
-        <div className="muse-card rounded-[22px] p-5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-              <RotateCcw className="h-4 w-4 text-[var(--gold-deep)]" />
-              <span>/etc 配置快照回滚</span>
-              <span className="text-xs font-normal text-[var(--text-muted)]">（需 L3 拍板）</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={commitHash}
-                onChange={(e) => setCommitHash(e.target.value)}
-                placeholder="HEAD~1"
-                className="h-9 w-40 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
-              />
               <button
                 type="button"
-                onClick={() => void handleRollback()}
-                className="h-9 px-4 rounded-full bg-[var(--gold-soft)] hover:opacity-90 border border-[var(--gold-border)] text-[var(--gold-deep)] text-xs font-semibold transition cursor-pointer"
+                disabled={refreshing}
+                onClick={() => void fetchSnapshot(false)}
+                className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                申请回滚
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                刷新
+              </button>
+            </div>
+          }
+        />
+
+        {/* Top Health Conclusion Banner */}
+        {loading ? (
+          <div className="skeleton h-16 w-full rounded-2xl" />
+        ) : metrics ? (
+          <div
+            className={`rounded-2xl border px-5 py-4 flex flex-wrap items-center justify-between gap-3 ${
+              hasAlert
+                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
+                : 'bg-[var(--success-soft)] border-[var(--success-border)]'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              {hasAlert ? (
+                <AlertTriangle className="h-5 w-5 text-[var(--danger)] shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5 text-[var(--success)] shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div
+                  className={`text-[15px] font-bold ${
+                    hasAlert ? 'text-[var(--danger)]' : 'text-[var(--success)]'
+                  }`}
+                >
+                  {hasAlert
+                    ? `发现资源超标：${alerts.join('、')} 超过 ${THRESHOLD_PCT}%`
+                    : `一切正常 · ${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}`}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  {hasAlert
+                    ? `${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}，建议在对话中排查高占用进程`
+                    : `CPU、内存、磁盘均在安全阈值（< ${THRESHOLD_PCT}%）以内`}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 4 Unified Neutral-Label KPI Cards */}
+        {loading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="muse-card rounded-2xl p-4 space-y-3">
+                <div className="skeleton h-4 w-20 rounded-full" />
+                <div className="skeleton h-7 w-16 rounded-lg" />
+                <div className="skeleton h-2 w-full rounded-full" />
+                <div className="skeleton h-3.5 w-28 rounded-full" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {kpiCards.map((k) => (
+              <div
+                key={k.label}
+                className={`muse-card rounded-2xl p-4 space-y-2.5 ${
+                  k.alert ? 'border-[var(--danger)]' : ''
+                }`}
+              >
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {k.label}
+                </div>
+                <div
+                  className={`text-2xl font-mono font-bold tabular-nums ${
+                    k.alert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {k.value}
+                </div>
+                <div className="h-2 w-full rounded-full bg-[var(--neutral-bg)] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${progressTone(k.pct)}`}
+                    style={{ width: `${k.pct}%` }}
+                  />
+                </div>
+                <div className="text-xs font-mono text-[var(--text-secondary)] truncate tabular-nums">
+                  {k.sub}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* /etc Snapshot Rollback — Dropdown + Warning Button + Confirmation Modal */}
+        <div className="muse-card rounded-2xl p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                <RotateCcw className="h-4 w-4 text-[var(--danger)]" />
+                <span>系统配置（/etc）快照回滚</span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                误改配置后可选择历史快照申请回滚，提交后会进入 L3 高危审批
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedCommit}
+                onChange={(e) => setSelectedCommit(e.target.value)}
+                aria-label="选择配置快照版本"
+                className="h-9 min-w-[230px] max-w-full rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+              >
+                {etcCommits.length === 0 ? (
+                  <option value="HEAD~1">上一版本（HEAD~1）</option>
+                ) : (
+                  etcCommits.map((c) => (
+                    <option key={`${c.hash}-${c.date}`} value={c.hash}>
+                      {c.date} · {c.message} ({c.hash})
+                    </option>
+                  ))
+                )}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setConfirmRollbackOpen(true)}
+                className="btn-danger-outline h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+                申请回滚配置
               </button>
             </div>
           </div>
 
-          {etcCommits.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {etcCommits.map((c) => (
-                <button
-                  key={`${c.hash}-${c.date}`}
-                  type="button"
-                  onClick={() => setCommitHash(c.hash)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[11px] text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <GitCommit className="h-3 w-3 text-[var(--text-muted)]" />
-                  <span className="font-mono font-medium text-[var(--coral)]">{c.hash}</span>
-                  <span className="truncate max-w-[160px]">{c.message}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
           {notice && (
-            <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--gold-border)] px-3.5 py-2 text-xs text-[var(--gold-deep)] flex items-center justify-between">
+            <div className="rounded-xl bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">
               <span>{notice}</span>
               <button
                 type="button"
                 onClick={onJumpApprovals}
-                className="underline font-semibold cursor-pointer"
+                className="underline font-semibold shrink-0 cursor-pointer"
               >
-                前往审批箱
+                去审批页确认
               </button>
             </div>
           )}
         </div>
 
-        {/* Clean Shell Audit Timeline */}
+        {/* Shell Audit Timeline */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
-            <span className="text-sm font-semibold text-[var(--text-primary)]">命令审计时间线</span>
-            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
-              {logs.length} 条记录
+            <span className="text-sm font-bold text-[var(--text-primary)]">命令执行审计</span>
+            <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+              {loading ? '…' : `${logs.length} 条记录`}
             </span>
           </div>
 
-          <div className="muse-card rounded-[22px] overflow-hidden">
-            {logs.length === 0 ? (
-              <div className="py-14 text-center text-xs text-[var(--text-muted)]">
-                暂无命令执行记录，可以在对话里试试 /shell
+          <div className="muse-card rounded-2xl overflow-hidden">
+            {loading ? (
+              <div className="p-4 space-y-2.5">
+                <div className="skeleton h-9 w-full rounded-xl" />
+                <div className="skeleton h-9 w-full rounded-xl" />
+              </div>
+            ) : logs.length === 0 ? (
+              <div className="py-12 text-center text-xs text-[var(--text-secondary)]">
+                暂无命令执行记录，可以在对话页发送 <code className="font-mono">/shell echo ok</code> 试一下
               </div>
             ) : (
               logs.map((log) => <AuditLogRow key={log.id} log={log} />)
@@ -304,6 +465,74 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
           </div>
         </div>
       </div>
+
+      {/* Rollback Impact Confirmation Modal */}
+      {confirmRollbackOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241B15]/35 backdrop-blur-[2px] p-4"
+          onClick={() => setConfirmRollbackOpen(false)}
+        >
+          <div
+            className="w-full max-w-md muse-card rounded-3xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="h-9 w-9 rounded-full bg-[var(--danger-soft)] text-[var(--danger)] flex items-center justify-center shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    确认申请回滚 /etc 配置？
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    该操作属于 L3 高危运维变更
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmRollbackOpen(false)}
+                className="h-8 w-8 rounded-full hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
+              <div className="text-[var(--text-secondary)]">
+                目标快照：
+                <span className="font-semibold text-[var(--text-primary)] ml-1">
+                  {selectedCommitObj
+                    ? `${selectedCommitObj.date} · ${selectedCommitObj.message} (${selectedCommitObj.hash})`
+                    : selectedCommit}
+                </span>
+              </div>
+              <p className="text-[var(--text-secondary)] leading-relaxed">
+                <strong>可能影响：</strong>回滚会还原 /etc 下的系统文件，可能影响 SSH、防火墙、Caddy 或 systemd 服务配置。提交后仅创建审批单，需你在审批页点击「通过并执行」才会生效。
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmRollbackOpen(false)}
+                className="btn-secondary h-9 px-4 rounded-full text-xs cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={submittingRollback}
+                onClick={() => void handleConfirmRollback()}
+                className="btn-danger h-9 px-5 rounded-full text-xs cursor-pointer"
+              >
+                {submittingRollback ? '正在提交…' : '确认提交回滚审批'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

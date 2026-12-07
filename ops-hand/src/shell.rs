@@ -55,6 +55,7 @@ pub fn collect_metrics() -> Value {
     sys.refresh_memory();
 
     let cpu_usage_pct = (sys.global_cpu_usage() as f64 * 10.0).round() / 10.0;
+    let cpu_cores = sys.cpus().len();
     let load = System::load_average();
     let mem_total_mb = sys.total_memory() / (1024 * 1024);
     let mem_used_mb = sys.used_memory() / (1024 * 1024);
@@ -62,7 +63,7 @@ pub fn collect_metrics() -> Value {
     let swap_used_mb = sys.used_swap() / (1024 * 1024);
 
     let disks = Disks::new_with_refreshed_list();
-    let disk_root_used_pct = disks
+    let (disk_root_used_pct, disk_root_used_gb, disk_root_total_gb) = disks
         .iter()
         .find(|d| {
             let mp = d.mount_point().to_string_lossy();
@@ -72,16 +73,21 @@ pub fn collect_metrics() -> Value {
         .map(|d| {
             let total = d.total_space();
             if total == 0 {
-                0.0
+                (0.0, 0.0, 0.0)
             } else {
                 let used = total.saturating_sub(d.available_space());
-                (((used as f64 / total as f64) * 1000.0).round()) / 10.0
+                let pct = (((used as f64 / total as f64) * 1000.0).round()) / 10.0;
+                let gb_div = 1024.0 * 1024.0 * 1024.0;
+                let used_gb = ((used as f64 / gb_div) * 10.0).round() / 10.0;
+                let total_gb = ((total as f64 / gb_div) * 10.0).round() / 10.0;
+                (pct, used_gb, total_gb)
             }
         })
-        .unwrap_or(0.0);
+        .unwrap_or((0.0, 0.0, 0.0));
 
     json!({
         "cpu_usage_pct": cpu_usage_pct,
+        "cpu_cores": cpu_cores,
         "load_avg": [
             (load.one * 100.0).round() / 100.0,
             (load.five * 100.0).round() / 100.0,
@@ -92,6 +98,8 @@ pub fn collect_metrics() -> Value {
         "swap_total_mb": swap_total_mb,
         "swap_used_mb": swap_used_mb,
         "disk_root_used_pct": disk_root_used_pct,
+        "disk_root_used_gb": disk_root_used_gb,
+        "disk_root_total_gb": disk_root_total_gb,
         "uptime_sec": System::uptime(),
     })
 }

@@ -3,12 +3,9 @@ import {
   Activity,
   Bell,
   BookOpen,
-  ChevronDown,
-  ChevronRight,
   Inbox,
   LogOut,
   MessageCircle,
-  MoreHorizontal,
   Sliders,
 } from 'lucide-react';
 import type { WsServerEvent } from '@my-agent/shared';
@@ -17,46 +14,56 @@ import { ChatView } from './components/ChatView';
 import { LoginGate } from './components/LoginGate';
 import { OpsView } from './components/OpsView';
 import { PetAvatar, type PetAvatarState } from './components/PetAvatar';
-import { SettingsView } from './components/SettingsView';
+import { type SettingsSection, SettingsView } from './components/SettingsView';
 import { VaultPetView } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { useAgentWebSocket } from './lib/ws';
 
-type TabKey = 'chat' | 'approvals' | 'ops' | 'vault' | 'settings';
+export type TabKey = 'chat' | 'approvals' | 'vault' | 'ops' | 'settings';
 
-function parseDeepLink(): { tab: TabKey; approvalId: string | null } {
-  const path = window.location.pathname;
-  const aprMatch = path.match(/^\/approvals\/([^/]+)/);
+function parseDeepLink(rawPath = window.location.pathname + window.location.search): {
+  tab: TabKey;
+  approvalId: string | null;
+  settingsSection?: SettingsSection;
+} {
+  const [pathname, search = ''] = rawPath.split('?');
+  const params = new URLSearchParams(search);
+  const aprMatch = pathname?.match(/^\/approvals\/([^/]+)/);
   if (aprMatch) {
     return { tab: 'approvals', approvalId: decodeURIComponent(aprMatch[1]!) };
   }
-  if (path.startsWith('/approvals')) return { tab: 'approvals', approvalId: null };
-  if (path.startsWith('/ops')) return { tab: 'ops', approvalId: null };
-  if (path.startsWith('/vault')) return { tab: 'vault', approvalId: null };
-  if (path.startsWith('/settings')) return { tab: 'settings', approvalId: null };
+  if (pathname?.startsWith('/approvals')) return { tab: 'approvals', approvalId: null };
+  if (pathname?.startsWith('/ops')) return { tab: 'ops', approvalId: null };
+  if (pathname?.startsWith('/vault')) return { tab: 'vault', approvalId: null };
+  if (pathname?.startsWith('/settings')) {
+    const sec = params.get('section');
+    const settingsSection: SettingsSection | undefined =
+      sec === 'providers' || sec === 'routes' || sec === 'security' ? sec : undefined;
+    return { tab: 'settings', approvalId: null, settingsSection };
+  }
   return { tab: 'chat', approvalId: null };
 }
 
 function formatToolActivity(tool: string): string {
   switch (tool) {
     case 'exec_shell':
-      return '抠抠干活中 · 执行主机命令…';
+      return '正在执行主机命令…';
     case 'read_memory':
-      return '抠抠干活中 · 翻小本本…';
+      return '正在翻阅记忆档案…';
     case 'write_memory':
-      return '抠抠干活中 · 记一笔账…';
+      return '正在写入记忆档案…';
     case 'search_sessions':
     case 'read_session':
-      return '抠抠干活中 · 回忆往事…';
+      return '正在检索历史对话…';
     case 'etckeeper_commit':
-      return '抠抠干活中 · 存配置快照…';
+      return '正在保存配置快照…';
     case 'draft_pet_promo':
     case 'draft_pet_daily':
-      return '抠抠干活中 · 攒电费写文案…';
+      return '正在起草社媒文案…';
     case 'spawn_task':
-      return '抠抠干活中 · 派后台分身…';
+      return '正在执行后台分身任务…';
     default:
-      return `抠抠干活中 · ${tool}…`;
+      return `正在执行 ${tool}…`;
   }
 }
 
@@ -66,16 +73,15 @@ export function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(initialRoute.approvalId);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialRoute.settingsSection ?? 'providers'
+  );
   const [pendingCount, setPendingCount] = useState(0);
   const [approvalSignal, setApprovalSignal] = useState(0);
-  const [moreOpen, setMoreOpen] = useState(
-    initialRoute.tab === 'vault' || initialRoute.tab === 'ops' || initialRoute.tab === 'settings'
-  );
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [liveActivity, setLiveActivity] = useState<{
     kind: 'idle' | 'working' | 'alert';
     text: string;
-  }>({ kind: 'idle', text: '抱紧金币省电中 · 机器一切正常' });
+  }>({ kind: 'idle', text: '运行正常 · 随时待命' });
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -142,16 +148,16 @@ export function App() {
         if (event.payload.status === 'RUNNING' || event.payload.status === 'PENDING') {
           setLiveActivity({
             kind: 'working',
-            text: event.payload.summary ? `抠抠干活中 · ${event.payload.summary}` : '抠抠干活中…',
+            text: event.payload.summary ? `执行中 · ${event.payload.summary}` : '正在处理任务…',
           });
         } else if (event.payload.status === 'FAILED') {
-          setLiveActivity({ kind: 'alert', text: '任务异常中止，需要看一眼' });
+          setLiveActivity({ kind: 'alert', text: '任务执行异常，请查看对话详情' });
         } else if (
           event.payload.status === 'COMPLETED' ||
           event.payload.status === 'ABORTED' ||
           event.payload.status === 'WAITING_APPROVAL'
         ) {
-          setLiveActivity({ kind: 'idle', text: '抱紧金币省电中 · 机器一切正常' });
+          setLiveActivity({ kind: 'idle', text: '运行正常 · 随时待命' });
         }
       }
     },
@@ -173,31 +179,47 @@ export function App() {
     liveActivity.kind === 'alert'
       ? liveActivity.text
       : pendingCount > 0
-        ? `等你拍板！有 ${pendingCount} 项待确认`
+        ? `有 ${pendingCount} 项高危或外发操作待审批`
         : liveActivity.kind === 'working'
           ? liveActivity.text
           : connected
-            ? '抱紧金币省电中 · 机器一切正常'
-            : '正在连接抠抠…';
+            ? '运行正常 · 随时待命'
+            : '正在重连服务端…';
+
+  const statusDotColor =
+    petState === 'alert'
+      ? 'bg-[var(--danger)]'
+      : petState === 'waiting_approval'
+        ? 'bg-[var(--warning)]'
+        : petState === 'working'
+          ? 'bg-[var(--primary)] animate-pulse'
+          : connected
+            ? 'bg-[var(--success)]'
+            : 'bg-[var(--text-muted)]';
 
   const handleLogout = async () => {
     await api.logout();
     setAuthed(false);
   };
 
-  const navigateTab = (next: TabKey) => {
+  const navigateTab = useCallback((next: TabKey) => {
     setFocusApprovalId(null);
     setTab(next);
-    setMobileMoreOpen(false);
-    if (next === 'vault' || next === 'ops' || next === 'settings') {
-      setMoreOpen(true);
+  }, []);
+
+  const handleInternalPath = useCallback((path: string) => {
+    const parsed = parseDeepLink(path);
+    setFocusApprovalId(parsed.approvalId);
+    if (parsed.settingsSection) {
+      setSettingsSection(parsed.settingsSection);
     }
-  };
+    setTab(parsed.tab);
+  }, []);
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center gap-3 text-xs text-[var(--text-secondary)]">
-        <PetAvatar state="working" size="md" interactive={false} />
+      <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center gap-4 text-sm text-[var(--text-secondary)]">
+        <PetAvatar variant="hero" size="lg" state="working" />
         <span>正在唤醒抠抠…</span>
       </div>
     );
@@ -207,57 +229,47 @@ export function App() {
     return <LoginGate onAuthenticated={() => setAuthed(true)} />;
   }
 
-  const primaryNav: Array<{
+  // Flat 5-item primary navigation — zero hidden submenus
+  const navItems: Array<{
     key: TabKey;
     label: string;
+    shortLabel: string;
     icon: typeof MessageCircle;
     badge?: number;
   }> = [
-    { key: 'chat', label: '对话', icon: MessageCircle },
-    { key: 'approvals', label: '审批', icon: Inbox, badge: pendingCount },
+    { key: 'chat', label: '对话', shortLabel: '对话', icon: MessageCircle },
+    { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox, badge: pendingCount },
+    { key: 'vault', label: '记忆与技能', shortLabel: '记忆', icon: BookOpen },
+    { key: 'ops', label: '主机体检', shortLabel: '体检', icon: Activity },
+    { key: 'settings', label: '设置', shortLabel: '设置', icon: Sliders },
   ];
-
-  const secondaryNav: Array<{
-    key: TabKey;
-    label: string;
-    icon: typeof BookOpen;
-  }> = [
-    { key: 'vault', label: '记忆与技能', icon: BookOpen },
-    { key: 'ops', label: '主机体检', icon: Activity },
-    { key: 'settings', label: '设置', icon: Sliders },
-  ];
-
-  const isSecondaryActive = tab === 'vault' || tab === 'ops' || tab === 'settings';
 
   return (
     <div className="h-screen w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden">
-      {/* Desktop Warm Apricot Sidebar: Focused on Chat & Approvals, Secondary Collapsed */}
-      <aside className="hidden md:flex w-[216px] shrink-0 flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
-        <div className="px-4 py-4 flex items-center gap-3">
-          <PetAvatar state={petState} size="sm" bubblePlacement="right" />
+      {/* Desktop Flat Sidebar (All 5 top-level destinations visible in 1 click) */}
+      <aside className="hidden md:flex w-[224px] shrink-0 flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
+        <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]/70">
+          <PetAvatar variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[15px] font-bold text-[var(--text-primary)] leading-tight">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[16px] font-bold text-[var(--text-primary)] leading-tight">
                 抠抠
               </span>
-              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded-full bg-[var(--gold-soft)] text-[var(--gold-deep)] border border-[var(--gold-border)]">
-                Coco
-              </span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">Coco</span>
             </div>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-secondary)]">
+            <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  connected ? 'bg-[var(--mint)]' : 'bg-[var(--text-muted)]'
+                className={`h-2 w-2 rounded-full ${
+                  connected ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
                 }`}
               />
-              <span>{connected ? '省电待命中' : '重连中'}</span>
+              <span>{connected ? '已连接' : '重连中'}</span>
             </div>
           </div>
         </div>
 
-        {/* Primary Focus: Chat & Approvals */}
-        <nav className="px-3 py-1 space-y-1">
-          {primaryNav.map((item) => {
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
             return (
@@ -265,20 +277,20 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => navigateTab(item.key)}
-                className={`w-full h-10 flex items-center justify-between px-3.5 rounded-full text-[13.5px] transition cursor-pointer ${
+                className={`w-full h-10 flex items-center justify-between px-3.5 rounded-2xl text-[13.5px] transition cursor-pointer ${
                   active
-                    ? 'bg-white text-[var(--text-primary)] font-semibold border border-[var(--border)] shadow-[0_4px_14px_rgba(140,102,72,0.08)]'
+                    ? 'bg-white text-[var(--text-primary)] font-semibold border border-[var(--border-strong)]/60 shadow-[0_2px_10px_rgba(84,58,38,0.06)]'
                     : 'text-[var(--text-secondary)] hover:bg-white/60 hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
                   <Icon
-                    className={`h-4 w-4 ${active ? 'text-[var(--coral)]' : 'text-[var(--text-muted)]'}`}
+                    className={`h-4 w-4 ${active ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}
                   />
                   {item.label}
                 </span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[var(--coral)] text-white text-[10px] font-mono font-bold flex items-center justify-center">
+                  <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[var(--danger)] text-white text-[11px] font-mono font-bold flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}
@@ -287,66 +299,13 @@ export function App() {
           })}
         </nav>
 
-        <div className="flex-1" />
-
-        {/* Low-key Collapsible Secondary Drawer: Vault, Ops, Settings */}
-        <div className="px-3 pb-2 space-y-1">
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            className={`w-full h-8 flex items-center justify-between px-3 rounded-full text-[11.5px] transition cursor-pointer ${
-              isSecondaryActive
-                ? 'text-[var(--text-primary)] font-medium'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-white/40'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <MoreHorizontal className="h-3.5 w-3.5" />
-              更多工具
-            </span>
-            {moreOpen ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          {moreOpen && (
-            <div className="space-y-0.5 pl-1">
-              {secondaryNav.map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => navigateTab(item.key)}
-                    className={`w-full h-8.5 flex items-center gap-2.5 px-3 rounded-full text-xs transition cursor-pointer ${
-                      active
-                        ? 'bg-white text-[var(--text-primary)] font-semibold border border-[var(--border)] shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:bg-white/55 hover:text-[var(--text-primary)] border border-transparent'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 ${
-                        active ? 'text-[var(--coral)]' : 'text-[var(--text-muted)]'
-                      }`}
-                    />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="p-3 border-t border-[var(--border)]">
+        <div className="p-3 border-t border-[var(--border)] space-y-1">
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="w-full h-8.5 flex items-center gap-2.5 px-3.5 rounded-full text-xs text-[var(--text-muted)] hover:bg-white/60 hover:text-[var(--text-primary)] transition cursor-pointer"
+            className="w-full h-9 flex items-center gap-2.5 px-3.5 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-white/70 hover:text-[var(--text-primary)] transition cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-3.5 w-3.5 text-[var(--text-muted)]" />
             退出登录
           </button>
         </div>
@@ -354,52 +313,42 @@ export function App() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Meta Muse Progressive Status Header */}
-        <header className="h-14 shrink-0 px-4 md:px-6 border-b border-[var(--border)]/80 bg-[var(--bg-canvas)]/75 backdrop-blur-md flex items-center justify-between gap-3">
+        {/* Clean Status Bar: Status dot + text on left; Bell ONLY shown when pendingCount > 0 */}
+        <header className="h-13 shrink-0 px-4 md:px-6 border-b border-[var(--border)] bg-[var(--bg-canvas)]/85 backdrop-blur-md flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => {
               if (pendingCount > 0) navigateTab('approvals');
               else if (liveActivity.kind === 'alert') {
-                setLiveActivity({ kind: 'idle', text: '抱紧金币省电中 · 机器一切正常' });
+                setLiveActivity({ kind: 'idle', text: '运行正常 · 随时待命' });
               } else {
                 navigateTab('ops');
               }
             }}
-            className={`inline-flex items-center gap-2 h-9 pl-1.5 pr-3.5 rounded-full border transition shadow-[0_3px_12px_rgba(140,102,72,0.06)] cursor-pointer max-w-[75%] ${
-              petState === 'waiting_approval'
-                ? 'bg-[var(--coral-soft)] border-[var(--coral-border)] text-[var(--text-primary)]'
-                : petState === 'alert'
-                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                  : petState === 'working'
-                    ? 'bg-[var(--gold-soft)] border-[var(--gold-border)] text-[var(--text-primary)]'
-                    : 'bg-white border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+            className={`inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-medium transition cursor-pointer max-w-[75%] ${
+              petState === 'alert'
+                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                : petState === 'waiting_approval'
+                  ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
+                  : 'bg-white border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <PetAvatar
-              state={petState}
-              size="xs"
-              showBadge={false}
-              interactive={false}
-              animated={petState !== 'idle'}
-            />
-            <span className="text-xs font-medium truncate">{statusText}</span>
+            <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
+            <span className="truncate">{statusText}</span>
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTab('approvals')}
-              className={`h-9 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                pendingCount > 0
-                  ? 'bg-[var(--coral)] hover:bg-[var(--coral-hover)] border-[var(--coral)] text-white shadow-[0_4px_14px_rgba(238,126,115,0.28)]'
-                  : 'bg-white hover:bg-[var(--bg-soft)] border-[var(--border)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">待拍板</span>
-              <span className="font-mono font-bold tabular-nums">{pendingCount}</span>
-            </button>
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => navigateTab('approvals')}
+                className="btn-danger h-8 px-3 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>待审批</span>
+                <span className="font-mono font-bold tabular-nums">{pendingCount}</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -411,6 +360,7 @@ export function App() {
                 setFocusApprovalId(approvalId ?? null);
                 setTab('approvals');
               }}
+              onNavigatePath={handleInternalPath}
               onApprovalDecided={() => {
                 setApprovalSignal((n) => n + 1);
                 void refreshPendingCount();
@@ -439,89 +389,47 @@ export function App() {
               }}
             />
           )}
-          {tab === 'settings' && <SettingsView />}
+          {tab === 'settings' && (
+            <SettingsView
+              activeSection={settingsSection}
+              onSectionChange={setSettingsSection}
+            />
+          )}
         </main>
       </div>
 
-      {/* Mobile / Capacitor Floating Rounded Bottom Bar (Chat, Approvals, More sheet) */}
-      <div className="md:hidden relative shrink-0">
-        {mobileMoreOpen && (
-          <div className="absolute bottom-full right-3 mb-2 w-48 muse-card rounded-2xl p-1.5 space-y-0.5 z-40">
-            {secondaryNav.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigateTab(item.key)}
-                  className={`w-full h-9 flex items-center gap-2.5 px-3 rounded-xl text-xs transition ${
-                    active
-                      ? 'bg-[var(--coral-soft)] text-[var(--coral)] font-semibold'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-soft)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
-            <div className="my-1 border-t border-[var(--border)]" />
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="w-full h-9 flex items-center gap-2.5 px-3 rounded-xl text-xs text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              退出登录
-            </button>
-          </div>
-        )}
-
-        <nav
-          className="px-3 pt-2 bg-transparent"
-          style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
-        >
-          <div className="muse-card rounded-full grid grid-cols-3 px-1.5 py-1.5">
-            {primaryNav.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigateTab(item.key)}
-                  className={`relative flex flex-col items-center justify-center py-1 rounded-full text-[10px] transition ${
-                    active
-                      ? 'bg-[var(--coral-soft)] text-[var(--coral)] font-semibold'
-                      : 'text-[var(--text-muted)]'
-                  }`}
-                >
-                  <Icon className="h-[18px] w-[18px] mb-0.5" />
-                  <span>{item.label}</span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-0 right-6 h-4 min-w-4 px-1 rounded-full bg-[var(--coral)] text-white text-[9px] font-mono font-bold flex items-center justify-center">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setMobileMoreOpen((v) => !v)}
-              className={`flex flex-col items-center justify-center py-1 rounded-full text-[10px] transition ${
-                isSecondaryActive || mobileMoreOpen
-                  ? 'bg-[var(--coral-soft)] text-[var(--coral)] font-semibold'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            >
-              <MoreHorizontal className="h-[18px] w-[18px] mb-0.5" />
-              <span>更多</span>
-            </button>
-          </div>
-        </nav>
-      </div>
+      {/* Mobile / Capacitor Flat 5-Tab Bottom Bar */}
+      <nav
+        className="md:hidden shrink-0 px-3 pt-2 bg-transparent"
+        style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="muse-card rounded-full grid grid-cols-5 px-1 py-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigateTab(item.key)}
+                className={`relative flex flex-col items-center justify-center py-1 rounded-full text-[10px] transition ${
+                  active
+                    ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-semibold'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px] mb-0.5" />
+                <span>{item.shortLabel}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="absolute top-0 right-2 h-4 min-w-4 px-1 rounded-full bg-[var(--danger)] text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

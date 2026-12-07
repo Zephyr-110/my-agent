@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Fingerprint, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Fingerprint, Settings2 } from 'lucide-react';
 import { api, getStoredBaseUrl, setStoredBaseUrl } from '../lib/api';
 import { isPasskeySupported, loginWithPasskey } from '../lib/webauthn';
 import { PetAvatar } from './PetAvatar';
@@ -8,13 +8,28 @@ interface LoginGateProps {
   onAuthenticated: () => void;
 }
 
+function toHumanLoginError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (/UNAUTHORIZED|Invalid Master Token|401/i.test(raw)) {
+    return '口令不对，请再试一次';
+  }
+  if (/Failed to fetch|NetworkError|ECONNREFUSED|Load failed/i.test(raw)) {
+    return '无法连接到服务端，请检查网络或「高级选项」中的节点地址';
+  }
+  if (/502|503|504/.test(raw)) {
+    return '服务正在启动或暂不可用，请稍后再试';
+  }
+  return raw || '登录失败，请稍后重试';
+}
+
 export function LoginGate({ onAuthenticated }: LoginGateProps) {
   const [token, setToken] = useState('');
   const [baseUrl, setBaseUrl] = useState(getStoredBaseUrl());
-  const [showNodeInput, setShowNodeInput] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(getStoredBaseUrl()));
   const [loading, setLoading] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [error, setError] = useState('');
+  const tokenInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +55,11 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
       await api.login(token.trim());
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '口令不对，抠抠不给开门哦');
+      setError(toHumanLoginError(err));
+      window.requestAnimationFrame(() => {
+        tokenInputRef.current?.focus();
+        tokenInputRef.current?.select();
+      });
     } finally {
       setLoading(false);
     }
@@ -54,45 +73,73 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
       await loginWithPasskey();
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Passkey 验证失败');
+      setError(toHumanLoginError(err));
     } finally {
       setLoading(false);
     }
   };
 
+  const isLocalDev =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+
   return (
     <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center px-5 py-10">
-      <div className="w-full max-w-[392px] muse-card rounded-3xl px-7 py-9 sm:px-9 sm:py-10 flex flex-col items-center">
-        <PetAvatar state={error ? 'alert' : loading ? 'working' : 'idle'} size="lg" />
+      <div className="w-full max-w-[404px] muse-card rounded-3xl px-7 py-8 sm:px-9 sm:py-10 flex flex-col items-center">
+        <PetAvatar
+          variant="hero"
+          size="xl"
+          interactive
+          state={error ? 'alert' : loading ? 'working' : 'idle'}
+        />
 
-        <div className="mt-4 flex items-center gap-2">
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">抠抠</h1>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[11px] font-mono font-semibold text-[var(--gold-deep)]">
-            Coco
-          </span>
+        <div className="mt-3 flex items-baseline gap-2">
+          <h1 className="text-[24px] font-bold text-[var(--text-primary)]">抠抠</h1>
+          <span className="text-sm font-mono font-medium text-[var(--text-muted)]">Coco</span>
         </div>
-        <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-          输入口令唤醒抱紧星星金币的抠抠
+        <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+          输入主口令进入你的个人控制台
         </p>
 
-        <form onSubmit={handleSubmit} className="w-full mt-7 space-y-3">
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="输入 Master Token"
-            autoFocus
-            required
-            className="w-full h-12 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)] transition"
-          />
+        <form onSubmit={handleSubmit} className="w-full mt-6 space-y-3.5">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="coco-master-token"
+              className="block text-xs font-medium text-[var(--text-secondary)] px-1"
+            >
+              主口令
+            </label>
+            <input
+              id="coco-master-token"
+              ref={tokenInputRef}
+              type="password"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                if (error) setError('');
+              }}
+              placeholder="输入 Master Token"
+              autoFocus
+              required
+              aria-invalid={Boolean(error)}
+              className={`w-full h-11 rounded-2xl bg-[var(--bg-soft)] border px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white transition ${
+                error
+                  ? 'border-[var(--danger)] ring-2 ring-[var(--danger)]/15 focus:border-[var(--danger)]'
+                  : 'border-[var(--border-strong)] focus:border-[var(--primary)]'
+              }`}
+            />
+            {error && (
+              <p role="alert" className="text-xs font-medium text-[var(--danger)] px-1">
+                {error}
+              </p>
+            )}
+          </div>
 
           <button
             type="submit"
             disabled={loading || !token.trim()}
-            className="w-full h-12 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] disabled:opacity-45 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(238,126,115,0.28)] transition cursor-pointer"
+            className="btn-primary w-full h-11 rounded-full text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(212,86,74,0.22)] cursor-pointer"
           >
-            <Sparkles className="h-4 w-4" />
-            {loading ? '正在唤醒抠抠…' : '唤醒抠抠'}
+            {loading ? '正在验证口令…' : '唤醒抠抠'}
           </button>
 
           {passkeyEnabled && (
@@ -100,50 +147,60 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
               type="button"
               disabled={loading}
               onClick={() => void handlePasskey()}
-              className="w-full h-11 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-primary)] font-medium text-xs inline-flex items-center justify-center gap-2 transition cursor-pointer"
+              className="btn-secondary w-full h-11 rounded-full text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Fingerprint className="h-4 w-4 text-[var(--coral)]" />
+              <Fingerprint className="h-4 w-4 text-[var(--primary)]" />
               使用 Passkey 一键解锁
             </button>
           )}
 
-          {error && (
-            <div className="rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)] text-center">
-              {error}
-            </div>
-          )}
-
-          <div className="pt-2 flex flex-col items-center gap-2">
+          {/* Collapsible Advanced Options inside card */}
+          <div className="pt-3 mt-1 border-t border-[var(--border)]">
             <button
               type="button"
-              onClick={() => setShowNodeInput((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition cursor-pointer"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="w-full flex items-center justify-between py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
-              <span>自定义节点地址</span>
-              {showNodeInput ? (
-                <ChevronUp className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1.5">
+                <Settings2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                高级选项
+              </span>
+              {showAdvanced ? (
+                <ChevronUp className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               ) : (
-                <ChevronDown className="h-3 w-3" />
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               )}
             </button>
 
-            {showNodeInput && (
-              <input
-                type="text"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="https://agent.yourdomain.com（本地留空）"
-                className="w-full h-9 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-4 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)] transition"
-              />
+            {showAdvanced && (
+              <div className="mt-2.5 space-y-1.5 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] p-3">
+                <label
+                  htmlFor="coco-node-url"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  自定义节点地址
+                </label>
+                <input
+                  id="coco-node-url"
+                  type="text"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://coco.example.com"
+                  className="w-full h-9 rounded-xl bg-white border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)] transition"
+                />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  留空即连接本站点（仅跨站访问或安卓端需要填写）
+                </p>
+              </div>
             )}
           </div>
         </form>
       </div>
 
-      {(window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1') && (
-        <p className="mt-6 text-[11px] text-[var(--text-muted)]">
-          本地默认口令 <code className="font-mono text-[var(--text-secondary)]">dev-master-token</code>
+      {isLocalDev && (
+        <p className="mt-5 text-xs text-[var(--text-secondary)]">
+          本地默认口令：
+          <code className="font-mono font-medium text-[var(--text-primary)]">dev-master-token</code>
         </p>
       )}
     </div>

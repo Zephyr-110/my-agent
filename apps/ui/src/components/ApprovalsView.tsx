@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Edit3,
-  Inbox,
   RefreshCw,
   Send,
-  Star,
+  ShieldAlert,
   Terminal,
   X,
 } from 'lucide-react';
-import type { ApprovalDto, ApprovalStatus } from '@my-agent/shared';
+import type { ApprovalDto } from '@my-agent/shared';
 import { api } from '../lib/api';
+import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
 interface ApprovalsViewProps {
@@ -20,13 +20,51 @@ interface ApprovalsViewProps {
   onChanged: () => void;
 }
 
+function getImpactDescription(item: ApprovalDto, isSocial: boolean, platformLabel: string): string {
+  if (isSocial) {
+    return `将以「抠抠 Coco」账号公开发布到 ${platformLabel}，外部用户可见`;
+  }
+  if (item.category === 'ops_shell') {
+    return '将在服务器主机直接执行高危终端命令，可能修改系统服务或安全配置';
+  }
+  return '将执行需要人工确认的敏感变更操作';
+}
+
+function formatStatusLabel(status: ApprovalDto['status']): { text: string; tone: string } {
+  switch (status) {
+    case 'PENDING':
+      return {
+        text: '待审批',
+        tone: 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]',
+      };
+    case 'APPROVED':
+    case 'EDITED':
+      return {
+        text: status === 'EDITED' ? '改后通过' : '已通过',
+        tone: 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]',
+      };
+    case 'REJECTED':
+      return {
+        text: '已拒绝',
+        tone: 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]',
+      };
+    default:
+      return {
+        text: '已过期',
+        tone: 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]',
+      };
+  }
+}
+
 export function ApprovalsView({
   refreshSignal,
   focusApprovalId,
   onChanged,
 }: ApprovalsViewProps) {
   const [filter, setFilter] = useState<'PENDING' | 'ALL'>(focusApprovalId ? 'ALL' : 'PENDING');
-  const [items, setItems] = useState<ApprovalDto[]>([]);
+  const [allItems, setAllItems] = useState<ApprovalDto[]>([]);
+  const [fetchedAt, setFetchedAt] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -35,17 +73,42 @@ export function ApprovalsView({
 
   useEffect(() => {
     let cancelled = false;
-    const status: ApprovalStatus | undefined = filter === 'PENDING' ? 'PENDING' : undefined;
-    api
-      .listApprovals(status)
-      .then((list) => {
-        if (!cancelled) setItems(list);
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setLoading(true);
+        return api.listApprovals();
       })
-      .catch(() => {});
+      .then((list) => {
+        if (!cancelled) {
+          setAllItems(list);
+          setFetchedAt(Date.now());
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [filter, refreshSignal, manualReload]);
+  }, [refreshSignal, manualReload]);
+
+  const pendingItems = useMemo(
+    () => allItems.filter((item) => item.status === 'PENDING'),
+    [allItems]
+  );
+
+  const visibleItems = filter === 'PENDING' ? pendingItems : allItems;
+
+  const stats7d = useMemo(() => {
+    const cutoff = fetchedAt - 7 * 24 * 60 * 60 * 1000;
+    const recent = allItems.filter((item) => item.created_at >= cutoff);
+    const approved = recent.filter(
+      (item) => item.status === 'APPROVED' || item.status === 'EDITED'
+    ).length;
+    const rejected = recent.filter((item) => item.status === 'REJECTED').length;
+    return { total: recent.length, approved, rejected };
+  }, [allItems, fetchedAt]);
 
   const startEdit = (item: ApprovalDto) => {
     setEditingId(item.id);
@@ -74,14 +137,18 @@ export function ApprovalsView({
       await api.decideApproval(item.id, {
         decision,
         edited_payload: editedPayload,
-        reason: decision === 'reject' ? 'Rejected from console' : undefined,
+        reason: decision === 'reject' ? '在控制台拒绝' : undefined,
       });
       setEditingId(null);
-      setFeedback(`已处理审批单 ${item.id}`);
+      setFeedback(
+        decision === 'reject'
+          ? `已拒绝「${item.title}」`
+          : `已通过「${item.title}」`
+      );
       setManualReload((n) => n + 1);
       onChanged();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : '操作失败');
+      setFeedback(err instanceof Error ? err.message : '操作失败，请稍后重试');
     } finally {
       setBusyId(null);
     }
@@ -89,68 +156,84 @@ export function ApprovalsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
-      <div className="max-w-3xl mx-auto space-y-5">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">审批箱</h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              高危命令等你拍板，抠抠文案支持原地改字一键发
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setFilter('PENDING')}
-                className={`px-3.5 py-1 rounded-full transition cursor-pointer ${
-                  filter === 'PENDING'
-                    ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                待拍板
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('ALL')}
-                className={`px-3.5 py-1 rounded-full transition cursor-pointer ${
-                  filter === 'ALL'
-                    ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                全部记录
-              </button>
-            </div>
+      <div className="max-w-4xl mx-auto space-y-5">
+        <PageHeader
+          title="审批"
+          description="高危主机命令与对外社媒文案会先停在这里，经你确认后才会执行"
+          actions={
             <button
               type="button"
               onClick={() => setManualReload((n) => n + 1)}
-              aria-label="刷新"
-              className="h-9 w-9 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center shadow-sm transition cursor-pointer"
+              className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              刷新
             </button>
-          </div>
-        </div>
+          }
+          tabs={
+            <SegmentedTabs
+              activeKey={filter}
+              onChange={setFilter}
+              items={[
+                { key: 'PENDING', label: '待审批', badge: loading ? '…' : pendingItems.length },
+                { key: 'ALL', label: '全部记录', badge: loading ? '…' : allItems.length },
+              ]}
+            />
+          }
+        />
 
         {feedback && (
-          <div className="rounded-2xl bg-[var(--mint-soft)] border border-[var(--mint-border)] px-4 py-2.5 text-xs text-[var(--mint)] font-medium">
+          <div className="rounded-2xl bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
             {feedback}
           </div>
         )}
 
-        {items.length === 0 ? (
-          <div className="muse-card rounded-[24px] py-16 flex flex-col items-center text-center">
-            <Inbox className="h-8 w-8 text-[var(--text-muted)] mb-2.5 opacity-60" />
-            <p className="text-sm font-medium text-[var(--text-secondary)]">
-              {filter === 'PENDING' ? '太棒了，现在没有等待拍板的事项！' : '暂无审批记录'}
+        {loading ? (
+          <div className="space-y-3.5" aria-label="正在加载审批列表">
+            <div className="muse-card rounded-2xl p-5 space-y-3">
+              <div className="skeleton h-5 w-48 rounded-full" />
+              <div className="skeleton h-16 w-full rounded-xl" />
+              <div className="flex gap-2">
+                <div className="skeleton h-9 w-24 rounded-full" />
+                <div className="skeleton h-9 w-20 rounded-full" />
+              </div>
+            </div>
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="muse-card rounded-3xl px-6 py-12 flex flex-col items-center text-center">
+            <PetAvatar variant="hero" size="lg" interactive state="idle" />
+            <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
+              {filter === 'PENDING' ? '当前没有待审批操作' : '还没有历史审批记录'}
+            </h3>
+            <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
+              高危命令与外发文案会先停在这里，你只需点通过或拒绝，不会被后台悄悄执行。
             </p>
+
+            {/* 7-day approval statistics */}
+            <div className="mt-6 grid grid-cols-3 gap-3 w-full max-w-md">
+              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+                <div className="text-[11px] text-[var(--text-secondary)]">近 7 天总计</div>
+                <div className="mt-1 text-lg font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                  {stats7d.total}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+                <div className="text-[11px] text-[var(--text-secondary)]">已通过</div>
+                <div className="mt-1 text-lg font-mono font-bold text-[var(--success)] tabular-nums">
+                  {stats7d.approved}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+                <div className="text-[11px] text-[var(--text-secondary)]">已拒绝</div>
+                <div className="mt-1 text-lg font-mono font-bold text-[var(--danger)] tabular-nums">
+                  {stats7d.rejected}
+                </div>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const isL3 = item.risk_level === 'L3';
               const isSocial =
                 item.category === 'social_promo' ||
@@ -162,12 +245,8 @@ export function ApprovalsView({
               const matchedRule =
                 typeof item.payload.rule === 'string' ? item.payload.rule : null;
               const platformLabel = item.payload.platform === 'douyin' ? '抖音' : 'X (Twitter)';
-              const postTypeLabel =
-                item.payload.post_type === 'promo'
-                  ? '吐槽软广'
-                  : item.payload.post_type === 'reply'
-                    ? '外网互动'
-                    : '抠抠日常';
+              const statusMeta = formatStatusLabel(item.status);
+              const impactText = getImpactDescription(item, isSocial, platformLabel);
 
               const preview =
                 typeof item.payload.command === 'string'
@@ -179,75 +258,68 @@ export function ApprovalsView({
               return (
                 <article
                   key={item.id}
-                  className={`muse-card rounded-[22px] overflow-hidden transition ${
-                    isFocused ? 'ring-2 ring-[var(--coral)]' : ''
+                  className={`muse-card rounded-2xl overflow-hidden transition ${
+                    isFocused ? 'ring-2 ring-[var(--primary)]' : ''
                   }`}
                 >
-                  {/* Top visual hierarchy bar */}
                   <div
                     className={`h-1.5 w-full ${
-                      isL3
-                        ? 'bg-[var(--danger)]'
-                        : isSocial
-                          ? 'bg-gradient-to-r from-[#EE7E73] to-[#F2B84B]'
-                          : 'bg-[var(--gold)]'
+                      isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
                     }`}
                   />
 
                   <div className="p-5 space-y-4">
-                    {/* Card Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {isL3 ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-[11px] font-mono font-semibold">
-                            <AlertTriangle className="h-3 w-3" />
-                            L3 高危运维
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[var(--gold-deep)] text-[11px] font-semibold">
-                            <Star className="h-3 w-3 fill-current" />
-                            {isSocial ? `${platformLabel} · ${postTypeLabel}` : 'L2 确认'}
-                          </span>
-                        )}
-
-                        <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                          {item.title}
-                        </h3>
-
-                        {matchedRule && (
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] text-[11px] font-mono text-[var(--text-secondary)]">
-                            {matchedRule}
-                          </span>
-                        )}
+                    {/* First-screen priority: Risk Level + Title + Impact Scope */}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {isL3 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-xs font-semibold">
+                              <ShieldAlert className="h-3.5 w-3.5" />
+                              高风险（L3）
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                              外发确认（L2）
+                            </span>
+                          )}
+                          <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
+                            {item.title}
+                          </h3>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          <span className="font-semibold text-[var(--text-primary)]">影响范围：</span>
+                          {impactText}
+                          {matchedRule && (
+                            <span className="ml-2 text-[var(--text-muted)] font-mono">
+                              （命中规则：{matchedRule}）
+                            </span>
+                          )}
+                        </p>
                       </div>
 
-                      <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-secondary)]">
-                        {item.status}
+                      <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0 ${statusMeta.tone}`}>
+                        {statusMeta.text}
                       </span>
                     </div>
 
-                    {/* Body: Social Preview Card vs L3 Deep Cocoa Mini-Terminal */}
+                    {/* Command or Social Post Content */}
                     {isSocial ? (
                       <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
-                            <PetAvatar
-                              state="idle"
-                              size="sm"
-                              animated={false}
-                              showBadge={false}
-                              interactive={false}
-                            />
+                            <PetAvatar variant="badge" size="sm" />
                             <div>
                               <div className="text-xs font-bold text-[var(--text-primary)]">
                                 抠抠 Coco · @coco_2c4g
                               </div>
-                              <div className="text-[11px] text-[var(--text-muted)]">
-                                {platformLabel}
+                              <div className="text-[11px] text-[var(--text-secondary)]">
+                                发布渠道：{platformLabel}
                               </div>
                             </div>
                           </div>
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
                             {(isEditing ? editText : preview).length} 字
                           </span>
                         </div>
@@ -264,7 +336,7 @@ export function ApprovalsView({
                             rows={4}
                             value={editText}
                             onChange={(e) => setEditText(e.target.value)}
-                            className="w-full rounded-xl bg-white border border-[var(--coral)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
+                            className="w-full rounded-xl bg-white border border-[var(--primary)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
                           />
                         ) : (
                           <p className="text-[14px] leading-[1.7] text-[var(--text-primary)] whitespace-pre-wrap">
@@ -277,86 +349,86 @@ export function ApprovalsView({
                         rows={3}
                         value={editText}
                         onChange={(e) => setEditText(e.target.value)}
-                        className="w-full rounded-xl bg-[var(--terminal-bg)] border border-[var(--coral)] p-3.5 font-mono text-xs text-[var(--terminal-text)] focus:outline-none"
+                        className="w-full rounded-xl bg-[var(--terminal-bg)] border border-[var(--primary)] p-3.5 font-mono text-xs text-[var(--terminal-text)] focus:outline-none"
                       />
                     ) : (
                       <div className="rounded-2xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
                         <div className="px-3.5 py-2 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full bg-[#EE7E73]/80" />
-                          <span className="h-2 w-2 rounded-full bg-[#F2B84B]/80" />
-                          <span className="h-2 w-2 rounded-full bg-[#3EAD7B]/80" />
+                          <span className="h-2 w-2 rounded-full bg-[#D4564A]/80" />
+                          <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80" />
+                          <span className="h-2 w-2 rounded-full bg-[#2A8556]/80" />
                           <Terminal className="h-3 w-3 ml-2 text-[var(--terminal-muted)]" />
                           <span className="text-[11px] font-mono text-[var(--terminal-muted)]">
-                            shell.exec
+                            即将执行的命令
                           </span>
                         </div>
-                        <pre className="p-4 text-xs font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                        <pre className="p-4 text-[13px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto leading-relaxed">
                           $ {preview}
                         </pre>
                       </div>
                     )}
 
-                    {/* Meta & Pill Actions */}
+                    {/* Prominent Solid Green Approve / Solid Red Reject Buttons */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap">
+                        <span>{new Date(item.created_at).toLocaleString()}</span>
+                        <span>·</span>
                         <span>{item.id}</span>
-                        {item.task_id && <span>· {item.task_id}</span>}
-                        <span>· {new Date(item.created_at).toLocaleString()}</span>
                       </div>
 
                       {isPending && (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {!isEditing ? (
                             <>
                               <button
                                 type="button"
                                 disabled={busyId === item.id}
-                                onClick={() => void handleDecide(item, 'reject')}
-                                className="h-9 px-4 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text-secondary)] text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                onClick={() => void handleDecide(item, 'approve')}
+                                className="btn-approve h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                {isSocial ? (
+                                  <Send className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Check className="h-4 w-4" />
+                                )}
+                                {isSocial ? '通过并发布' : '通过并执行'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={() => void handleDecide(item, 'reject')}
+                                className="btn-danger h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                              >
+                                <X className="h-4 w-4" />
                                 拒绝
                               </button>
                               <button
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => startEdit(item)}
-                                className="h-9 px-4 rounded-full bg-white hover:bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-primary)] text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                className="btn-secondary h-10 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
-                                {isSocial ? '原地改字' : '修改命令'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === item.id}
-                                onClick={() => void handleDecide(item, 'approve')}
-                                className="h-9 px-4.5 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-[0_4px_14px_rgba(238,126,115,0.28)] transition cursor-pointer"
-                              >
-                                {isSocial ? (
-                                  <Send className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5" />
-                                )}
-                                {isSocial ? '一键发布' : '批准执行'}
+                                {isSocial ? '改字' : '修改命令'}
                               </button>
                             </>
                           ) : (
                             <>
                               <button
                                 type="button"
-                                onClick={() => setEditingId(null)}
-                                className="h-9 px-4 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-secondary)] text-xs cursor-pointer"
+                                disabled={busyId === item.id}
+                                onClick={() => void handleDecide(item, 'edit_and_approve')}
+                                className="btn-approve h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
                               >
-                                取消
+                                <Check className="h-4 w-4" />
+                                {isSocial ? '保存修改并发布' : '保存修改并执行'}
                               </button>
                               <button
                                 type="button"
-                                disabled={busyId === item.id}
-                                onClick={() => void handleDecide(item, 'edit_and_approve')}
-                                className="h-9 px-4.5 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-[0_4px_14px_rgba(238,126,115,0.28)] transition cursor-pointer"
+                                onClick={() => setEditingId(null)}
+                                className="btn-secondary h-10 px-4 rounded-full text-xs cursor-pointer"
                               >
-                                <Check className="h-3.5 w-3.5" />
-                                {isSocial ? '修改并发布' : '修改并执行'}
+                                取消
                               </button>
                             </>
                           )}

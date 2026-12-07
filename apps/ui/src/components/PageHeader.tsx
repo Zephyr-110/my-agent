@@ -1,0 +1,91 @@
+import type { ReactNode } from 'react';
+
+interface PageHeaderProps {
+  title: string;
+  description: string;
+  actions?: ReactNode;
+  tabs?: ReactNode;
+}
+
+/**
+ * Unified PageHeader used across all Coco console views:
+ * Title + 1-line human description on the left, primary actions on the right,
+ * and optional segmented tabs placed directly below the title (never floating across 1920px).
+ */
+export function PageHeader({ title, description, actions, tabs }: PageHeaderProps) {
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[20px] font-bold text-[var(--text-primary)] leading-tight">
+            {title}
+          </h2>
+          <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-snug">
+            {description}
+          </p>
+        </div>
+        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      </div>
+      {tabs && <div>{tabs}</div>}
+    </div>
+  );
+}
+
+export interface SegmentedTabItem<K extends string> {
+  key: K;
+  label: string;
+  badge?: string | number | null;
+  icon?: ReactNode;
+}
+
+/**
+ * Unified high-contrast SegmentedTabs:
+ * Dark cocoa active pill (#241B15) with crisp white text for unmistakable selection state.
+ */
+export function SegmentedTabs<K extends string>({
+  items,
+  activeKey,
+  onChange,
+  size = 'md',
+}: {
+  items: Array<SegmentedTabItem<K>>;
+  activeKey: K;
+  onChange: (key: K) => void;
+  size?: 'sm' | 'md';
+}) {
+  return (
+    <div className="inline-flex flex-wrap items-center rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5">
+      {items.map((item) => {
+        const active = item.key === activeKey;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => onChange(item.key)}
+            className={`rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
+              size === 'sm' ? 'px-3 py-1 text-xs' : 'px-4 py-1.5 text-[13px]'
+            } ${
+              active
+                ? 'bg-[var(--text-primary)] text-white font-semibold shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+            }`}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {item.badge !== undefined && item.badge !== null && (
+              <span
+                className={`font-mono text-[11px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                  active
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white/80 text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

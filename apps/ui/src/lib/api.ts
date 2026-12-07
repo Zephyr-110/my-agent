@@ -366,6 +366,24 @@ export const api = {
     });
   },
 
+  testProviderConnection(body: {
+    providerId?: string;
+    protocol: LlmProtocol;
+    baseURL?: string;
+    apiKey?: string;
+  }): Promise<{
+    reachable: boolean;
+    latency_ms: number;
+    status?: number;
+    models_sample?: string[];
+    message: string;
+  }> {
+    return request('/api/settings/models/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
   upsertRoleRoute(
     role: LlmRole,
     body: {

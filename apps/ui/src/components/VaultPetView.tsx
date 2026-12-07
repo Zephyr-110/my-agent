@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
+  BellRing,
   BookOpen,
-  ChevronDown,
-  ChevronRight,
+  Briefcase,
   Code2,
   Eye,
   FileText,
-  FolderClosed,
+  Heart,
   MessageCircle,
   Moon,
+  Plus,
   Save,
+  Search,
   Sparkles,
+  User,
   Wand2,
   X,
 } from 'lucide-react';
@@ -23,6 +27,7 @@ import type {
 } from '@my-agent/shared';
 import { api, type SocialAdapterStatusDto } from '../lib/api';
 import { MarkdownBody } from './MarkdownBody';
+import { PageHeader, SegmentedTabs } from './PageHeader';
 
 interface VaultPetViewProps {
   onApprovalCreated: () => void;
@@ -44,7 +49,7 @@ function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     },
     'PET_SOUL.md': {
       title: '抠抠 · Coco 灵魂人设',
-      desc: '2C4G 毛绒绒电子宠物的抠门性格与表达边界',
+      desc: '毛绒绒电子宠物的性格特点与社媒表达边界',
       tag: '人设',
     },
     'USER.md': {
@@ -54,7 +59,7 @@ function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     },
     'HEARTBEAT.md': {
       title: '巡检与跨天事项',
-      desc: '资源越界告警阈值与跨天跟进待办',
+      desc: '资源告警阈值与需要持续跟进的待办清单',
       tag: '巡检',
     },
     'INDEX.md': {
@@ -74,7 +79,7 @@ function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     },
     'ops/server-baseline.md': {
       title: '主机架构基线',
-      desc: '2C4G 目录规范、通信底座与资源红线',
+      desc: '服务器目录规范、通信底座与资源红线',
       tag: '运维',
     },
     'projects/my-agent.md': {
@@ -106,28 +111,69 @@ function describeVaultFile(vaultPath: string): FriendlyDocMeta {
   };
 }
 
-const FEATURED_MEMORY_PATHS = [
-  'memories/PET_SOUL.md',
-  'memories/USER.md',
-  'memories/profile/freelance-card.md',
-  'memories/HEARTBEAT.md',
+/**
+ * Strips leading YAML frontmatter (`---\n...\n---`) so skill preview renders clean Markdown
+ * instead of turning frontmatter dividers into giant headings.
+ */
+function parseFrontmatter(raw: string): { meta: Record<string, string>; body: string } {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) return { meta: {}, body: raw };
+  const meta: Record<string, string> = {};
+  for (const line of match[1]!.split(/\r?\n/)) {
+    const idx = line.indexOf(':');
+    if (idx > 0) {
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (k) meta[k] = v;
+    }
+  }
+  return { meta, body: match[2] ?? '' };
+}
+
+const FEATURED_CARDS = [
+  {
+    path: 'memories/PET_SOUL.md',
+    icon: Heart,
+    iconBg: 'bg-[#FCEEEF] text-[#C84A58]',
+  },
+  {
+    path: 'memories/USER.md',
+    icon: User,
+    iconBg: 'bg-[#EEF3FC] text-[#3F63A8]',
+  },
+  {
+    path: 'memories/profile/freelance-card.md',
+    icon: Briefcase,
+    iconBg: 'bg-[#EDF7F1] text-[#2A8556]',
+  },
+  {
+    path: 'memories/HEARTBEAT.md',
+    icon: BellRing,
+    iconBg: 'bg-[#F5F0FA] text-[#6B4BA8]',
+  },
 ];
 
 export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
   const [subTab, setSubTab] = useState<'vault' | 'skills' | 'pet'>('vault');
   const [files, setFiles] = useState<VaultFileEntry[]>([]);
   const [skills, setSkills] = useState<SkillMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  // Directories strictly collapsed by default (progressive disclosure)
-  const [memoriesOpen, setMemoriesOpen] = useState(false);
-  const [skillsDirOpen, setSkillsDirOpen] = useState(false);
-
-  // Encapsulated preview / edit drawer state
+  // Slide-over Preview / Edit Drawer
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
   const [drawerMode, setDrawerMode] = useState<'preview' | 'edit'>('preview');
   const [content, setContent] = useState('');
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Create New Memory Modal
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newFolder, setNewFolder] = useState<'projects' | 'ops' | 'persona' | 'daily'>('projects');
+  const [newSlug, setNewSlug] = useState('');
+  const [newTitle, setNewTitle] = useState('');
+  const [newBody, setNewBody] = useState('');
+  const [creating, setCreating] = useState(false);
 
   // Pet social deck state
   const [snippets, setSnippets] = useState<PetSnippetDto[]>([]);
@@ -155,7 +201,10 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
         setPosts(psts);
         setAdapterStatus(socialSt);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -207,6 +256,32 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
     }
   };
 
+  const handleCreateMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const safeSlug = newSlug
+      .trim()
+      .replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!safeSlug) return;
+    const targetPath = `memories/${newFolder}/${safeSlug.endsWith('.md') ? safeSlug : `${safeSlug}.md`}`;
+    const docTitle = newTitle.trim() || safeSlug;
+    const initialContent = `# ${docTitle}\n\n${newBody.trim() || '在此记录需要长期记住的偏好、架构或工作笔记。'}\n`;
+    setCreating(true);
+    setStatusMsg('');
+    try {
+      await api.saveVaultFile(targetPath, initialContent);
+      await refreshVault();
+      setNewModalOpen(false);
+      setNewSlug('');
+      setNewTitle('');
+      setNewBody('');
+      setStatusMsg(`已新建记忆「${docTitle}」`);
+      await openDocument(targetPath);
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const handleToggleSkill = async (skill: SkillMeta) => {
     await api.toggleSkill(skill.name, !skill.enabled);
     await refreshVault();
@@ -220,7 +295,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
       hint: hint.trim() || undefined,
     });
     setHint('');
-    setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审 (${res.approval?.id ?? res.post.id})`);
+    setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
     await refreshPet();
     onApprovalCreated();
   };
@@ -235,7 +310,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
       text: mentionText.trim(),
     });
     setMentionText('');
-    setStatusMsg(`已生成安全回复草稿并送审 (${res.approval.id})`);
+    setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
     await refreshPet();
     onApprovalCreated();
   };
@@ -244,397 +319,423 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
     setStatusMsg('');
     const res = await api.triggerDream();
     setStatusMsg(
-      `L4 夜间整理完成：新增切片 ${res.snippetsCreated} 条，清理媒体 ${res.mediaCleaned} 个`
+      `夜间整理完成：新增脱敏切片 ${res.snippetsCreated} 条，清理临时媒体 ${res.mediaCleaned} 个`
     );
     await Promise.all([refreshVault(), refreshPet()]);
   };
 
+  const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories'), [files]);
+  const skillFiles = useMemo(() => files.filter((f) => f.root === 'skills'), [files]);
+
+  const query = searchQuery.trim().toLowerCase();
+  const filteredMemoryFiles = useMemo(() => {
+    if (!query) return memoryFiles;
+    return memoryFiles.filter((f) => {
+      const meta = describeVaultFile(f.path);
+      return (
+        meta.title.toLowerCase().includes(query) ||
+        meta.desc.toLowerCase().includes(query) ||
+        meta.tag.toLowerCase().includes(query) ||
+        f.path.toLowerCase().includes(query)
+      );
+    });
+  }, [memoryFiles, query]);
+
+  const filteredSkillFiles = useMemo(() => {
+    if (!query) return skillFiles;
+    return skillFiles.filter((f) => {
+      const meta = describeVaultFile(f.path);
+      return (
+        meta.title.toLowerCase().includes(query) ||
+        meta.desc.toLowerCase().includes(query) ||
+        f.path.toLowerCase().includes(query)
+      );
+    });
+  }, [skillFiles, query]);
+
   const lineCount = content.split(/\r?\n/).length;
-  const memoryFiles = files.filter((f) => f.root === 'memories');
-  const skillFiles = files.filter((f) => f.root === 'skills');
-  const featuredDocs = FEATURED_MEMORY_PATHS.filter((p) =>
-    memoryFiles.some((f) => f.path === p)
-  );
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
+  const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
+  const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden relative">
-      {/* Warm Apricot Segmented Bar */}
-      <div className="px-4 md:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="inline-flex rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setSubTab('vault')}
-            className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
-              subTab === 'vault'
-                ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5 text-[var(--coral)]" />
-            记忆摘要
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('skills')}
-            className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
-              subTab === 'skills'
-                ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Wand2 className="h-3.5 w-3.5 text-[var(--gold-deep)]" />
-            技能插槽
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">{skills.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('pet')}
-            className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
-              subTab === 'pet'
-                ? 'bg-white text-[var(--coral)] font-semibold shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            抠抠营业台
-          </button>
-        </div>
+    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <PageHeader
+          title="记忆与技能"
+          description="查看与编辑抠抠的长期记忆档案、技能指令开关以及社媒日常内容"
+          actions={
+            <button
+              type="button"
+              onClick={() => setNewModalOpen(true)}
+              className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新增记忆
+            </button>
+          }
+          tabs={
+            <SegmentedTabs
+              activeKey={subTab}
+              onChange={setSubTab}
+              items={[
+                {
+                  key: 'vault',
+                  label: '记忆档案',
+                  badge: loading ? '…' : memoryFiles.length,
+                  icon: <BookOpen className="h-3.5 w-3.5" />,
+                },
+                {
+                  key: 'skills',
+                  label: '技能插槽',
+                  badge: loading ? '…' : skills.length,
+                  icon: <Wand2 className="h-3.5 w-3.5" />,
+                },
+                {
+                  key: 'pet',
+                  label: '抠抠营业台',
+                  icon: <Sparkles className="h-3.5 w-3.5" />,
+                },
+              ]}
+            />
+          }
+        />
 
         {statusMsg && (
-          <span className="px-3 py-1 rounded-full bg-[var(--mint-soft)] border border-[var(--mint-border)] text-xs text-[var(--mint)] font-medium truncate max-w-[320px]">
+          <div className="rounded-2xl bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
             {statusMsg}
-          </span>
+          </div>
         )}
-      </div>
 
-      {/* Sub-tab 1: Encapsulated Summary Cards + Collapsed Directories */}
-      {subTab === 'vault' && (
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 pb-6">
-          <div className="max-w-4xl mx-auto space-y-5">
-            {/* Core Highlight Summary Cards (no raw file paths shown) */}
-            <div className="grid sm:grid-cols-2 gap-3.5">
-              {featuredDocs.map((p) => {
-                const meta = describeVaultFile(p);
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => void openDocument(p)}
-                    className="muse-card rounded-[22px] p-5 text-left hover:border-[var(--coral-border)] transition group cursor-pointer flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[10px] font-semibold text-[var(--gold-deep)]">
+        {/* Sub-tab 1: Core Summary Cards + Search + Expanded Lists */}
+        {subTab === 'vault' && (
+          <div className="space-y-5">
+            {/* 4 Featured Cards with distinct icons, neutral tags, hover lift & clear CTA */}
+            {loading ? (
+              <div className="grid sm:grid-cols-2 gap-3.5">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="muse-card rounded-2xl p-5 space-y-2.5">
+                    <div className="skeleton h-5 w-36 rounded-full" />
+                    <div className="skeleton h-4 w-56 rounded-full" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-3.5">
+                {FEATURED_CARDS.filter((c) => memoryFiles.some((f) => f.path === c.path)).map(
+                  (card) => {
+                    const meta = describeVaultFile(card.path);
+                    const Icon = card.icon;
+                    return (
+                      <button
+                        key={card.path}
+                        type="button"
+                        onClick={() => void openDocument(card.path)}
+                        className="muse-card rounded-2xl p-5 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--border-strong)] group cursor-pointer flex flex-col justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-3">
+                          <span
+                            className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${card.iconBg}`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
+                                {meta.title}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[10.5px] font-medium shrink-0">
+                                {meta.tag}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                              {meta.desc}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end text-xs font-medium text-[var(--text-muted)] group-hover:text-[var(--primary)] transition">
+                          <span className="inline-flex items-center gap-1">
+                            点击查看 / 编辑
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+            )}
+
+            {/* Search bar above expanded lists */}
+            <div className="relative">
+              <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索记忆标题、说明或分类…"
+                className="w-full h-10 rounded-full bg-white border border-[var(--border-strong)] pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)] transition"
+              />
+            </div>
+
+            {/* Expanded Memory Archive List */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">全部记忆档案</h3>
+                <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+                  {loading ? '…' : `${filteredMemoryFiles.length} 份`}
+                </span>
+              </div>
+
+              <div className="muse-card rounded-2xl p-3 grid sm:grid-cols-2 gap-2">
+                {loading ? (
+                  <>
+                    <div className="skeleton h-14 rounded-xl" />
+                    <div className="skeleton h-14 rounded-xl" />
+                  </>
+                ) : filteredMemoryFiles.length === 0 ? (
+                  <div className="sm:col-span-2 py-8 text-center text-xs text-[var(--text-secondary)]">
+                    没有匹配的记忆档案
+                  </div>
+                ) : (
+                  filteredMemoryFiles.map((f) => {
+                    const meta = describeVaultFile(f.path);
+                    return (
+                      <button
+                        key={f.path}
+                        type="button"
+                        onClick={() => void openDocument(f.path)}
+                        className="rounded-xl bg-[var(--bg-soft)]/70 hover:bg-white hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileText className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {meta.title}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {meta.desc}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           {meta.tag}
                         </span>
-                        <span className="text-[14.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--coral)] transition truncate">
-                          {meta.title}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {/* Expanded Skill Instruction Templates */}
+            {filteredSkillFiles.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">技能指令文档</h3>
+                  <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+                    {filteredSkillFiles.length} 份
+                  </span>
+                </div>
+
+                <div className="muse-card rounded-2xl p-3 grid sm:grid-cols-2 gap-2">
+                  {filteredSkillFiles.map((f) => {
+                    const meta = describeVaultFile(f.path);
+                    return (
+                      <button
+                        key={f.path}
+                        type="button"
+                        onClick={() => void openDocument(f.path)}
+                        className="rounded-xl bg-[var(--bg-soft)]/70 hover:bg-white hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Wand2 className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {meta.title}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {meta.desc}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                          查看
                         </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                        {meta.desc}
-                      </p>
-                    </div>
-                    <ChevronRight className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--coral)] shrink-0 mt-1 transition" />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Collapsed Underlying Vault Directories (hidden until user clicks to expand) */}
-            <div className="space-y-3">
-              {/* Memories Directory Accordion */}
-              <div className="muse-card rounded-[22px] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setMemoriesOpen((v) => !v)}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-soft)]/70 transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="h-9 w-9 rounded-2xl bg-[var(--coral-soft)] border border-[var(--coral-border)] text-[var(--coral)] flex items-center justify-center shrink-0">
-                      <FolderClosed className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--text-primary)]">
-                        全部记忆档案
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        共 {memoryFiles.length} 份已封装档案 · 默认收起，点开后可预览或编辑
-                      </div>
-                    </div>
-                  </div>
-                  {memoriesOpen ? (
-                    <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
-                  )}
-                </button>
-
-                {memoriesOpen && (
-                  <div className="border-t border-[var(--border)] p-3 grid sm:grid-cols-2 gap-2 bg-[var(--bg-soft)]/45">
-                    {memoryFiles.map((f) => {
-                      const meta = describeVaultFile(f.path);
-                      return (
-                        <button
-                          key={f.path}
-                          type="button"
-                          onClick={() => void openDocument(f.path)}
-                          className="rounded-2xl bg-white hover:border-[var(--coral-border)] border border-[var(--border)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <FileText className="h-3.5 w-3.5 text-[var(--coral)] shrink-0" />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                                {meta.title}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-muted)] truncate">
-                                {meta.desc}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--bg-sidebar)] text-[var(--text-secondary)] shrink-0">
-                            {meta.tag}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Skills Directory Accordion */}
-              <div className="muse-card rounded-[22px] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setSkillsDirOpen((v) => !v)}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-soft)]/70 transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="h-9 w-9 rounded-2xl bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[var(--gold-deep)] flex items-center justify-center shrink-0">
-                      <Wand2 className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--text-primary)]">
-                        技能指令源码库
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        共 {skillFiles.length} 份技能模板 · 默认收起，按需展开查看
-                      </div>
-                    </div>
-                  </div>
-                  {skillsDirOpen ? (
-                    <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
-                  )}
-                </button>
-
-                {skillsDirOpen && (
-                  <div className="border-t border-[var(--border)] p-3 grid sm:grid-cols-2 gap-2 bg-[var(--bg-soft)]/45">
-                    {skillFiles.map((f) => {
-                      const meta = describeVaultFile(f.path);
-                      return (
-                        <button
-                          key={f.path}
-                          type="button"
-                          onClick={() => void openDocument(f.path)}
-                          className="rounded-2xl bg-white hover:border-[var(--gold-border)] border border-[var(--border)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <FileText className="h-3.5 w-3.5 text-[var(--gold-deep)] shrink-0" />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                                {meta.title}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-muted)] truncate">
-                                {meta.desc}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-deep)] shrink-0">
-                            预览
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Sub-tab 2: Skills Toggle Cards */}
-      {subTab === 'skills' && (
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 pb-6">
-          <div className="max-w-3xl mx-auto space-y-3">
-            {skills.map((s) => (
-              <div
-                key={s.file_name}
-                className="muse-card rounded-[22px] px-5 py-4 flex items-center justify-between gap-4"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-semibold text-[var(--text-primary)]">
-                      {s.name}
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--gold-border)] text-[var(--gold-deep)] font-mono">
-                      {s.mode}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1">{s.description}</p>
+                      </button>
+                    );
+                  })}
                 </div>
+              </section>
+            )}
+          </div>
+        )}
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void openDocument(s.path)}
-                    className="h-8 px-3 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-xs text-[var(--text-secondary)] inline-flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    查看
-                  </button>
+        {/* Sub-tab 2: Skills Toggle Cards */}
+        {subTab === 'skills' && (
+          <div className="space-y-3">
+            {loading ? (
+              <div className="space-y-3">
+                <div className="skeleton h-20 rounded-2xl" />
+                <div className="skeleton h-20 rounded-2xl" />
+              </div>
+            ) : (
+              skills.map((s) => (
+                <div
+                  key={s.file_name}
+                  className="muse-card rounded-2xl px-5 py-4 flex items-center justify-between gap-4"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[15px] font-bold text-[var(--text-primary)]">
+                        {describeVaultFile(s.path).title}
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
+                        {s.mode === 'pet_social' ? '营业模式' : s.mode}
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                        {s.name}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-1">{s.description}</p>
+                  </div>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={s.enabled}
-                    onClick={() => void handleToggleSkill(s)}
-                    className={`relative h-7 w-12 shrink-0 rounded-full border transition cursor-pointer ${
-                      s.enabled
-                        ? 'bg-[var(--coral)] border-[var(--coral)]'
-                        : 'bg-[var(--bg-sidebar)] border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <span
-                      className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                        s.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void openDocument(s.path)}
+                      className="btn-secondary h-8 px-3.5 rounded-full text-xs inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      查看指令
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={s.enabled}
+                      onClick={() => void handleToggleSkill(s)}
+                      className={`relative h-7 w-12 shrink-0 rounded-full border transition cursor-pointer ${
+                        s.enabled
+                          ? 'bg-[var(--primary)] border-[var(--primary)]'
+                          : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                          s.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Sub-tab 3: Coco Social Deck */}
-      {subTab === 'pet' && (
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 pb-6">
-          <div className="max-w-4xl mx-auto space-y-5">
+        {/* Sub-tab 3: Coco Social Deck */}
+        {subTab === 'pet' && (
+          <div className="space-y-5">
             {adapterStatus && (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] shadow-sm text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)]">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      adapterStatus.x.configured ? 'bg-[var(--mint)]' : 'bg-[var(--gold)]'
+                      adapterStatus.x.configured ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
                     }`}
                   />
-                  X: {adapterStatus.x.mode.toUpperCase()}
+                  X 平台：{adapterStatus.x.configured ? '已配置' : '模拟草稿模式'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] shadow-sm text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)]">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      adapterStatus.douyin.configured ? 'bg-[var(--mint)]' : 'bg-[var(--gold)]'
+                      adapterStatus.douyin.configured
+                        ? 'bg-[var(--success)]'
+                        : 'bg-[var(--text-muted)]'
                     }`}
                   />
-                  Douyin: {adapterStatus.douyin.mode.toUpperCase()} ·{' '}
-                  {adapterStatus.douyin.busy ? 'LOCKED' : 'IDLE'}
+                  抖音：{adapterStatus.douyin.configured ? '已配置' : '模拟草稿模式'}
                 </span>
               </div>
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              {/* Trigger daily */}
-              <div className="muse-card rounded-[22px] p-5 space-y-3">
-                <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-[var(--coral)]" />
+              <div className="muse-card rounded-2xl p-5 space-y-3">
+                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-[var(--primary)]" />
                   起草抠抠日常
                 </div>
-                <div className="inline-flex rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-0.5 text-[11px]">
-                  {(['x', 'douyin'] as const).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPlatform(p)}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer ${
-                        platform === p
-                          ? 'bg-white text-[var(--coral)] font-semibold shadow-sm'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {p === 'x' ? 'X' : '抖音'}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedTabs
+                  size="sm"
+                  activeKey={platform}
+                  onChange={setPlatform}
+                  items={[
+                    { key: 'x', label: 'X' },
+                    { key: 'douyin', label: '抖音' },
+                  ]}
+                />
                 <input
                   type="text"
                   value={hint}
                   onChange={(e) => setHint(e.target.value)}
-                  placeholder="可选提示（留空抽素材池）"
-                  className="w-full h-9 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  placeholder="可选主题（留空自动抽素材）"
+                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
                 />
                 <button
                   type="button"
                   onClick={() => void handleTriggerDaily()}
-                  className="h-9 px-4 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] text-white font-semibold text-xs shadow-sm transition cursor-pointer"
+                  className="btn-primary h-9 px-4 rounded-full text-xs cursor-pointer"
                 >
                   生成草稿并送审
                 </button>
               </div>
 
-              {/* Isolated mention reply */}
-              <form
-                onSubmit={handleDraftReply}
-                className="muse-card rounded-[22px] p-5 space-y-2.5"
-              >
-                <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <MessageCircle className="h-4 w-4 text-[var(--gold-deep)]" />
-                  外网评论隔离回复
+              <form onSubmit={handleDraftReply} className="muse-card rounded-2xl p-5 space-y-2.5">
+                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <MessageCircle className="h-4 w-4 text-[var(--primary)]" />
+                  外网评论安全回复
                 </div>
                 <input
                   type="text"
                   value={mentionAuthor}
                   onChange={(e) => setMentionAuthor(e.target.value)}
                   placeholder="评论者昵称"
-                  className="w-full h-9 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
                 />
                 <input
                   type="text"
                   value={mentionText}
                   onChange={(e) => setMentionText(e.target.value)}
-                  placeholder="粘贴外网评论（物理无 Shell 权限）"
-                  className="w-full h-9 rounded-full bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--coral)]"
+                  placeholder="粘贴外网评论内容（物理隔离主机权限）"
+                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
                 />
                 <button
                   type="submit"
                   disabled={!mentionText.trim()}
-                  className="h-9 px-4 rounded-full bg-[var(--gold-soft)] hover:opacity-90 disabled:opacity-45 border border-[var(--gold-border)] text-[var(--gold-deep)] font-semibold text-xs transition cursor-pointer"
+                  className="btn-primary h-9 px-4 rounded-full text-xs cursor-pointer"
                 >
-                  生成安全回复
+                  生成回复草稿
                 </button>
               </form>
 
-              {/* L4 Dreaming */}
-              <div className="muse-card rounded-[22px] p-5 flex flex-col justify-between gap-3">
+              <div className="muse-card rounded-2xl p-5 flex flex-col justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                    <Moon className="h-4 w-4 text-[var(--gold-deep)]" />
-                    L4 夜间整理
+                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Moon className="h-4 w-4 text-[var(--text-secondary)]" />
+                    夜间记忆整理
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">
-                    归并当日日记、刷新 200 行记忆索引、提取脱敏生活切片并清理 7 天前临时媒体。
+                    归并当日日记、刷新记忆总索引、提取脱敏生活切片并清理 7 天前临时媒体。
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleTriggerDream()}
-                  className="self-start h-9 px-4 rounded-full bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text-primary)] font-semibold text-xs transition cursor-pointer"
+                  className="btn-secondary self-start h-9 px-4 rounded-full text-xs cursor-pointer"
                 >
-                  立即运行 Dreaming
+                  立即整理一次
                 </button>
               </div>
             </div>
@@ -642,20 +743,20 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             <div className="grid md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-[var(--text-secondary)] px-1">
-                  脱敏素材池 ({snippets.length})
+                  脱敏素材池（{loading ? '…' : snippets.length}）
                 </div>
-                <div className="muse-card rounded-[22px] divide-y divide-[var(--border)] overflow-hidden">
+                <div className="muse-card rounded-2xl divide-y divide-[var(--border)] overflow-hidden">
                   {snippets.length === 0 ? (
-                    <div className="p-7 text-center text-xs text-[var(--text-muted)]">
+                    <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                       暂无素材切片
                     </div>
                   ) : (
                     snippets.map((sn) => (
                       <div key={sn.id} className="p-4 text-xs space-y-1.5">
                         <p className="text-[var(--text-primary)] leading-relaxed">{sn.content}</p>
-                        <div className="text-[10px] font-mono text-[var(--text-muted)] flex justify-between">
-                          <span>{sn.source_ref || 'auto'}</span>
-                          <span>{sn.is_used ? '已使用' : '待用'}</span>
+                        <div className="text-[11px] text-[var(--text-muted)] flex justify-between">
+                          <span className="font-mono">{sn.source_ref || 'auto'}</span>
+                          <span>{sn.is_used ? '已使用' : '待使用'}</span>
                         </div>
                       </div>
                     ))
@@ -665,21 +766,26 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
 
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-[var(--text-secondary)] px-1">
-                  抠抠发帖记录 ({posts.length})
+                  发帖记录（{loading ? '…' : posts.length}）
                 </div>
-                <div className="muse-card rounded-[22px] divide-y divide-[var(--border)] overflow-hidden">
+                <div className="muse-card rounded-2xl divide-y divide-[var(--border)] overflow-hidden">
                   {posts.length === 0 ? (
-                    <div className="p-7 text-center text-xs text-[var(--text-muted)]">
+                    <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                       暂无发帖记录
                     </div>
                   ) : (
                     posts.map((p) => (
                       <div key={p.id} className="p-4 text-xs space-y-1.5">
-                        <div className="flex items-center justify-between font-mono text-[10px]">
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--coral-soft)] text-[var(--coral)] font-semibold">
-                            {p.platform.toUpperCase()} · {p.post_type}
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
+                            {p.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
+                            {p.post_type === 'promo'
+                              ? '吐槽软广'
+                              : p.post_type === 'reply'
+                                ? '评论回复'
+                                : '日常'}
                           </span>
-                          <span className="text-[var(--text-muted)]">{p.status}</span>
+                          <span className="text-[var(--text-muted)] font-mono">{p.status}</span>
                         </div>
                         <p className="text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
                           {p.content}
@@ -691,13 +797,13 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Slide-over Document Drawer (Preview with MarkdownBody by default, toggle to Edit Source) */}
+      {/* Slide-over Document Drawer (Frontmatter stripped into clean 1-line metadata bar in preview) */}
       {drawerPath && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#2B211B]/25 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[#241B15]/30 backdrop-blur-[2px]"
           onClick={() => setDrawerPath(null)}
         >
           <div
@@ -711,7 +817,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     {activeDocMeta?.title}
                   </h3>
                   {activeDocMeta && (
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-deep)] text-[10px] font-semibold shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[11px] font-medium shrink-0">
                       {activeDocMeta.tag}
                     </span>
                   )}
@@ -724,39 +830,22 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <div className="inline-flex rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setDrawerMode('preview')}
-                    className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition cursor-pointer ${
-                      drawerMode === 'preview'
-                        ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Eye className="h-3 w-3" />
-                    预览
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDrawerMode('edit')}
-                    className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition cursor-pointer ${
-                      drawerMode === 'edit'
-                        ? 'bg-white text-[var(--text-primary)] font-semibold shadow-sm'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Code2 className="h-3 w-3" />
-                    编辑源码
-                  </button>
-                </div>
+                <SegmentedTabs
+                  size="sm"
+                  activeKey={drawerMode}
+                  onChange={setDrawerMode}
+                  items={[
+                    { key: 'preview', label: '预览', icon: <Eye className="h-3 w-3" /> },
+                    { key: 'edit', label: '编辑源码', icon: <Code2 className="h-3 w-3" /> },
+                  ]}
+                />
 
                 {drawerMode === 'edit' && (
                   <button
                     type="button"
                     onClick={() => void handleSave()}
                     disabled={saving}
-                    className="h-8 px-3.5 rounded-full bg-[var(--coral)] hover:bg-[var(--coral-hover)] text-white font-semibold text-xs inline-flex items-center gap-1 transition cursor-pointer"
+                    className="btn-primary h-8 px-3.5 rounded-full text-xs inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {saving ? '保存中…' : '保存'}
@@ -774,6 +863,39 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
               </div>
             </div>
 
+            {/* Clean 1-line frontmatter metadata strip in preview mode */}
+            {drawerMode === 'preview' && hasFrontmatter && !loadingDoc && (
+              <div className="px-6 py-2.5 bg-[var(--bg-soft)] border-b border-[var(--border)] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+                {parsedDoc.meta.name && (
+                  <span>
+                    名称：<strong className="text-[var(--text-primary)]">{parsedDoc.meta.name}</strong>
+                  </span>
+                )}
+                {parsedDoc.meta.mode && (
+                  <span>
+                    适用模式：
+                    <strong className="text-[var(--text-primary)]">
+                      {parsedDoc.meta.mode === 'pet_social' ? '营业模式' : parsedDoc.meta.mode}
+                    </strong>
+                  </span>
+                )}
+                {parsedDoc.meta.enabled && (
+                  <span>
+                    状态：
+                    <strong
+                      className={
+                        parsedDoc.meta.enabled === 'true'
+                          ? 'text-[var(--success)]'
+                          : 'text-[var(--text-muted)]'
+                      }
+                    >
+                      {parsedDoc.meta.enabled === 'true' ? '已启用' : '已停用'}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
+
             {drawerPath === 'memories/INDEX.md' && drawerMode === 'edit' && (
               <div className="px-5 py-1.5 bg-[var(--bg-soft)] border-b border-[var(--border)] flex items-center justify-between text-[11px] font-mono">
                 <span className="text-[var(--text-secondary)]">常驻索引硬上限</span>
@@ -785,10 +907,14 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
 
             <div className="flex-1 min-h-0 overflow-y-auto">
               {loadingDoc ? (
-                <div className="p-8 text-center text-xs text-[var(--text-muted)]">正在加载…</div>
+                <div className="p-6 space-y-3">
+                  <div className="skeleton h-6 w-48 rounded-full" />
+                  <div className="skeleton h-4 w-full rounded-full" />
+                  <div className="skeleton h-4 w-5/6 rounded-full" />
+                </div>
               ) : drawerMode === 'preview' ? (
                 <div className="px-6 py-5">
-                  <MarkdownBody content={content} />
+                  <MarkdownBody content={parsedDoc.body} />
                 </div>
               ) : (
                 <textarea
@@ -800,6 +926,111 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Create New Memory Modal */}
+      {newModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241B15]/35 backdrop-blur-[2px] p-4"
+          onClick={() => setNewModalOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateMemory}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md muse-card rounded-3xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">新增记忆档案</h3>
+              <button
+                type="button"
+                onClick={() => setNewModalOpen(false)}
+                className="h-8 w-8 rounded-full hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  记忆标题
+                </label>
+                <input
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    if (!newSlug) setNewSlug(e.target.value);
+                  }}
+                  placeholder="例如：数据库备份习惯"
+                  required
+                  className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    所属分类
+                  </label>
+                  <select
+                    value={newFolder}
+                    onChange={(e) =>
+                      setNewFolder(e.target.value as 'projects' | 'ops' | 'persona' | 'daily')
+                    }
+                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  >
+                    <option value="projects">项目笔记</option>
+                    <option value="ops">运维记录</option>
+                    <option value="persona">人设与表达</option>
+                    <option value="daily">日记</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    英文或短文件名
+                  </label>
+                  <input
+                    value={newSlug}
+                    onChange={(e) => setNewSlug(e.target.value)}
+                    placeholder="db-backup"
+                    required
+                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  记忆内容（支持 Markdown）
+                </label>
+                <textarea
+                  rows={4}
+                  value={newBody}
+                  onChange={(e) => setNewBody(e.target.value)}
+                  placeholder="写下希望抠抠长期记住的内容…"
+                  className="w-full rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setNewModalOpen(false)}
+                className="btn-secondary h-9 px-4 rounded-full text-xs cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={creating || !newSlug.trim()}
+                className="btn-primary h-9 px-5 rounded-full text-xs cursor-pointer"
+              >
+                {creating ? '创建中…' : '创建并打开'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -79,6 +79,14 @@ export const UpsertProviderBodySchema = z.object({
 });
 export type UpsertProviderBody = z.infer<typeof UpsertProviderBodySchema>;
 
+export const TestProviderBodySchema = z.object({
+  providerId: z.string().optional(),
+  protocol: LlmProtocolSchema,
+  baseURL: z.string().url().optional().or(z.literal('')),
+  apiKey: z.string().optional(),
+});
+export type TestProviderBody = z.infer<typeof TestProviderBodySchema>;
+
 export const UpsertRoleRouteBodySchema = z.object({
   providerId: z.string().min(1),
   modelId: z.string().min(1),

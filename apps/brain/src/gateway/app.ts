@@ -13,6 +13,7 @@ import {
   PutVaultFileBodySchema,
   SendMessageBodySchema,
   type SocialPlatform,
+  TestProviderBodySchema,
   TriggerDailyBodySchema,
   UpsertProviderBodySchema,
   UpsertRoleRouteBodySchema,
@@ -698,6 +699,23 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         routes: deps.llm.listRoleRoutes(),
       },
     });
+  });
+
+  app.post('/api/settings/models/test', async (c) => {
+    const parsed = TestProviderBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: '请检查接口地址与协议格式' } },
+        400
+      );
+    }
+    const result = await deps.llm.testProviderConnection({
+      providerId: parsed.data.providerId,
+      protocol: parsed.data.protocol,
+      baseURL: parsed.data.baseURL || undefined,
+      apiKey: parsed.data.apiKey,
+    });
+    return c.json({ ok: true, data: result });
   });
 
   app.put('/api/settings/models/providers/:id', async (c) => {

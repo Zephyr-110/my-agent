@@ -48,10 +48,18 @@ export class HeartbeatScheduler {
             type: 'ops.metrics',
             payload: {
               cpu_usage_pct: m.cpu_usage_pct,
+              ...(m.cpu_cores !== undefined ? { cpu_cores: m.cpu_cores } : {}),
               mem_used_mb: m.mem_used_mb,
               mem_total_mb: m.mem_total_mb,
               swap_used_mb: m.swap_used_mb,
+              swap_total_mb: m.swap_total_mb,
               disk_root_used_pct: m.disk_root_used_pct,
+              ...(m.disk_root_used_gb !== undefined
+                ? { disk_root_used_gb: m.disk_root_used_gb }
+                : {}),
+              ...(m.disk_root_total_gb !== undefined
+                ? { disk_root_total_gb: m.disk_root_total_gb }
+                : {}),
               load_avg: m.load_avg,
               uptime_sec: m.uptime_sec,
             },

@@ -183,13 +183,141 @@ export class LlmRouter {
     if (diag.ready) return '';
     if (diag.reason === 'route_unbound') {
       return role === 'main_ops'
-        ? '已保存模型凭证，请前往 **设置 → 角色路由** 为 `main_ops` 绑定模型。'
-        : `已保存模型凭证，请前往 **设置 → 角色路由** 为 \`main_ops\`（或 \`${role}\`）绑定模型。`;
+        ? '已保存模型凭证，请 [去设置 → 角色路由](/settings?section=routes) 为 `main_ops` 绑定模型。'
+        : `已保存模型凭证，请 [去设置 → 角色路由](/settings?section=routes) 为 \`main_ops\`（或 \`${role}\`）绑定模型。`;
     }
     if (diag.reason === 'missing_api_key') {
-      return `角色 \`${role}\` 已绑定 Provider \`${diag.providerId}\`，但未配置 API Key（\`${diag.envKeyName}\`），请前往 **设置 → 模型凭证** 补填密钥。`;
+      return `角色 \`${role}\` 已绑定服务商 \`${diag.providerId}\`，但还没填写有效密钥，请 [去设置 → 模型凭证](/settings?section=providers) 补填 API 密钥。`;
     }
-    return '尚未配置任何模型凭证，请前往 **设置 → 模型凭证** 添加模型厂商并保存 API Key，再到 **角色路由** 为 `main_ops` 绑定模型。';
+    return '还没有配置大模型凭证，请先 [去设置 → 模型凭证](/settings?section=providers) 填好密钥，再到角色路由绑定模型。';
+  }
+
+  async testProviderConnection(input: {
+    providerId?: string;
+    protocol: LlmProtocol;
+    baseURL?: string;
+    apiKey?: string;
+  }): Promise<{
+    reachable: boolean;
+    latency_ms: number;
+    status?: number;
+    models_sample?: string[];
+    message: string;
+  }> {
+    let key = input.apiKey?.trim() || '';
+    let base = input.baseURL?.trim() || '';
+
+    if (input.providerId) {
+      const existing = this.db.getProvider(input.providerId);
+      if (existing) {
+        if (!key) key = (process.env[existing.env_key_name] || '').trim();
+        if (!base && existing.base_url) base = existing.base_url;
+      }
+    }
+
+    if (!key) {
+      return {
+        reachable: false,
+        latency_ms: 0,
+        message: '请先填写 API 密钥再测试连接',
+      };
+    }
+
+    const trimSlash = (u: string) => u.replace(/\/+$/, '');
+    let url = '';
+    const headers: Record<string, string> = {};
+
+    switch (input.protocol) {
+      case 'anthropic': {
+        const root = trimSlash(base || 'https://api.anthropic.com');
+        url = root.endsWith('/v1') ? `${root}/models` : `${root}/v1/models`;
+        headers['x-api-key'] = key;
+        headers['anthropic-version'] = '2023-06-01';
+        break;
+      }
+      case 'google': {
+        const root = trimSlash(base || 'https://generativelanguage.googleapis.com/v1beta');
+        const modelsBase = root.includes('/v1') ? `${root}/models` : `${root}/v1beta/models`;
+        url = `${modelsBase}?key=${encodeURIComponent(key)}`;
+        break;
+      }
+      case 'openai':
+      case 'openai-compatible': {
+        const root = trimSlash(base || 'https://api.openai.com/v1');
+        url = `${root}/models`;
+        headers.Authorization = `Bearer ${key}`;
+        break;
+      }
+    }
+
+    const t0 = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      });
+      const latencyMs = Date.now() - t0;
+
+      if (resp.status === 401 || resp.status === 403) {
+        return {
+          reachable: false,
+          latency_ms: latencyMs,
+          status: resp.status,
+          message: `认证未通过（HTTP ${resp.status}），请检查 API 密钥是否正确`,
+        };
+      }
+
+      if (!resp.ok) {
+        return {
+          reachable: false,
+          latency_ms: latencyMs,
+          status: resp.status,
+          message: `接口返回异常（HTTP ${resp.status}），请核对接口地址与协议是否匹配`,
+        };
+      }
+
+      const json = (await resp.json().catch(() => null)) as {
+        data?: Array<{ id?: string }>;
+        models?: Array<{ name?: string }>;
+      } | null;
+
+      const sample: string[] = [];
+      if (Array.isArray(json?.data)) {
+        for (const item of json.data.slice(0, 5)) {
+          if (typeof item.id === 'string') sample.push(item.id);
+        }
+      } else if (Array.isArray(json?.models)) {
+        for (const item of json.models.slice(0, 5)) {
+          if (typeof item.name === 'string') sample.push(item.name.replace(/^models\//, ''));
+        }
+      }
+
+      return {
+        reachable: true,
+        latency_ms: latencyMs,
+        status: resp.status,
+        ...(sample.length > 0 ? { models_sample: sample } : {}),
+        message:
+          sample.length > 0
+            ? `连接成功（${latencyMs}ms），检测到可用模型如 ${sample.slice(0, 3).join('、')}`
+            : `连接成功（${latencyMs}ms），密钥与接口地址有效`,
+      };
+    } catch (err) {
+      const latencyMs = Date.now() - t0;
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      return {
+        reachable: false,
+        latency_ms: latencyMs,
+        message: isAbort
+          ? '连接超时（超过 8 秒），请检查接口地址是否可从服务器直连'
+          : `无法连接到接口地址：${err instanceof Error ? err.message : String(err)}`,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   resolveRoleTargets(role: LlmRole): ResolvedModelTarget[] {

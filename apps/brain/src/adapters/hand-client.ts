@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import {
@@ -77,8 +78,28 @@ export class HandClient implements HandClientLike {
     const totalMemMb = Math.round(os.totalmem() / (1024 * 1024));
     const freeMemMb = Math.round(os.freemem() / (1024 * 1024));
     const load = os.loadavg();
+    const cpuCores = os.cpus().length;
+    let diskUsedPct = 0;
+    let diskUsedGb: number | undefined;
+    let diskTotalGb: number | undefined;
+    try {
+      const rootPath = process.platform === 'win32' ? 'C:\\' : '/';
+      const st = fs.statfsSync(rootPath);
+      const totalBytes = st.blocks * st.bsize;
+      const availBytes = st.bavail * st.bsize;
+      if (totalBytes > 0) {
+        const usedBytes = Math.max(0, totalBytes - availBytes);
+        const gbDiv = 1024 ** 3;
+        diskUsedPct = Number(((usedBytes / totalBytes) * 100).toFixed(1));
+        diskUsedGb = Number((usedBytes / gbDiv).toFixed(1));
+        diskTotalGb = Number((totalBytes / gbDiv).toFixed(1));
+      }
+    } catch {
+      // ignore if statfs unsupported
+    }
     return {
-      cpu_usage_pct: Number(((load[0] / Math.max(1, os.cpus().length)) * 100).toFixed(1)),
+      cpu_usage_pct: Number(((load[0] / Math.max(1, cpuCores)) * 100).toFixed(1)),
+      cpu_cores: cpuCores,
       load_avg: [
         Number(load[0].toFixed(2)),
         Number(load[1].toFixed(2)),
@@ -88,7 +109,9 @@ export class HandClient implements HandClientLike {
       mem_used_mb: Math.max(0, totalMemMb - freeMemMb),
       swap_total_mb: 0,
       swap_used_mb: 0,
-      disk_root_used_pct: 0,
+      disk_root_used_pct: diskUsedPct,
+      ...(diskUsedGb !== undefined ? { disk_root_used_gb: diskUsedGb } : {}),
+      ...(diskTotalGb !== undefined ? { disk_root_total_gb: diskTotalGb } : {}),
       uptime_sec: Math.floor(os.uptime()),
     };
   }

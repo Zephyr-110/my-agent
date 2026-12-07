@@ -746,8 +746,16 @@ describe('@my-agent/brain core architecture', () => {
       role: 'main_ops',
     });
     expect(ctx.llm.formatRoleNotReadyMessage('main_ops')).toContain(
-      '已保存模型凭证，请前往 **设置 → 角色路由** 为 `main_ops` 绑定模型'
+      '去设置 → 角色路由'
     );
+
+    const testMissingKey = await ctx.llm.testProviderConnection({
+      protocol: 'openai-compatible',
+      baseURL: 'https://relay.example.com/v1',
+      apiKey: '',
+    });
+    expect(testMissingKey.reachable).toBe(false);
+    expect(testMissingKey.message).toContain('API 密钥');
 
     // 3. HandClient fails fast with actionable pnpm dev:hand hint when port is not listening
     const offlineHand = new HandClient(
