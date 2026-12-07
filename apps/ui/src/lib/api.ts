@@ -1,0 +1,368 @@
+import type {
+  ApiResponse,
+  ApprovalDecision,
+  ApprovalDto,
+  ApprovalStatus,
+  EtckeeperCommit,
+  LlmProtocol,
+  LlmProviderPublicDto,
+  LlmRole,
+  LlmRoleRouteDto,
+  MessageDto,
+  OpsAuditLogDto,
+  PetSnippetDto,
+  SessionDto,
+  SessionKind,
+  SkillMeta,
+  SocialPlatform,
+  SocialPostDto,
+  SysMetricsData,
+  TaskDto,
+  VaultFileEntry,
+} from '@my-agent/shared';
+
+export interface PasskeyCredentialMeta {
+  credential_id: string;
+  label: string;
+  sign_count: number;
+  transports: string[];
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface SocialAdapterStatusDto {
+  x: { mode: 'oauth2' | 'oauth1' | 'simulated'; configured: boolean; can_read_mentions: boolean };
+  douyin: { mode: 'cli' | 'simulated'; configured: boolean; cli_bin: string; busy: boolean };
+}
+
+const TOKEN_STORAGE_KEY = 'my_agent_session_token';
+const BASE_URL_STORAGE_KEY = 'my_agent_base_url';
+
+export function getStoredToken(): string {
+  return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+}
+
+export function setStoredToken(token: string): void {
+  if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  else localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+export function getStoredBaseUrl(): string {
+  return localStorage.getItem(BASE_URL_STORAGE_KEY) || '';
+}
+
+export function setStoredBaseUrl(url: string): void {
+  const clean = url.trim().replace(/\/+$/, '');
+  if (clean) localStorage.setItem(BASE_URL_STORAGE_KEY, clean);
+  else localStorage.removeItem(BASE_URL_STORAGE_KEY);
+}
+
+export function buildApiUrl(path: string): string {
+  const base = getStoredBaseUrl();
+  return base ? `${base}${path}` : path;
+}
+
+export function buildWsUrl(): string {
+  const token = getStoredToken();
+  const base = getStoredBaseUrl();
+  if (base) {
+    const wsBase = base.replace(/^http/i, 'ws');
+    return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const resp = await fetch(buildApiUrl(path), {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
+  const json = (await resp.json().catch(() => null)) as ApiResponse<T> | null;
+  if (!resp.ok || !json || !json.ok) {
+    const msg =
+      json && !json.ok ? `${json.error.code}: ${json.error.message}` : `HTTP ${resp.status}`;
+    throw new Error(msg);
+  }
+  return json.data;
+}
+
+export const api = {
+  async login(token: string): Promise<{ session_token: string }> {
+    const data = await request<{ session_token: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    setStoredToken(data.session_token);
+    return data;
+  },
+
+  async logout(): Promise<void> {
+    await request('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setStoredToken('');
+  },
+
+  me(): Promise<{ authenticated: boolean; ws_token: string }> {
+    return request('/api/auth/me');
+  },
+
+  passkeyStatus(): Promise<{ enabled: boolean; count: number }> {
+    return request('/api/auth/passkey/status');
+  },
+
+  passkeyLoginOptions(): Promise<{
+    challenge: string;
+    rpId: string;
+    timeout: number;
+    userVerification: UserVerificationRequirement;
+    allowCredentials: Array<{ id: string; type: 'public-key'; transports?: string[] }>;
+  }> {
+    return request('/api/auth/passkey/login/options', { method: 'POST' });
+  },
+
+  async passkeyLoginVerify(body: {
+    credentialId: string;
+    clientDataJSON: string;
+    authenticatorData: string;
+    signature: string;
+  }): Promise<{ session_token: string; credential_id: string }> {
+    const data = await request<{ session_token: string; credential_id: string }>(
+      '/api/auth/passkey/login/verify',
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+    setStoredToken(data.session_token);
+    return data;
+  },
+
+  listPasskeys(): Promise<PasskeyCredentialMeta[]> {
+    return request('/api/auth/passkey/credentials');
+  },
+
+  passkeyRegisterOptions(): Promise<{
+    challenge: string;
+    rp: { name: string; id: string };
+    user: { id: string; name: string; displayName: string };
+    pubKeyCredParams: Array<{ type: 'public-key'; alg: number }>;
+    timeout: number;
+    attestation: AttestationConveyancePreference;
+    authenticatorSelection: AuthenticatorSelectionCriteria;
+    excludeCredentials: Array<{ id: string; type: 'public-key' }>;
+  }> {
+    return request('/api/auth/passkey/register/options', { method: 'POST' });
+  },
+
+  passkeyRegisterVerify(body: {
+    credentialId: string;
+    label: string;
+    clientDataJSON: string;
+    publicKeySpki: string;
+    transports?: string[];
+  }): Promise<{ credential_id: string; label: string }> {
+    return request('/api/auth/passkey/register/verify', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deletePasskey(id: string): Promise<{ deleted: boolean }> {
+    return request(`/api/auth/passkey/credentials/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listSessions(): Promise<SessionDto[]> {
+    return request('/api/chat/sessions');
+  },
+
+  createSession(kind: SessionKind, title?: string): Promise<SessionDto> {
+    return request('/api/chat/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ kind, title }),
+    });
+  },
+
+  getSessionMessages(
+    sessionId: string,
+    limit = 30,
+    beforeId?: string
+  ): Promise<{
+    session: SessionDto;
+    messages: MessageDto[];
+    tasks: TaskDto[];
+    approvals: ApprovalDto[];
+  }> {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (beforeId) qs.set('before_id', beforeId);
+    return request(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages?${qs.toString()}`);
+  },
+
+  sendMessage(
+    sessionId: string,
+    content: string
+  ): Promise<{ message_id: string; task_id: string }> {
+    return request(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content, attachments: [] }),
+    });
+  },
+
+  abortTask(taskId: string): Promise<TaskDto> {
+    return request(`/api/chat/tasks/${encodeURIComponent(taskId)}/abort`, {
+      method: 'POST',
+    });
+  },
+
+  listApprovals(status?: ApprovalStatus): Promise<ApprovalDto[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return request(`/api/approvals${qs}`);
+  },
+
+  decideApproval(
+    id: string,
+    body: {
+      decision: ApprovalDecision;
+      edited_payload?: Record<string, unknown>;
+      reason?: string;
+    }
+  ): Promise<{ approval: ApprovalDto; execution?: Record<string, unknown> }> {
+    return request(`/api/approvals/${encodeURIComponent(id)}/decide`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getMetrics(): Promise<SysMetricsData> {
+    return request('/api/ops/metrics');
+  },
+
+  listAuditLogs(limit = 50): Promise<OpsAuditLogDto[]> {
+    return request(`/api/ops/audit-logs?limit=${limit}`);
+  },
+
+  getEtckeeperLog(limit = 15): Promise<EtckeeperCommit[]> {
+    return request(`/api/ops/etckeeper/log?limit=${limit}`);
+  },
+
+  requestEtckeeperRollback(
+    commitHash?: string,
+    reason?: string
+  ): Promise<{ approval: ApprovalDto }> {
+    return request('/api/ops/etckeeper/rollback', {
+      method: 'POST',
+      body: JSON.stringify({ commit_hash: commitHash || undefined, reason }),
+    });
+  },
+
+  listVaultFiles(): Promise<{ files: VaultFileEntry[]; skills: SkillMeta[] }> {
+    return request('/api/vault/files');
+  },
+
+  readVaultFile(path: string): Promise<{ path: string; content: string }> {
+    return request(`/api/vault/file?path=${encodeURIComponent(path)}`);
+  },
+
+  saveVaultFile(path: string, content: string): Promise<{ path: string; saved: boolean }> {
+    return request('/api/vault/file', {
+      method: 'PUT',
+      body: JSON.stringify({ path, content }),
+    });
+  },
+
+  toggleSkill(name: string, enabled: boolean): Promise<SkillMeta> {
+    return request(`/api/vault/skills/${encodeURIComponent(name)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  listPetSnippets(used?: boolean): Promise<PetSnippetDto[]> {
+    const qs = used === undefined ? '' : `?used=${used}`;
+    return request(`/api/pet/snippets${qs}`);
+  },
+
+  listPetPosts(platform?: SocialPlatform): Promise<SocialPostDto[]> {
+    const qs = platform ? `?platform=${platform}` : '';
+    return request(`/api/pet/posts${qs}`);
+  },
+
+  getPetStatus(): Promise<SocialAdapterStatusDto> {
+    return request('/api/pet/status');
+  },
+
+  triggerPetDaily(input: {
+    platform: SocialPlatform;
+    auto_publish: boolean;
+    hint?: string;
+  }): Promise<{ post: SocialPostDto; approval?: ApprovalDto }> {
+    return request('/api/pet/trigger-daily', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  draftPetReply(input: {
+    platform: SocialPlatform;
+    author: string;
+    text: string;
+  }): Promise<{ post: SocialPostDto; approval: ApprovalDto }> {
+    return request('/api/pet/draft-reply', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  triggerDream(): Promise<{
+    date: string;
+    snippetsCreated: number;
+    mediaCleaned: number;
+    summary: string;
+  }> {
+    return request('/api/pet/trigger-dream', { method: 'POST' });
+  },
+
+  getModelSettings(): Promise<{
+    providers: LlmProviderPublicDto[];
+    routes: LlmRoleRouteDto[];
+  }> {
+    return request('/api/settings/models');
+  },
+
+  upsertProvider(
+    id: string,
+    body: { protocol: LlmProtocol; baseURL?: string; apiKey?: string }
+  ): Promise<LlmProviderPublicDto> {
+    return request(`/api/settings/models/providers/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  upsertRoleRoute(
+    role: LlmRole,
+    body: {
+      providerId: string;
+      modelId: string;
+      fallbackProviderId?: string | null;
+      fallbackModelId?: string | null;
+      temperature?: number | null;
+      maxTokens?: number | null;
+      providerOptions?: Record<string, unknown> | null;
+    }
+  ): Promise<LlmRoleRouteDto> {
+    return request(`/api/settings/models/routes/${role}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+};
