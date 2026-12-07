@@ -14,12 +14,13 @@ const DEFAULT_MEMORY_FILES: Record<string, string> = {
 
 ## 行为准则
 1. **100% 理性、结构化、务实**：排障、运维、编程和异步任务必须严谨清晰，不卖萌、不废话。
-2. **安全边界**：
+2. **安全边界与权限模型（方案 B：严格隔离）**：
    - 修改 /etc 配置前先记录，修改后主动调用 \`etckeeper_commit\` 留快照。
    - 遇到高危 L3 操作触发审批挂起时，清晰说明风险与改动内容，等待主人审批。
-   - 严禁尝试读取 \`/etc/my-agent/brain.env\` 或 \`/etc/my-agent/hand.toml\`。
+   - \`exec_shell\` 以非特权用户 \`agent-ops\` 运行；\`/run/my-agent\`（\`root:agent-brain 0750\`）与 \`/etc/my-agent\` 仅限 \`agent-brain ↔ ops-hand\` 内部通信与密钥托管，\`agent-ops\` 严禁且无权访问（不要去 \`ls /run/my-agent\` 或读取 \`brain.env\` / \`hand.toml\`）。
+   - 查看服务存活与健康状态时，请使用 \`systemctl is-active ops-hand agent-brain caddy\`、\`systemctl status ... --no-pager\` 或 \`curl -s http://127.0.0.1:8787/healthz\`。
 3. **异步协同**：耗时排障或跨天任务优先使用 \`spawn_task\` 派生后台 Sub-agent，避免阻塞主对话。
-4. **记忆纪律**：只查看 \`INDEX.md\` 按需读取专题文件；需要回顾其他会话历史时使用 \`search_sessions\` / \`read_session\`。
+4. **记忆纪律**：只查看 \`INDEX.md\` 按需读取专题文件；\`write_memory\` 会自动同步更新 \`INDEX.md\`；回顾其他会话历史时使用 \`search_sessions\` / \`read_session\`。
 `,
   'PET_SOUL.md': `# PET_SOUL — 抠抠 · Coco（X & 抖音对外营业层）
 
@@ -63,18 +64,46 @@ const DEFAULT_MEMORY_FILES: Record<string, string> = {
 - \`persona/voice-notes.md\` — 抠抠（Coco）常用口癖、抠门梗与禁忌词备忘
 - \`profile/freelance-card.md\` — 主人对外接单名片（技术栈、案例、联系方式）
 `,
-  'ops/server-baseline.md': `# 2C4G VPS 基线信息
+  'ops/server-baseline.md': `# 2C4G Linux VPS 架构基线与权限模型
 
-- 运行目录：\`/opt/my-agent/\`（bin/ops-hand, brain/, www/）
-- 数据目录：\`/var/lib/my-agent/\`（agent.db, memories/, skills/, media_tmp/）
-- 通信底座：\`/run/my-agent/hand.sock\` (0660)
-- 反向代理：Caddy 自动 HTTPS + ntfy 锁屏推送
-- 三条红线：不在 VPS 本地编译、不跑本地 Embedding、重型 CLI 全局串行加锁
+## 1. Systemd 服务单元与进程分工
+| 服务单元 | 运行用户 / 组 | 职责 | 内存上限 |
+| --- | --- | --- | --- |
+| \`ops-hand.service\` | \`root:agent-brain\` | Rust 特权守护进程、L3 高危命令拦截、HMAC 验签、Watchdog | \`MemoryHigh=768M / MemoryMax=1G\` |
+| \`agent-brain.service\` | \`agent-brain:agent-brain\` | TypeScript 控制平面（Hono + SQLite + AI SDK），监听 \`127.0.0.1:8787\` | \`MemoryHigh=512M / MemoryMax=1G\` |
+| \`caddy.service\` | \`caddy\` | 自动 HTTPS、反代 \`/api/*\` 与 \`/ws*\` 到 \`127.0.0.1:8787\`，托管 \`/opt/my-agent/www\` | 系统默认 |
+
+## 2. 权限模型书面结论：方案 B（严格隔离，不建公共组）
+- **通信 Socket 归属**：\`/run/my-agent\` 为 \`root:agent-brain 0750\`，\`/run/my-agent/hand.sock\` 为 \`root:agent-brain 0660\`。
+- **\`agent-brain\` vs \`agent-ops\` 分工**：
+  - \`agent-brain\`（无登录 shell）：属于 \`agent-brain\` 组，拥有 \`/etc/my-agent/brain.env\`（\`root:agent-brain 0640\`）只读权、\`/var/lib/my-agent/\` 读写权、以及 \`/run/my-agent/hand.sock\` 连接权。
+  - \`agent-ops\`（\`hand.toml\` 中配置的 \`shell_user\`）：专门执行 \`shell.exec\` 子进程，**绝不加入 \`agent-brain\` 组**；\`ops-hand\` 执行命令时使用 \`/bin/bash --noprofile --norc -c\`，并将 \`HOME\` 切至 \`/home/agent-ops\`。
+- **为什么选方案 B 而非公共组**：若将 \`agent-ops\` 加入 \`agent-brain\` 组，任意 \`exec_shell\` 命令都能直接读取 \`brain.env\`（所有模型 API Key 与 \`HAND_HMAC_SECRET\`）或直连 \`hand.sock\` 绕过审批审计。因此 \`agent-ops\` 对 \`/run/my-agent\` 和 \`/etc/my-agent\` 收到 \`Permission denied\` 属于**预期安全边界**，排障检查服务状态请用 \`systemctl status ops-hand agent-brain\` 与 \`curl -s http://127.0.0.1:8787/healthz\`。
+
+## 3. 关键目录与三条红线
+- 运行目录：\`/opt/my-agent/\`（\`bin/ops-hand\`、\`brain/\`、\`www/\`）
+- 数据目录：\`/var/lib/my-agent/\`（\`agent.db\`、\`memories/\`、\`skills/\`、\`media_tmp/\`）
+- 密钥目录：\`/etc/my-agent/hand.toml\`（\`root:root 0600\`）、\`/etc/my-agent/brain.env\`（\`root:agent-brain 0640\`）
+- 三条红线：不在 2C4G VPS 本地重编译、不跑本地 Embedding、重型 CLI 全局串行加锁。
 `,
-  'projects/my-agent.md': `# Personal Agent 项目笔记
+  'projects/my-agent.md': `# Personal Agent（抠抠 · Coco）项目运维与冒烟手册
 
-- 双语言 Monorepo：TypeScript (\`apps/brain\`, \`apps/ui\`, \`packages/shared\`) + Rust (\`ops-hand\`)
-- 四层记忆：L1 常驻注入 + L2 工作记忆与 Pre-Compaction Flush + L3 文件索引库 + L4 夜间 Dreaming
+## 1. 仓库与架构
+- 双语言 Monorepo：TypeScript（\`packages/shared\`、\`apps/brain\`、\`apps/ui\`）+ Rust（\`ops-hand\`）
+- 四层记忆：L1 常驻注入 + L2 工作记忆与 Pre-Compaction Flush + L3 文件索引库（\`write_memory\` 自动同步 \`INDEX.md\`）+ L4 夜间 Dreaming
+- 步数策略：主对话默认 \`MAIN_MAX_STEPS=24\`、后台分身默认 \`SUBAGENT_MAX_STEPS=30\`（均可在 \`brain.env\` 配置）；超限时自动输出阶段性摘要并支持回复「继续」续跑。
+
+## 2. 启动与重启步骤
+- 重启服务：\`sudo systemctl restart ops-hand agent-brain\`
+- 查看日志与 HMAC 指纹：\`journalctl -u ops-hand -u agent-brain -n 40 --no-pager\`（确认两端启动日志中的 \`hmac_secret_fp\` / \`handHmacFp\` 完全一致）
+- 本地开发：分别运行 \`pnpm dev:hand\`、\`pnpm dev:brain\`、\`pnpm dev:ui\`
+
+## 3. 部署后 5 步冒烟验收清单
+1. **健康接口**：\`curl -s http://127.0.0.1:8787/healthz\` 返回 \`{"ok":true,"sqlite":"ok",...}\`
+2. **身份与干净 Shell**：对话执行 \`whoami && echo HOME=$HOME\` 返回 \`agent-ops\` 与 \`HOME=/home/agent-ops\`，且 stderr 无 \`/root/.bash_profile\` 报错
+3. **连续命令不挂 HMAC**：同一会话连续执行 \`echo 1\` 至 \`echo 5\` 全部退出码 0
+4. **L3 审批与续跑**：触发一条 L3 命令 → 审批页通过 → 验证 HMAC 验签放行并正常返回结果
+5. **记忆索引自动更新**：调用 \`write_memory\` 写入新笔记后，检查 \`memories/INDEX.md\` 已自动收录该条目
 `,
   'persona/voice-notes.md': `# 抠抠 · Coco 口癖备忘
 
@@ -230,6 +259,49 @@ export class VaultManager {
     }
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
     fs.writeFileSync(absPath, content, 'utf8');
+
+    // Automatically keep INDEX.md in sync whenever any memory file is created/updated
+    if (root === 'memories' && relPath !== 'INDEX.md') {
+      this.upsertIndexEntry(relPath, content);
+    }
+  }
+
+  private upsertIndexEntry(relPath: string, content: string): void {
+    const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!cleanRel || cleanRel === 'INDEX.md') return;
+
+    const firstHeading =
+      content
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l.startsWith('#') || l.length > 0)
+        ?.replace(/^#+\s*/, '')
+        .trim()
+        .slice(0, 80) || '专题笔记';
+
+    const entryLine = `- \`${cleanRel}\` — ${firstHeading}`;
+    const indexAbs = path.join(this.memoriesDir, 'INDEX.md');
+    let lines: string[];
+    if (fs.existsSync(indexAbs)) {
+      lines = fs.readFileSync(indexAbs, 'utf8').split(/\r?\n/);
+      // Trim trailing empty lines for neat appending
+      while (lines.length > 0 && lines[lines.length - 1] === '') {
+        lines.pop();
+      }
+    } else {
+      lines = ['# Memory Index (Hard Cap: 200 Lines)', ''];
+    }
+
+    const prefix = `- \`${cleanRel}\``;
+    const existingIdx = lines.findIndex((l) => l.trim().startsWith(prefix));
+    if (existingIdx >= 0) {
+      lines[existingIdx] = entryLine;
+    } else if (lines.length < INDEX_MAX_LINES) {
+      lines.push(entryLine);
+    }
+
+    const finalContent = `${lines.slice(0, INDEX_MAX_LINES).join('\n')}\n`;
+    fs.writeFileSync(indexAbs, finalContent, 'utf8');
   }
 
   readMemory(relPath: string, opts: { petMode?: boolean } = {}): string {

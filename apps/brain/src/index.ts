@@ -6,6 +6,7 @@ import { HandClient, type HandClientLike } from './adapters/hand-client.js';
 import { LlmRouter } from './adapters/llm.js';
 import { NotifyAdapter } from './adapters/notify.js';
 import { SocialAdapter } from './adapters/social.js';
+import { hmacSecretFingerprint } from './approval/hmac.js';
 import { ApprovalService } from './approval/service.js';
 import { type BrainConfig, loadConfig } from './config.js';
 import {
@@ -47,7 +48,11 @@ export function bootstrapBrain(
   const hand = customHand ?? new HandClient(config, db, wsHub);
   const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
   const pet = new PetPersonaService(db, vault, skills, llm, approvals, social);
-  const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub);
+  const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub, {
+    mainMaxSteps: config.mainMaxSteps,
+    subagentMaxSteps: config.subagentMaxSteps,
+    handHmacSecret: config.handHmacSecret,
+  });
   const passkey = new PasskeyService(db);
   const heartbeat = new HeartbeatScheduler(
     config,
@@ -170,7 +175,7 @@ export function startBrainServer(overrides: Partial<BrainConfig> = {}) {
     },
     (info) => {
       console.log(
-        `[agent-brain] listening on http://${ctx.config.host}:${info.port} (dataDir=${ctx.config.dataDir})`
+        `[agent-brain] listening on http://${ctx.config.host}:${info.port} (dataDir=${ctx.config.dataDir}, mainMaxSteps=${ctx.config.mainMaxSteps}, subagentMaxSteps=${ctx.config.subagentMaxSteps}, handHmacFp=${hmacSecretFingerprint(ctx.config.handHmacSecret)})`
       );
     }
   ) as unknown as http.Server;

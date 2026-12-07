@@ -468,6 +468,7 @@ export class AgentDatabase {
     patch: Partial<{
       status: TaskStatus;
       step_count: number;
+      max_steps: number;
       last_error_sig: string | null;
       same_error_count: number;
       checkpoint_json: string | null;
@@ -482,6 +483,7 @@ export class AgentDatabase {
         `UPDATE tasks SET
           status = ?,
           step_count = ?,
+          max_steps = ?,
           last_error_sig = ?,
           same_error_count = ?,
           checkpoint_json = ?,
@@ -492,6 +494,7 @@ export class AgentDatabase {
       .run(
         patch.status ?? current.status,
         patch.step_count ?? current.step_count,
+        patch.max_steps ?? current.max_steps,
         patch.last_error_sig !== undefined ? patch.last_error_sig : current.last_error_sig,
         patch.same_error_count ?? current.same_error_count,
         patch.checkpoint_json !== undefined ? patch.checkpoint_json : current.checkpoint_json,
@@ -500,6 +503,13 @@ export class AgentDatabase {
         id
       );
     return this.getTask(id);
+  }
+
+  getLatestTaskRecord(sessionId: string): TaskRecord | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM tasks WHERE session_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(sessionId) as TaskRecord | undefined;
+    return row ?? null;
   }
 
   listTasksBySession(sessionId: string, limit = 20): TaskDto[] {

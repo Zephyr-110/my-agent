@@ -131,20 +131,43 @@ pub fn truncate_head_tail(input: &str, max_bytes: usize) -> (String, bool) {
 }
 
 #[cfg(unix)]
-fn apply_unix_user(cmd: &mut Command, shell_user: Option<&str>) {
-    use std::ffi::CString;
-    if let Some(username) = shell_user.filter(|u| !u.trim().is_empty()) {
-        if let Ok(c_name) = CString::new(username) {
-            unsafe {
-                let pw = libc::getpwnam(c_name.as_ptr());
-                if !pw.is_null() {
-                    cmd.uid((*pw).pw_uid);
-                    cmd.gid((*pw).pw_gid);
-                } else {
-                    tracing::warn!("Configured shell_user '{}' not found in /etc/passwd", username);
-                }
-            }
+struct UnixUserSpec {
+    uid: u32,
+    gid: u32,
+    username: String,
+    home_dir: String,
+}
+
+#[cfg(unix)]
+fn resolve_unix_user(shell_user: Option<&str>) -> Option<UnixUserSpec> {
+    use std::ffi::{CStr, CString};
+    let username = shell_user.map(str::trim).filter(|u| !u.is_empty())?;
+    let c_name = CString::new(username).ok()?;
+    unsafe {
+        let pw = libc::getpwnam(c_name.as_ptr());
+        if pw.is_null() {
+            tracing::warn!("Configured shell_user '{}' not found in /etc/passwd", username);
+            return None;
         }
+        let home_dir = if (*pw).pw_dir.is_null() {
+            "/tmp".to_string()
+        } else {
+            CStr::from_ptr((*pw).pw_dir)
+                .to_string_lossy()
+                .trim()
+                .to_string()
+        };
+        let resolved_home = if home_dir.is_empty() {
+            "/tmp".to_string()
+        } else {
+            home_dir
+        };
+        Some(UnixUserSpec {
+            uid: (*pw).pw_uid,
+            gid: (*pw).pw_gid,
+            username: username.to_string(),
+            home_dir: resolved_home,
+        })
     }
 }
 
@@ -157,33 +180,57 @@ pub async fn exec_shell(
     stream_tx: Option<mpsc::Sender<StreamOutputChunk>>,
 ) -> Result<ShellExecData, String> {
     let start = Instant::now();
-    let sanitized_env = guard.sanitize_env(params.env_extra.as_ref());
+    #[allow(unused_mut)]
+    let mut sanitized_env = guard.sanitize_env(params.env_extra.as_ref());
 
     #[cfg(unix)]
-    let mut cmd = {
+    let (mut cmd, default_cwd) = {
         let mut c = Command::new("/bin/bash");
-        c.arg("-lc").arg(&params.command);
-        apply_unix_user(&mut c, shell_user);
-        c
+        // Non-login, non-interactive clean bash: never sources /root/.bash_profile or ~/.bashrc
+        c.arg("--noprofile")
+            .arg("--norc")
+            .arg("-c")
+            .arg(&params.command);
+
+        let user_spec = resolve_unix_user(shell_user);
+        let fallback_cwd = if let Some(ref u) = user_spec {
+            c.uid(u.uid);
+            c.gid(u.gid);
+            sanitized_env.insert("HOME".to_string(), u.home_dir.clone());
+            sanitized_env.insert("USER".to_string(), u.username.clone());
+            sanitized_env.insert("LOGNAME".to_string(), u.username.clone());
+            sanitized_env.insert("SHELL".to_string(), "/bin/bash".to_string());
+            if std::path::Path::new(&u.home_dir).is_dir() {
+                Some(u.home_dir.clone())
+            } else {
+                Some("/tmp".to_string())
+            }
+        } else {
+            None
+        };
+        sanitized_env
+            .entry("PATH".to_string())
+            .or_insert_with(|| "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".to_string());
+        (c, fallback_cwd)
     };
 
     #[cfg(windows)]
-    let mut cmd = {
+    let (mut cmd, default_cwd): (Command, Option<String>) = {
         let _ = shell_user;
         let mut c = Command::new("powershell");
         c.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
             .arg(&params.command);
-        c
+        (c, None)
     };
 
     cmd.env_clear();
     cmd.envs(&sanitized_env);
-    if let Some(cwd) = &params.cwd {
-        if !cwd.trim().is_empty() {
-            cmd.current_dir(cwd);
-        }
+    if let Some(cwd) = params.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.current_dir(cwd);
+    } else if let Some(cwd) = default_cwd {
+        cmd.current_dir(cwd);
     }
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());

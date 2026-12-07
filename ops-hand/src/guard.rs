@@ -1,4 +1,4 @@
-use crate::config::{HandConfig, L3RuleConfig};
+use crate::config::{HandConfig, L3RuleConfig, hmac_secret_fingerprint, normalize_secret};
 use crate::protocol::canonical_json;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -39,6 +39,7 @@ struct CompiledRule {
 
 pub struct SecurityGuard {
     hmac_secret: Vec<u8>,
+    hmac_secret_fp: String,
     rules: Vec<CompiledRule>,
     blocked_paths: Vec<String>,
     stripped_env_prefixes: Vec<String>,
@@ -63,8 +64,12 @@ impl SecurityGuard {
             })
             .collect();
 
+        let clean_secret = normalize_secret(&cfg.hmac_secret);
+        let hmac_secret_fp = hmac_secret_fingerprint(&clean_secret);
+
         Self {
-            hmac_secret: cfg.hmac_secret.as_bytes().to_vec(),
+            hmac_secret: clean_secret.into_bytes(),
+            hmac_secret_fp,
             rules,
             blocked_paths: cfg.blocked_paths.clone(),
             stripped_env_prefixes: cfg
@@ -174,7 +179,7 @@ impl SecurityGuard {
         expected_action: &str,
         params: &Value,
     ) -> Result<(), String> {
-        let parts: Vec<&str> = token.split('.').collect();
+        let parts: Vec<&str> = token.trim().split('.').collect();
         if parts.len() != 2 {
             return Err("Malformed approval token format".to_string());
         }
@@ -187,8 +192,12 @@ impl SecurityGuard {
         let mut mac = HmacSha256::new_from_slice(&self.hmac_secret)
             .map_err(|_| "HMAC secret initialization error".to_string())?;
         mac.update(payload_b64.as_bytes());
-        mac.verify_slice(&provided_sig)
-            .map_err(|_| "HMAC signature verification failed".to_string())?;
+        mac.verify_slice(&provided_sig).map_err(|_| {
+            format!(
+                "HMAC signature verification failed (ops-hand secret_fp={}; verify HAND_HMAC_SECRET in /etc/my-agent/brain.env matches hmac_secret in /etc/my-agent/hand.toml and restart both services)",
+                self.hmac_secret_fp
+            )
+        })?;
 
         let payload_bytes = URL_SAFE_NO_PAD
             .decode(payload_b64)
@@ -377,5 +386,79 @@ mod tests {
         assert!(guard.is_secret_env("X_API_SECRET"));
         assert!(!guard.is_secret_env("PATH"));
         assert!(!guard.is_secret_env("HOME"));
+    }
+
+    #[test]
+    fn allows_consecutive_echo_and_readonly_ops_hand_inspection_but_blocks_tamper() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+        for i in 1..=5 {
+            assert_eq!(
+                guard.check_request("shell.exec", &json!({ "command": format!("echo {}", i) }), None),
+                GuardDecision::Allowed
+            );
+        }
+
+        // Read-only status inspection must NOT false-trigger L3 ops_hand_tamper
+        assert_eq!(
+            guard.check_request(
+                "shell.exec",
+                &json!({ "command": "systemctl status ops-hand.service --no-pager" }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+        assert_eq!(
+            guard.check_request(
+                "shell.exec",
+                &json!({ "command": "ls -la /opt/my-agent/bin/ops-hand" }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+
+        // Mutating ops-hand actions MUST still require L3 approval
+        assert!(matches!(
+            guard.check_request(
+                "shell.exec",
+                &json!({ "command": "systemctl stop ops-hand.service" }),
+                None
+            ),
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "ops_hand_tamper"
+        ));
+        assert!(matches!(
+            guard.check_request(
+                "shell.exec",
+                &json!({ "command": "rm -f /opt/my-agent/bin/ops-hand" }),
+                None
+            ),
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "ops_hand_tamper"
+        ));
+    }
+
+    #[test]
+    fn normalizes_hmac_secret_and_reports_diagnostic_fingerprint_on_mismatch() {
+        let mut cfg = HandConfig::default();
+        cfg.hmac_secret = "  \"quoted-shared-secret-123\" \r\n".to_string();
+        let guard = SecurityGuard::from_config(&cfg);
+        let params = json!({ "command": "ufw allow 80/tcp" });
+        let payload = HmacTokenPayload {
+            req_id: "req_norm".to_string(),
+            action: "shell.exec".to_string(),
+            params_sha256: SecurityGuard::params_sha256(&params),
+            exp: Utc::now().timestamp() + 60,
+            nonce: "nonce_norm_0001".to_string(),
+        };
+        let valid_token = sign_token("quoted-shared-secret-123", &payload);
+        assert_eq!(
+            guard.check_request("shell.exec", &params, Some(&valid_token)),
+            GuardDecision::Allowed
+        );
+
+        let wrong_token = sign_token("different-secret", &payload);
+        let err = guard.check_request("shell.exec", &params, Some(&wrong_token));
+        assert!(matches!(
+            err,
+            GuardDecision::InvalidToken { ref message } if message.contains("ops-hand secret_fp=")
+        ));
     }
 }

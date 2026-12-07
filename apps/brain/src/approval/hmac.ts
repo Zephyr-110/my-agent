@@ -11,6 +11,10 @@ export function computeParamsSha256(params: Record<string, unknown>): string {
   return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
+export function hmacSecretFingerprint(secret: string): string {
+  return crypto.createHash('sha256').update(secret.trim(), 'utf8').digest('hex').slice(0, 8);
+}
+
 export function signApprovalToken(input: {
   secret: string;
   reqId: string;

@@ -4,7 +4,7 @@ import type { TaskMode, UdsAction } from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
-import { computeParamsSha256 } from '../approval/hmac.js';
+import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
 import { maybeCompactSession } from '../memory/compaction.js';
@@ -14,9 +14,26 @@ import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
 
-const MAIN_MAX_STEPS = 8;
-const SUBAGENT_MAX_STEPS = 15;
+const DEFAULT_MAIN_MAX_STEPS = 24;
+const DEFAULT_SUBAGENT_MAX_STEPS = 30;
 const SAME_ERROR_CIRCUIT_THRESHOLD = 3;
+const CONTINUE_PROMPT_REGEX = /^(继续|继续吧|继续跑|接着查|接着做|续跑|continue|resume)[。！!.\s]*$/i;
+
+export interface RuntimeEngineOptions {
+  mainMaxSteps?: number;
+  subagentMaxSteps?: number;
+  handHmacSecret?: string;
+}
+
+function isHmacOrTokenFailure(msg: string): boolean {
+  return /INVALID_TOKEN|HMAC signature verification failed|Malformed approval token|params_sha256 mismatch/i.test(
+    msg
+  );
+}
+
+function isHandTransportFailure(msg: string): boolean {
+  return /ops-hand 未启动|ops-hand 请求超时|ops-hand 连接异常|ops-hand closed connection/i.test(msg);
+}
 
 interface RecordedToolCall {
   tool: string;
@@ -52,6 +69,7 @@ interface TaskCheckpoint {
   completedToolResults?: ToolResultPartItem[];
   remainingToolCalls?: QueuedToolCall[];
   recordedToolCalls?: RecordedToolCall[];
+  stepLimitReached?: boolean;
 }
 
 interface RestoredTurnState {
@@ -74,6 +92,9 @@ class ApprovalPauseSignal extends Error {
 export class RuntimeEngine {
   public readonly subagentSemaphore = new AsyncSemaphore(3);
   private readonly runningControllers = new Map<string, AbortController>();
+  private readonly mainMaxSteps: number;
+  private readonly subagentMaxSteps: number;
+  private readonly handHmacFp: string;
 
   constructor(
     private readonly db: AgentDatabase,
@@ -83,14 +104,21 @@ export class RuntimeEngine {
     private readonly approvals: ApprovalService,
     private readonly pet: PetPersonaService,
     private readonly notify: NotifyAdapter,
-    private readonly wsHub: WsHub
+    private readonly wsHub: WsHub,
+    options: RuntimeEngineOptions = {}
   ) {
+    this.mainMaxSteps = options.mainMaxSteps ?? DEFAULT_MAIN_MAX_STEPS;
+    this.subagentMaxSteps = options.subagentMaxSteps ?? DEFAULT_SUBAGENT_MAX_STEPS;
+    this.handHmacFp = options.handHmacSecret
+      ? hmacSecretFingerprint(options.handHmacSecret)
+      : 'unknown';
     this.approvals.setTaskResumeHandler((input) => this.resumeTaskAfterApproval(input));
   }
 
   /**
    * Entrypoint for user messages posted to a session.
    * Creates the user message + task immediately and kicks off the async loop.
+   * If user sends "继续" after a step-limit pause, automatically resumes from saved checkpoint!
    */
   enqueueUserMessage(input: {
     sessionId: string;
@@ -101,14 +129,30 @@ export class RuntimeEngine {
       throw new Error(`Session "${input.sessionId}" not found`);
     }
 
+    const prevTask = this.db.getLatestTaskRecord(session.id);
+
     const msg = this.db.addMessage({
       sessionId: session.id,
       role: 'user',
       content: input.content,
     });
 
+    if (prevTask?.checkpoint_json && CONTINUE_PROMPT_REGEX.test(input.content.trim())) {
+      try {
+        const cp = JSON.parse(prevTask.checkpoint_json) as TaskCheckpoint;
+        if (cp.stepLimitReached && Array.isArray(cp.messages) && cp.messages.length > 0) {
+          const resumed = this.resumeStepLimitedTask(prevTask.id, input.content);
+          if (resumed) {
+            return { messageId: msg.id, taskId: resumed.id };
+          }
+        }
+      } catch {
+        // fallback to normal new task
+      }
+    }
+
     const mode: TaskMode = session.kind === 'pet' ? 'pet_social' : 'ops';
-    const maxSteps = session.kind === 'subagent' ? SUBAGENT_MAX_STEPS : MAIN_MAX_STEPS;
+    const maxSteps = session.kind === 'subagent' ? this.subagentMaxSteps : this.mainMaxSteps;
 
     const task = this.db.createTask({
       sessionId: session.id,
@@ -125,7 +169,39 @@ export class RuntimeEngine {
   }
 
   /**
-   * Spawns a background sub-agent with isolated context and 15-step budget.
+   * Resumes a task that previously paused at its step limit with a fresh step budget.
+   */
+  resumeStepLimitedTask(taskId: string, continuationPrompt = '请继续刚才未完成的排查与总结。'): TaskRecord | null {
+    const task = this.db.getTask(taskId);
+    if (!task || !task.checkpoint_json) return null;
+
+    let cp: TaskCheckpoint;
+    try {
+      cp = JSON.parse(task.checkpoint_json) as TaskCheckpoint;
+    } catch {
+      return null;
+    }
+    if (!cp.stepLimitReached || !Array.isArray(cp.messages)) return null;
+
+    const extraBudget = task.max_steps >= this.subagentMaxSteps ? this.subagentMaxSteps : this.mainMaxSteps;
+    const nextMaxSteps = task.step_count + extraBudget;
+    const resumedMessages: ModelMessage[] = [
+      ...cp.messages,
+      { role: 'user', content: continuationPrompt },
+    ];
+    const updated = this.db.updateTask(task.id, {
+      status: 'PENDING',
+      max_steps: nextMaxSteps,
+      checkpoint_json: null,
+      result_summary: null,
+    })!;
+    this.broadcastTaskStatus(updated, `Resuming task (budget extended to ${nextMaxSteps} steps)`);
+    void this.executeTask(updated.id, resumedMessages, cp.recordedToolCalls ?? []);
+    return updated;
+  }
+
+  /**
+   * Spawns a background sub-agent with isolated context and configurable step budget.
    */
   spawnSubagentTask(input: {
     parentTaskId: string;
@@ -148,18 +224,29 @@ export class RuntimeEngine {
       parentTaskId: input.parentTaskId,
       mode,
       goal: input.goal,
-      maxSteps: SUBAGENT_MAX_STEPS,
+      maxSteps: this.subagentMaxSteps,
       status: 'PENDING',
     });
 
     void this.subagentSemaphore.runExclusive(async () => {
-      await this.executeTask(task.id);
+      try {
+        await this.executeTask(task.id);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.db.updateTask(task.id, {
+          status: 'FAILED',
+          result_summary: `后台任务异常终止：${errMsg}`,
+        });
+      }
       const finished = this.db.getTask(task.id);
-      if (finished && finished.result_summary) {
+      if (finished) {
+        const body =
+          finished.result_summary ||
+          (finished.status === 'FAILED' ? '后台任务因工具执行失败而中止。' : '（已完成）');
         this.db.addMessage({
           sessionId: input.parentSessionId,
           role: 'assistant',
-          content: `[后台任务 ${task.id} (${finished.status})]\n${finished.result_summary}`,
+          content: `[后台任务 ${task.id} (${finished.status})]\n${body}`,
         });
       }
     });
@@ -498,18 +585,39 @@ export class RuntimeEngine {
 
         const currentTask = this.db.getTask(task.id)!;
         if (currentTask.step_count >= currentTask.max_steps) {
-          const msg = `达到步数硬上限 (${currentTask.max_steps} 步)，已安全中止循环防止失控。`;
+          const summaryText = await this.summarizeAtStepLimit({
+            role,
+            systemPrompt,
+            messages,
+            recordedToolCalls,
+            maxSteps: currentTask.max_steps,
+            abortSignal: controller.signal,
+          });
+          const fullReply = `${summaryText}\n\n---\n> 已达到本轮工具步数上限（${currentTask.max_steps} 步），以上为已完成部分的摘要。回复 **「继续」** 即可接着当前进度续跑。`;
+          const stepCp: TaskCheckpoint = {
+            messages,
+            recordedToolCalls,
+            stepLimitReached: true,
+          };
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
-            content: msg,
+            content: fullReply,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
           });
-          const failed = this.db.updateTask(task.id, {
-            status: 'FAILED',
-            result_summary: msg,
+          this.wsHub.broadcast({
+            type: 'chat.delta',
+            payload: { session_id: task.session_id, task_id: task.id, delta_text: fullReply },
+          });
+          const pausedSummary = this.db.updateTask(task.id, {
+            status: 'COMPLETED',
+            checkpoint_json: JSON.stringify(stepCp),
+            result_summary: summaryText.slice(0, 500),
           })!;
-          this.broadcastTaskStatus(failed, msg);
+          this.broadcastTaskStatus(
+            pausedSummary,
+            `Step limit (${currentTask.max_steps}) reached — summary delivered, reply "继续" to resume`
+          );
           return;
         }
 
@@ -533,22 +641,38 @@ export class RuntimeEngine {
         finalText = stepResult.text;
 
         if (stepResult.toolCalls.length === 0) {
+          const allToolsFailed =
+            recordedToolCalls.length > 0 &&
+            recordedToolCalls.every((t) => t.status === 'error');
+          const hadFatalHandErr = recordedToolCalls.some(
+            (t) =>
+              t.status === 'error' &&
+              (isHmacOrTokenFailure(t.summary) || isHandTransportFailure(t.summary))
+          );
+          const finalStatus =
+            hadFatalHandErr || (allToolsFailed && session.kind === 'subagent')
+              ? 'FAILED'
+              : 'COMPLETED';
+
           // Final assistant response
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
-            content: finalText || '（已完成）',
+            content: finalText || (finalStatus === 'FAILED' ? '工具执行全部失败，任务中止。' : '（已完成）'),
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
           });
-          const completed = this.db.updateTask(task.id, {
-            status: 'COMPLETED',
+          const finished = this.db.updateTask(task.id, {
+            status: finalStatus,
             result_summary: finalText.slice(0, 500),
             checkpoint_json: null,
           })!;
-          this.broadcastTaskStatus(completed, 'Completed');
+          this.broadcastTaskStatus(
+            finished,
+            finalStatus === 'FAILED' ? 'Failed due to tool errors' : 'Completed'
+          );
 
           // Feed sanitized work snippet to electronic pet pool & run L2 compaction check
-          if (!isPetMode && finalText.length > 20) {
+          if (finalStatus === 'COMPLETED' && !isPetMode && finalText.length > 20) {
             const snippet = buildPetSliceFromWork(`${task.goal} -> ${finalText.slice(0, 140)}`);
             if (snippet) {
               this.db.addPetSnippet({ sourceRef: `task:${task.id}`, content: snippet });
@@ -743,13 +867,17 @@ export class RuntimeEngine {
           return { stopped: true };
         }
 
-        // Repeated-error circuit breaker check
-        const errMsg = err instanceof Error ? err.message : String(err);
+        // Repeated-error & fatal ops-hand infrastructure circuit breaker
+        const rawErrMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = isHmacOrTokenFailure(rawErrMsg)
+          ? `${rawErrMsg} [brain secret_fp=${this.handHmacFp}]`
+          : rawErrMsg;
+
         recordedToolCalls.push({
           tool: tc.toolName,
           input: tc.input,
           status: 'error',
-          summary: errMsg.slice(0, 160),
+          summary: errMsg.slice(0, 220),
         });
         const sig = `${tc.toolName}:${errMsg.slice(0, 120)}`;
         const snap = this.db.getTask(task.id)!;
@@ -763,17 +891,32 @@ export class RuntimeEngine {
             task_id: task.id,
             tool: tc.toolName,
             status: 'error',
-            summary: errMsg.slice(0, 160),
+            summary: errMsg.slice(0, 220),
           },
         });
 
-        if (count >= SAME_ERROR_CIRCUIT_THRESHOLD) {
-          const breakerMsg = `触发重复报错熔断（连续 ${count} 次相同错误 \`${sig}\`），已中止任务并告警。`;
+        const fatalHmac = isHmacOrTokenFailure(rawErrMsg);
+        const fatalHandOffline = isHandTransportFailure(rawErrMsg);
+        const shouldTripBreaker =
+          fatalHmac ||
+          (fatalHandOffline && count >= 2) ||
+          count >= SAME_ERROR_CIRCUIT_THRESHOLD;
+
+        if (shouldTripBreaker) {
+          const breakerMsg = fatalHmac
+            ? `\`ops-hand\` HMAC 鉴权失败，已立即中止任务避免空转：${errMsg}`
+            : fatalHandOffline
+              ? `\`ops-hand\` 连续不可达，已中止任务避免空转：${errMsg}`
+              : `触发重复报错熔断（连续 ${count} 次相同错误 \`${sig}\`），已中止任务并告警。`;
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
             content: breakerMsg,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+          });
+          this.wsHub.broadcast({
+            type: 'chat.delta',
+            payload: { session_id: task.session_id, task_id: task.id, delta_text: breakerMsg },
           });
           const failed = this.db.updateTask(task.id, {
             status: 'FAILED',
@@ -781,7 +924,7 @@ export class RuntimeEngine {
           })!;
           this.broadcastTaskStatus(failed, breakerMsg);
           void this.notify.send({
-            title: '[熔断告警] 任务重复报错中止',
+            title: fatalHmac ? '[鉴权失败] ops-hand HMAC 异常' : '[熔断告警] 任务重复报错中止',
             message: breakerMsg,
             priority: 4,
             tags: ['rotating_light'],
@@ -986,9 +1129,13 @@ export class RuntimeEngine {
       }),
     });
     executors.exec_shell = async (input, toolCallId) => {
+      const cleanCwd =
+        typeof input.cwd === 'string' && input.cwd.trim().length > 0
+          ? input.cwd.trim()
+          : undefined;
       const params: Record<string, unknown> = {
         command: String(input.command),
-        ...(typeof input.cwd === 'string' ? { cwd: input.cwd } : {}),
+        ...(cleanCwd ? { cwd: cleanCwd } : {}),
       };
       const resp = await this.hand.execShell(
         params as { command: string; cwd?: string },
@@ -1019,7 +1166,8 @@ export class RuntimeEngine {
         });
       }
       if (!resp.ok) {
-        throw new Error(resp.error?.message ?? 'shell.exec failed');
+        const codePrefix = resp.error?.code ? `${resp.error.code}: ` : '';
+        throw new Error(`${codePrefix}${resp.error?.message ?? 'shell.exec failed'}`);
       }
       return resp.data;
     };
@@ -1109,6 +1257,40 @@ export class RuntimeEngine {
     };
 
     return { tools, executors };
+  }
+
+  private async summarizeAtStepLimit(input: {
+    role: 'main_ops' | 'fast_worker' | 'memory_dream' | 'pet_social';
+    systemPrompt: string;
+    messages: ModelMessage[];
+    recordedToolCalls: RecordedToolCall[];
+    maxSteps: number;
+    abortSignal: AbortSignal;
+  }): Promise<string> {
+    try {
+      const res = await this.llm.generateTextForRole(input.role, {
+        system: input.systemPrompt,
+        messages: [
+          ...input.messages,
+          {
+            role: 'user',
+            content: `本轮已执行 ${input.maxSteps} 次工具调用并达到步数上限。请立刻停止调用工具，仅基于已收集的结果用简洁清晰的中文输出：1）已完成事项与关键发现；2）尚未完成的事项与下一步建议。`,
+          },
+        ],
+        abortSignal: input.abortSignal,
+      });
+      if (res.text.trim()) return res.text.trim();
+    } catch {
+      // Deterministic fallback below
+    }
+
+    const lines = input.recordedToolCalls
+      .slice(-10)
+      .map((t, idx) => `${idx + 1}. \`${t.tool}\`（${t.status}）：${t.summary}`);
+    return (
+      `### 已完成步骤摘要（共 ${input.recordedToolCalls.length} 次工具调用）\n` +
+      (lines.length > 0 ? lines.join('\n') : '- 本轮尚未产生可展示的工具结果。')
+    );
   }
 
   private broadcastTaskStatus(task: TaskRecord, summary: string): void {

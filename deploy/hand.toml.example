@@ -1,11 +1,13 @@
 # Copy to /etc/my-agent/hand.toml (chmod 0600, owned by root:root)
-# Recommended Linux user & permission setup for kernel-enforced secret isolation:
+# Permission Model (Option B — Strict IPC Isolation):
 #   useradd -r -s /usr/sbin/nologin agent-brain
 #   useradd -m -s /bin/bash agent-ops
 #   chown root:root /etc/my-agent/hand.toml && chmod 0600 /etc/my-agent/hand.toml
 #   chown root:agent-brain /etc/my-agent/brain.env && chmod 0640 /etc/my-agent/brain.env
 # Because agent-ops is neither root nor in group agent-brain, the Linux kernel physically
-# denies shell.exec from reading brain.env or hand.toml even via globs/symlinks/scripts.
+# denies shell.exec from reading brain.env/hand.toml or touching /run/my-agent/hand.sock
+# (root:agent-brain 0750/0660). Shell commands run with `/bin/bash --noprofile --norc -c`
+# and HOME set to agent-ops's own home directory (/home/agent-ops).
 
 socket_path = "/run/my-agent/hand.sock"
 socket_mode = 432 # 0660

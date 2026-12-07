@@ -5,6 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+# Permission Model (Option B — Strict IPC Isolation):
+#   /run/my-agent (root:agent-brain 0750) and /run/my-agent/hand.sock (0660) are
+#   exclusively for agent-brain <-> ops-hand IPC. The shell_user (agent-ops) MUST NOT
+#   belong to group agent-brain, ensuring shell commands can neither read brain.env
+#   (root:agent-brain 0640) nor bypass agent-brain by dialing hand.sock directly.
 User=root
 Group=agent-brain
 RuntimeDirectory=my-agent

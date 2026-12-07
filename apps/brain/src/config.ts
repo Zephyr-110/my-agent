@@ -23,7 +23,27 @@ export interface BrainConfig {
   douyinCliBin: string;
   heartbeatIntervalMs: number;
   dreamHourLocal: number;
+  mainMaxSteps: number;
+  subagentMaxSteps: number;
   uiDistDir: string | null;
+}
+
+function normalizeSecretValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function parseStepLimit(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 4) return fallback;
+  return Math.min(100, Math.floor(n));
 }
 
 export function loadEnvFile(filePath: string): void {
@@ -154,14 +174,13 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
           ? '\\\\.\\pipe\\my-agent-hand'
           : '/run/my-agent/hand.sock')),
     handTcpAddr,
-    masterToken: (
-      overrides.masterToken ??
-      (process.env.MASTER_TOKEN || 'dev-master-token')
-    ).trim(),
-    handHmacSecret: (
+    masterToken: normalizeSecretValue(
+      overrides.masterToken ?? (process.env.MASTER_TOKEN || 'dev-master-token')
+    ),
+    handHmacSecret: normalizeSecretValue(
       overrides.handHmacSecret ??
-      (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me')
-    ).trim(),
+        (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me')
+    ),
     ntfyUrl: overrides.ntfyUrl ?? (process.env.NTFY_URL || null),
     ntfyTopic: overrides.ntfyTopic ?? (process.env.NTFY_TOPIC || null),
     ntfyToken: overrides.ntfyToken ?? (process.env.NTFY_TOKEN || null),
@@ -174,6 +193,10 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
       Number(process.env.HEARTBEAT_INTERVAL_MS || 60_000),
     dreamHourLocal:
       overrides.dreamHourLocal ?? Number(process.env.DREAM_HOUR_LOCAL || 3),
+    mainMaxSteps:
+      overrides.mainMaxSteps ?? parseStepLimit(process.env.MAIN_MAX_STEPS, 24),
+    subagentMaxSteps:
+      overrides.subagentMaxSteps ?? parseStepLimit(process.env.SUBAGENT_MAX_STEPS, 30),
     uiDistDir: overrides.uiDistDir ?? (process.env.UI_DIST_DIR || null),
   };
 }

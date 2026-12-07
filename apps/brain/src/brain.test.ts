@@ -767,4 +767,154 @@ describe('@my-agent/brain core architecture', () => {
       offlineHand.call('sys.metrics', {}, { timeoutMs: 2000 })
     ).rejects.toThrow('ops-hand 未启动（127.0.0.1:19999），请运行 pnpm dev:hand 或 cargo run');
   });
+
+  it('runs 5 consecutive exec_shell calls without HMAC error, auto-updates INDEX.md on write_memory, summarizes & resumes at step limit, and fails fast on subagent hand error', async () => {
+    // 1. 5 consecutive exec_shell calls in the same session all succeed
+    let callIdx = 0;
+    const seenOutputs: string[] = [];
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      const lastToolMsg = [...input.messages].reverse().find((m) => m.role === 'tool');
+      if (lastToolMsg && Array.isArray(lastToolMsg.content)) {
+        const part = lastToolMsg.content[0] as { output?: { value?: { stdout?: string } } };
+        if (part?.output?.value?.stdout) seenOutputs.push(part.output.value.stdout);
+      }
+      if (callIdx < 5) {
+        callIdx += 1;
+        return {
+          text: '',
+          toolCalls: [
+            { toolCallId: `tc_echo_${callIdx}`, toolName: 'exec_shell', input: { command: `echo ${callIdx}` } },
+          ],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      }
+      return {
+        text: '连续 5 次 echo 全部成功！',
+        toolCalls: [],
+        providerId: 'mock',
+        modelId: 'mock',
+      };
+    };
+
+    const echoEnq = ctx.runtime.enqueueUserMessage({
+      sessionId: 'sess_main',
+      content: '连续跑 5 次 echo 1 到 echo 5',
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(ctx.db.getTask(echoEnq.taskId)?.status).toBe('COMPLETED');
+    expect(ctx.db.getTask(echoEnq.taskId)?.max_steps).toBe(24);
+    expect(seenOutputs).toEqual([
+      'executed: echo 1',
+      'executed: echo 2',
+      'executed: echo 3',
+      'executed: echo 4',
+      'executed: echo 5',
+    ]);
+
+    // 2. write_memory immediately updates memories/INDEX.md
+    ctx.vault.writeMemory('ops/smoke-ticket.md', '# Smoke Ticket #42\n\nAll checks passed.\n');
+    const updatedIndex = ctx.vault.readMemory('INDEX.md');
+    expect(updatedIndex).toContain('`ops/smoke-ticket.md` — Smoke Ticket #42');
+
+    // 3. Configurable step limit summarizes gracefully and resumes on "继续"
+    const capDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-stepcap-test-'));
+    const capCtx = bootstrapBrain(
+      {
+        dataDir: capDir,
+        dbPath: path.join(capDir, 'agent.db'),
+        memoriesDir: path.join(capDir, 'memories'),
+        skillsDir: path.join(capDir, 'skills'),
+        mediaTmpDir: path.join(capDir, 'media_tmp'),
+        brainEnvPath: path.join(capDir, 'brain.env'),
+        masterToken,
+        handHmacSecret: hmacSecret,
+        mainMaxSteps: 4,
+      },
+      mockHand
+    );
+    try {
+      let stepTurns = 0;
+      capCtx.llm.hasConfiguredRole = () => true;
+      capCtx.llm.generateTextForRole = async () => ({
+        text: '已完成前 4 步只读检查，发现基础服务正常，还剩最后 1 步。',
+        providerId: 'mock',
+        modelId: 'mock',
+      });
+      capCtx.llm.streamSingleStep = async () => {
+        stepTurns += 1;
+        if (stepTurns <= 5) {
+          return {
+            text: '',
+            toolCalls: [
+              {
+                toolCallId: `cap_tc_${stepTurns}`,
+                toolName: 'exec_shell',
+                input: { command: `echo step-${stepTurns}` },
+              },
+            ],
+            providerId: 'mock',
+            modelId: 'mock',
+          };
+        }
+        return { text: '续跑后全部收尾完成！', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+      };
+
+      const capEnq = capCtx.runtime.enqueueUserMessage({
+        sessionId: 'sess_main',
+        content: '执行多步检查',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const paused = capCtx.db.getTask(capEnq.taskId);
+      expect(paused?.status).toBe('COMPLETED');
+      expect(paused?.checkpoint_json).toContain('"stepLimitReached":true');
+      const msgsAfterCap = capCtx.db.listMessages('sess_main', 10);
+      expect(msgsAfterCap[msgsAfterCap.length - 1]?.content).toContain('回复 **「继续」**');
+
+      // Replying "继续" restores checkpoint and finishes remaining step
+      const contEnq = capCtx.runtime.enqueueUserMessage({
+        sessionId: 'sess_main',
+        content: '继续',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(contEnq.taskId).toBe(capEnq.taskId);
+      expect(capCtx.db.getTask(capEnq.taskId)?.max_steps).toBe(8);
+      const msgsAfterResume = capCtx.db.listMessages('sess_main', 10);
+      expect(msgsAfterResume[msgsAfterResume.length - 1]?.content).toContain('续跑后全部收尾完成');
+
+      // 4. Subagent fails fast (FAILED, never COMPLETED) on ops-hand INVALID_TOKEN error
+      const origExec = capCtx.hand.execShell;
+      capCtx.hand.execShell = async () => ({
+        id: 'req_bad_hmac',
+        ok: false,
+        requires_approval: false,
+        data: null,
+        error: { code: 'INVALID_TOKEN', message: 'HMAC signature verification failed' },
+      });
+      let subTurns = 0;
+      capCtx.llm.streamSingleStep = async () => {
+        subTurns += 1;
+        return {
+          text: '',
+          toolCalls: [{ toolCallId: `sub_tc_${subTurns}`, toolName: 'exec_shell', input: { command: 'whoami' } }],
+          providerId: 'mock',
+          modelId: 'mock',
+        };
+      };
+      const sub = capCtx.runtime.spawnSubagentTask({
+        parentTaskId: capEnq.taskId,
+        parentSessionId: 'sess_main',
+        goal: '后台检查主机',
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(capCtx.db.getTask(sub.taskId)?.status).toBe('FAILED');
+      expect(subTurns).toBe(1); // Tripped immediately on 1st HMAC failure — zero token spin!
+      capCtx.hand.execShell = origExec;
+    } finally {
+      capCtx.heartbeat.stop();
+      capCtx.db.close();
+      fs.rmSync(capDir, { recursive: true, force: true });
+    }
+  });
 });

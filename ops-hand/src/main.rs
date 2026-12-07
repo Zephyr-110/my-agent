@@ -5,7 +5,7 @@ mod server;
 mod shell;
 mod watchdog;
 
-use config::HandConfig;
+use config::{HandConfig, hmac_secret_fingerprint};
 use server::{HandServerState, run_server};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,7 +33,30 @@ async fn main() {
             }
         });
 
-    let cfg = HandConfig::load(config_path.as_deref());
+    let cfg = match HandConfig::load(config_path.as_deref()) {
+        Ok(c) => c,
+        Err(err) => {
+            tracing::error!("Fatal config error: {}", err);
+            std::process::exit(1);
+        }
+    };
+
+    let secret_fp = hmac_secret_fingerprint(&cfg.hmac_secret);
+    tracing::info!(
+        "ops-hand initialized (config={}, shell_user={}, hmac_secret_fp={})",
+        config_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "<default>".to_string()),
+        cfg.shell_user.as_deref().unwrap_or("<current-user>"),
+        secret_fp
+    );
+    if cfg.hmac_secret.starts_with("REPLACE_WITH_") {
+        tracing::warn!(
+            "ops-hand hmac_secret is still a placeholder! Update /etc/my-agent/hand.toml to match /etc/my-agent/brain.env HAND_HMAC_SECRET."
+        );
+    }
+
     #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 && cfg.shell_user.as_deref().unwrap_or("").trim().is_empty() {
         tracing::warn!(

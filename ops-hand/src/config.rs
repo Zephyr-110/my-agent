@@ -1,5 +1,24 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::Path;
+
+pub fn normalize_secret(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        return trimmed[1..trimmed.len() - 1].trim().to_string();
+    }
+    trimmed.to_string()
+}
+
+pub fn hmac_secret_fingerprint(secret: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(secret.as_bytes());
+    let full = hex::encode(hasher.finalize());
+    full[..8].to_string()
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct L3RuleConfig {
@@ -136,8 +155,8 @@ pub fn default_l3_rules() -> Vec<L3RuleConfig> {
         },
         L3RuleConfig {
             name: "ops_hand_tamper".to_string(),
-            pattern: r"(?i)(/opt/my-agent/bin/ops-hand|ops-hand\.service|systemctl\s+(stop|disable|mask)\s+ops-hand)".to_string(),
-            description: "Modifying or stopping ops-hand daemon or service definition".to_string(),
+            pattern: r"(?i)(systemctl\s+(stop|disable|mask|kill|edit|revert|restart|reload)\s+ops-hand(\.service)?|\b(rm|mv|cp|install|chmod|chown|truncate|tee|sed\s+-i)\b[^\n]*(/opt/my-agent/bin/ops-hand|ops-hand\.service)|>\s*[^\s]*(/opt/my-agent/bin/ops-hand|ops-hand\.service))".to_string(),
+            description: "Modifying, stopping, or restarting ops-hand daemon or service definition".to_string(),
         },
         L3RuleConfig {
             name: "secret_file_access".to_string(),
@@ -153,37 +172,37 @@ pub fn default_l3_rules() -> Vec<L3RuleConfig> {
 }
 
 impl HandConfig {
-    pub fn load(path: Option<&Path>) -> Self {
+    pub fn load(path: Option<&Path>) -> Result<Self, String> {
         let mut cfg = if let Some(p) = path {
-            match std::fs::read_to_string(p) {
-                Ok(raw) => toml::from_str::<HandConfig>(&raw).unwrap_or_else(|err| {
-                    tracing::error!("Failed to parse config {}: {}, falling back to defaults", p.display(), err);
-                    HandConfig::default()
-                }),
-                Err(_) => HandConfig::default(),
-            }
+            let raw = std::fs::read_to_string(p)
+                .map_err(|err| format!("Failed to read config {}: {}", p.display(), err))?;
+            toml::from_str::<HandConfig>(&raw)
+                .map_err(|err| format!("Failed to parse TOML config {}: {}", p.display(), err))?
         } else {
             HandConfig::default()
         };
 
         if let Ok(secret) = std::env::var("HAND_HMAC_SECRET") {
-            if !secret.trim().is_empty() {
-                cfg.hmac_secret = secret;
+            let cleaned = normalize_secret(&secret);
+            if !cleaned.is_empty() {
+                cfg.hmac_secret = cleaned;
             }
+        } else {
+            cfg.hmac_secret = normalize_secret(&cfg.hmac_secret);
         }
         if let Ok(sock) = std::env::var("HAND_SOCKET_PATH") {
             if !sock.trim().is_empty() {
-                cfg.socket_path = sock;
+                cfg.socket_path = sock.trim().to_string();
             }
         }
         if let Ok(tcp) = std::env::var("HAND_LISTEN_TCP") {
             if !tcp.trim().is_empty() {
-                cfg.listen_tcp = Some(tcp);
+                cfg.listen_tcp = Some(tcp.trim().to_string());
             }
         }
         if let Ok(url) = std::env::var("BRAIN_HEALTH_URL") {
             if !url.trim().is_empty() {
-                cfg.watchdog.brain_health_url = url;
+                cfg.watchdog.brain_health_url = url.trim().to_string();
             }
         }
         if let Ok(enabled) = std::env::var("WATCHDOG_ENABLED") {
@@ -191,25 +210,25 @@ impl HandConfig {
         }
         if let Ok(ntfy_url) = std::env::var("NTFY_URL") {
             if !ntfy_url.trim().is_empty() {
-                cfg.watchdog.ntfy_url = Some(ntfy_url);
+                cfg.watchdog.ntfy_url = Some(ntfy_url.trim().to_string());
             }
         }
         if let Ok(ntfy_topic) = std::env::var("NTFY_TOPIC") {
             if !ntfy_topic.trim().is_empty() {
-                cfg.watchdog.ntfy_topic = Some(ntfy_topic);
+                cfg.watchdog.ntfy_topic = Some(ntfy_topic.trim().to_string());
             }
         }
         if let Ok(ntfy_token) = std::env::var("NTFY_TOKEN") {
             if !ntfy_token.trim().is_empty() {
-                cfg.watchdog.ntfy_token = Some(ntfy_token);
+                cfg.watchdog.ntfy_token = Some(ntfy_token.trim().to_string());
             }
         }
         if let Ok(public_url) = std::env::var("PUBLIC_BASE_URL") {
             if !public_url.trim().is_empty() {
-                cfg.watchdog.public_base_url = Some(public_url);
+                cfg.watchdog.public_base_url = Some(public_url.trim().to_string());
             }
         }
 
-        cfg
+        Ok(cfg)
     }
 }

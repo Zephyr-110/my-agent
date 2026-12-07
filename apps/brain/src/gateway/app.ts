@@ -465,6 +465,21 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     return c.json({ ok: true, data: task });
   });
 
+  app.post('/api/chat/tasks/:taskId/resume', (c) => {
+    const taskId = c.req.param('taskId');
+    const task = deps.runtime.resumeStepLimitedTask(taskId);
+    if (!task) {
+      return c.json(
+        {
+          ok: false,
+          error: { code: 'NOT_FOUND', message: 'Task not found or has no resumable step-limit checkpoint' },
+        },
+        404
+      );
+    }
+    return c.json({ ok: true, data: task }, 202);
+  });
+
   // --- 2.3 Approvals ---
   app.get('/api/approvals', (c) => {
     const status = c.req.query('status') as ApprovalStatus | undefined;
