@@ -1,0 +1,25 @@
+{
+  "name": "my-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted Personal AI Agent (TypeScript Brain + Rust ops-hand + React/Capacitor UI)",
+  "scripts": {
+    "dev:brain": "pnpm --filter @my-agent/brain dev",
+    "dev:ui": "pnpm --filter @my-agent/ui dev",
+    "build": "pnpm --filter @my-agent/shared build && pnpm --filter @my-agent/brain build && pnpm --filter @my-agent/ui build",
+    "build:shared": "pnpm --filter @my-agent/shared build",
+    "build:brain": "pnpm --filter @my-agent/brain build",
+    "build:ui": "pnpm --filter @my-agent/ui build",
+    "typecheck": "pnpm --filter @my-agent/shared typecheck && pnpm --filter @my-agent/brain typecheck && pnpm --filter @my-agent/ui typecheck",
+    "test": "pnpm --filter @my-agent/shared test && pnpm --filter @my-agent/brain test"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module"
+}
