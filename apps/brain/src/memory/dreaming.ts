@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
 import { buildPetSliceFromWork } from './sanitizer.js';
 import type { VaultManager } from './vault.js';
@@ -16,6 +17,8 @@ export interface DreamingResult {
   mediaCleaned: number;
   indexUpdated: boolean;
   gitCommitted: boolean;
+  backupOk?: boolean;
+  backupError?: string | null;
   summary: string;
 }
 
@@ -26,12 +29,13 @@ export interface DreamingResult {
  * 3. Extracts sanitized slices into `pet_snippets`
  * 4. Rebuilds `INDEX.md` (strictly <= 200 lines)
  * 5. Cleans `media_tmp/` files older than 7 days
- * 6. Commits `memories/` git repository if initialized
+ * 6. Runs non-disruptive backup (or commits `memories/` git repository if no BackupService provided)
  */
 export async function runNightlyDreaming(params: {
   db: AgentDatabase;
   vault: VaultManager;
   llm?: LlmRouter;
+  backup?: BackupService;
 }): Promise<DreamingResult> {
   const today = todayDateString();
   const yesterday = yesterdayDateString();
@@ -109,7 +113,19 @@ export async function runNightlyDreaming(params: {
 
   params.vault.rebuildIndex();
   const mediaCleaned = params.vault.cleanupOldMedia(7);
-  const gitCommitted = await tryGitCommitVault(params.vault.memoriesDir, `dream: ${today}`);
+
+  let gitCommitted = false;
+  let backupOk: boolean | undefined;
+  let backupError: string | null = null;
+
+  if (params.backup) {
+    const backupRes = await params.backup.runBackup({ trigger: 'dream' });
+    backupOk = backupRes.ok;
+    backupError = backupRes.error ?? null;
+    gitCommitted = Boolean(backupRes.ok && backupRes.manifest?.git_commit);
+  } else {
+    gitCommitted = await tryGitCommitVault(params.vault.memoriesDir, `dream: ${today}`);
+  }
 
   return {
     date: today,
@@ -117,6 +133,7 @@ export async function runNightlyDreaming(params: {
     mediaCleaned,
     indexUpdated: true,
     gitCommitted,
+    ...(backupOk !== undefined ? { backupOk, backupError } : {}),
     summary,
   };
 }

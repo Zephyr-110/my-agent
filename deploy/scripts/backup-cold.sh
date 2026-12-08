@@ -1,37 +1,43 @@
 #!/usr/bin/env bash
-# Daily cold backup script (run via systemd timer or cron after 03:30 L4 Dreaming)
-# - Pushes /var/lib/my-agent/memories to private Git remote
-# - Takes safe WAL SQLite snapshot, encrypts with openssl AES-256-GCM/CBC, uploads via rclone
-# - Cleans media_tmp files older than 7 days
+# Daily automated cold backup for Alibaba Cloud HK ECS (/var/lib/my-agent)
+# Runs via agent-backup.timer (systemd) or manually without stopping agent-brain.
+#
+# Guarantees:
+# 1. Online WAL-safe SQLite snapshot + PRAGMA integrity_check + auth_sessions scrub
+# 2. Allowlisted memories/ and skills/ only (NEVER copies brain.env, hand.toml, cookies, media_tmp)
+# 3. Self-proving secret audit gate (aborts & alerts on any detected key/token/secret)
+# 4. Private Git remote enforcement (refuses public Zephyr-110/my-agent repo)
+# 5. Visible status (/var/lib/my-agent/backups/backup-status.json) + ntfy alert on ANY failure
 set -euo pipefail
 
+BRAIN_DIR="${AGENT_BRAIN_DIR:-/opt/my-agent/brain}"
 DATA_DIR="${AGENT_DATA_DIR:-/var/lib/my-agent}"
-BACKUP_PASSPHRASE="${BACKUP_PASSPHRASE:-}"
-RCLONE_DEST="${RCLONE_DEST:-}"
-STAMP="$(date +%Y%m%d-%H%M%S)"
-TMP_SNAP="/tmp/agent-${STAMP}.db"
+BRAIN_ENV="${BRAIN_ENV_PATH:-/etc/my-agent/brain.env}"
+NODE_BIN="${NODE_BIN:-/usr/bin/node}"
+TRIGGER="${BACKUP_TRIGGER:-systemd_timer}"
 
-echo "[1/3] Backing up memories/ to private Git remote..."
-if [ -d "${DATA_DIR}/memories/.git" ]; then
-  git -C "${DATA_DIR}/memories" add -A
-  git -C "${DATA_DIR}/memories" diff --cached --quiet || git -C "${DATA_DIR}/memories" commit -m "backup: ${STAMP}"
-  git -C "${DATA_DIR}/memories" push origin main || echo "WARN: git push skipped/failed"
+if [ -f "${BRAIN_ENV}" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${BRAIN_ENV}"
+  set +a
 fi
 
-echo "[2/3] Creating encrypted SQLite snapshot..."
-if command -v sqlite3 >/dev/null 2>&1 && [ -f "${DATA_DIR}/agent.db" ]; then
-  sqlite3 "${DATA_DIR}/agent.db" ".backup '${TMP_SNAP}'"
-  if [ -n "${BACKUP_PASSPHRASE}" ] && [ -n "${RCLONE_DEST}" ] && command -v rclone >/dev/null 2>&1; then
-    openssl enc -aes-256-cbc -pbkdf2 -salt -in "${TMP_SNAP}" -out "${TMP_SNAP}.enc" -pass "pass:${BACKUP_PASSPHRASE}"
-    rclone copy "${TMP_SNAP}.enc" "${RCLONE_DEST}/db/"
-    rm -f "${TMP_SNAP}.enc"
+CLI_JS="${BRAIN_DIR}/dist/backup-cli.js"
+if [ ! -f "${CLI_JS}" ]; then
+  echo "[backup-cold] ERROR: missing ${CLI_JS}; ensure brain bundle is deployed." >&2
+  if [ -n "${NTFY_URL:-}" ] && [ -n "${NTFY_TOPIC:-}" ] && command -v curl >/dev/null 2>&1; then
+    curl -fsS -H "Title: [备份告警] backup-cli.js 缺失" -H "Priority: 4" \
+      ${NTFY_TOKEN:+-H "Authorization: Bearer ${NTFY_TOKEN}"} \
+      -d "Missing ${CLI_JS} on $(hostname)" \
+      "${NTFY_URL%/}/${NTFY_TOPIC}" >/dev/null 2>&1 || true
   fi
-  rm -f "${TMP_SNAP}"
+  exit 1
 fi
 
-echo "[3/3] Cleaning media_tmp files older than 7 days..."
-if [ -d "${DATA_DIR}/media_tmp" ]; then
-  find "${DATA_DIR}/media_tmp" -type f -mtime +7 -delete
+EXTRA_ARGS=(--data-dir "${DATA_DIR}" --trigger "${TRIGGER}")
+if [ "${BACKUP_REQUIRE_REMOTE:-1}" = "1" ] && [ -n "${BACKUP_GIT_REMOTE:-}" ]; then
+  EXTRA_ARGS+=(--require-remote)
 fi
 
-echo "Cold backup finished (${STAMP})."
+exec "${NODE_BIN}" "${CLI_JS}" backup "${EXTRA_ARGS[@]}"

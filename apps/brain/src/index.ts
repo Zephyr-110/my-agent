@@ -17,6 +17,7 @@ import {
 } from './gateway/app.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
+import { BackupService } from './memory/backup.js';
 import { AgentDatabase } from './memory/db.js';
 import { VaultManager } from './memory/vault.js';
 import { PetPersonaService } from './persona/pet.js';
@@ -54,6 +55,7 @@ export function bootstrapBrain(
     handHmacSecret: config.handHmacSecret,
   });
   const passkey = new PasskeyService(db);
+  const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(
     config,
     db,
@@ -63,7 +65,8 @@ export function bootstrapBrain(
     runtime,
     pet,
     notify,
-    wsHub
+    wsHub,
+    backup
   );
 
   const deps: BrainAppDeps = {
@@ -80,6 +83,7 @@ export function bootstrapBrain(
     runtime,
     passkey,
     wsHub,
+    backup,
   };
   const app = createBrainApp(deps);
 

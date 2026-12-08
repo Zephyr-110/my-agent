@@ -3,6 +3,8 @@ import type {
   ApprovalDecision,
   ApprovalDto,
   ApprovalStatus,
+  BackupManifest,
+  BackupStatusDto,
   EtckeeperCommit,
   LlmProtocol,
   LlmProviderPublicDto,
@@ -287,6 +289,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ commit_hash: commitHash || undefined, reason }),
     });
+  },
+
+  getBackupStatus(): Promise<BackupStatusDto> {
+    return request('/api/ops/backup/status');
+  },
+
+  getBackupManifest(): Promise<BackupManifest> {
+    return request('/api/ops/backup/manifest');
+  },
+
+  runBackupNow(): Promise<BackupStatusDto> {
+    return request('/api/ops/backup/run', { method: 'POST' });
   },
 
   listVaultFiles(): Promise<{ files: VaultFileEntry[]; skills: SkillMeta[] }> {

@@ -25,6 +25,7 @@ import type { SocialAdapter } from '../adapters/social.js';
 import { computeParamsSha256 } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { BrainConfig } from '../config.js';
+import type { BackupService } from '../memory/backup.js';
 import type { AgentDatabase } from '../memory/db.js';
 import { runNightlyDreaming } from '../memory/dreaming.js';
 import type { VaultManager } from '../memory/vault.js';
@@ -48,6 +49,7 @@ export interface BrainAppDeps {
   runtime: RuntimeEngine;
   passkey: PasskeyService;
   wsHub: WsHub;
+  backup: BackupService;
 }
 
 const SESSION_COOKIE_NAME = 'agent_session';
@@ -596,6 +598,43 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     return c.json({ ok: true, data: { approval } }, 202);
   });
 
+  // --- 2.4b Ops Backup & Recovery Status (9a) ---
+  app.get('/api/ops/backup/status', (c) => {
+    return c.json({ ok: true, data: deps.backup.getStatus() });
+  });
+
+  app.get('/api/ops/backup/manifest', (c) => {
+    const manifest = deps.backup.getLatestManifest();
+    if (!manifest) {
+      return c.json(
+        {
+          ok: false,
+          error: { code: 'NOT_FOUND', message: '尚未生成备份清单，请先执行一次备份' },
+        },
+        404
+      );
+    }
+    return c.json({ ok: true, data: manifest });
+  });
+
+  app.post('/api/ops/backup/run', async (c) => {
+    const res = await deps.backup.runBackup({ trigger: 'manual_api' });
+    if (!res.ok) {
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: 'INTERNAL_ERROR',
+            message: res.error || 'Backup failed',
+          },
+          data: res.status,
+        },
+        500
+      );
+    }
+    return c.json({ ok: true, data: res.status });
+  });
+
   // --- 2.5 Vault & Skills ---
   app.get('/api/vault/files', (c) => {
     return c.json({
@@ -727,6 +766,7 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
       db: deps.db,
       vault: deps.vault,
       llm: deps.llm,
+      backup: deps.backup,
     });
     return c.json({ ok: true, data: result });
   });

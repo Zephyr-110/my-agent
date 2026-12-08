@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Personal Agent Memory & SQLite Backup Timer (03:45 after L4 Dreaming)
+
+[Timer]
+OnCalendar=*-*-* 03:45:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=agent-backup.service
+
+[Install]
+WantedBy=timers.target

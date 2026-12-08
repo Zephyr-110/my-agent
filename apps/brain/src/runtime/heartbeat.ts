@@ -3,6 +3,7 @@ import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import type { BrainConfig } from '../config.js';
 import type { WsHub } from '../gateway/ws-hub.js';
+import type { BackupService } from '../memory/backup.js';
 import type { AgentDatabase } from '../memory/db.js';
 import { runNightlyDreaming } from '../memory/dreaming.js';
 import type { VaultManager } from '../memory/vault.js';
@@ -34,7 +35,8 @@ export class HeartbeatScheduler {
     private readonly runtime: RuntimeEngine,
     private readonly pet: PetPersonaService,
     private readonly notify: NotifyAdapter,
-    private readonly wsHub: WsHub
+    private readonly wsHub: WsHub,
+    private readonly backup?: BackupService
   ) {}
 
   start(): void {
@@ -156,14 +158,36 @@ export class HeartbeatScheduler {
     let petDrafted = false;
     let heartbeatTasksQueued = false;
 
-    // 1. Nightly L4 Dreaming
+    // 1. Nightly L4 Dreaming + Automated Backup
     if (hour === this.config.dreamHourLocal && this.lastDreamDate !== today) {
       this.lastDreamDate = today;
       try {
-        await runNightlyDreaming({ db: this.db, vault: this.vault, llm: this.llm });
+        await runNightlyDreaming({
+          db: this.db,
+          vault: this.vault,
+          llm: this.llm,
+          backup: this.backup,
+        });
         dreamed = true;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.error(`[agent-brain][heartbeat] Nightly dreaming failed: ${errMsg}`);
+        void this.notify.send({
+          title: '[Dreaming 告警] 夜间记忆整理与备份异常',
+          message: errMsg,
+          priority: 4,
+          tags: ['warning'],
+          clickPath: '/ops',
+        });
+      }
+    }
+
+    // 1b. Stale or failed backup watchdog (never fail silently)
+    if (this.backup) {
+      try {
+        await this.backup.checkStaleBackupAndAlert();
       } catch {
-        // resilient scheduler
+        // non-fatal check error
       }
     }
 

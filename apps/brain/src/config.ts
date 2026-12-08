@@ -10,6 +10,10 @@ export interface BrainConfig {
   memoriesDir: string;
   skillsDir: string;
   mediaTmpDir: string;
+  backupDir: string;
+  backupGitRemote: string | null;
+  backupGitBranch: string;
+  backupPassphrase: string | null;
   brainEnvPath: string;
   handSocketPath: string;
   handTcpAddr: string | null;
@@ -173,6 +177,18 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
     skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),
     mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
+    backupDir:
+      overrides.backupDir ?? (process.env.BACKUP_DIR || path.join(dataDir, 'backups')),
+    backupGitRemote:
+      overrides.backupGitRemote !== undefined
+        ? overrides.backupGitRemote
+        : process.env.BACKUP_GIT_REMOTE?.trim() || null,
+    backupGitBranch:
+      overrides.backupGitBranch ?? (process.env.BACKUP_GIT_BRANCH?.trim() || 'main'),
+    backupPassphrase:
+      overrides.backupPassphrase !== undefined
+        ? overrides.backupPassphrase
+        : process.env.BACKUP_PASSPHRASE?.trim() || null,
     brainEnvPath,
     handSocketPath:
       overrides.handSocketPath ??

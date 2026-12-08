@@ -5,12 +5,15 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  HardDrive,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Terminal,
   X,
 } from 'lucide-react';
 import type {
+  BackupStatusDto,
   EtckeeperCommit,
   OpsAuditLogDto,
   SysMetricsData,
@@ -117,6 +120,10 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
+  const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
+  const [runningBackup, setRunningBackup] = useState(false);
+  const [showManifest, setShowManifest] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
   const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
   const [submittingRollback, setSubmittingRollback] = useState(false);
@@ -129,14 +136,16 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, audit, commits] = await Promise.all([
+      const [m, audit, commits, backup] = await Promise.all([
         api.getMetrics(),
         api.listAuditLogs(50),
         api.getEtckeeperLog(15),
+        api.getBackupStatus().catch(() => null),
       ]);
       setMetrics(m);
       setLogs(audit);
       setEtcCommits(commits);
+      if (backup) setBackupStatus(backup);
       if (commits.length > 0) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
@@ -205,6 +214,24 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       setConfirmRollbackOpen(false);
     } finally {
       setSubmittingRollback(false);
+    }
+  };
+
+  const handleRunBackup = async () => {
+    setRunningBackup(true);
+    setBackupNotice('');
+    try {
+      const next = await api.runBackupNow();
+      setBackupStatus(next);
+      setBackupNotice(
+        `备份完成（${next.last_manifest?.files.length ?? 0} 个文件，密钥自证通过${next.last_manifest?.git_pushed ? '，已推送私有仓库' : '，本地快照已提交'}）`
+      );
+    } catch (err) {
+      setBackupNotice(`备份失败：${err instanceof Error ? err.message : String(err)}`);
+      const latest = await api.getBackupStatus().catch(() => null);
+      if (latest) setBackupStatus(latest);
+    } finally {
+      setRunningBackup(false);
     }
   };
 
@@ -383,6 +410,141 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
             ))}
           </div>
         )}
+
+        {/* Memory & SQLite Backup Status Card (9a) */}
+        <div className="muse-card rounded-2xl p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] flex-wrap">
+                <HardDrive className="h-4 w-4 text-[var(--primary)]" />
+                <span>记忆与数据库备份</span>
+                {backupStatus && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                      backupStatus.last_status === 'failed'
+                        ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                        : backupStatus.last_status === 'ok' && !backupStatus.stale_alert
+                          ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                          : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                    }`}
+                  >
+                    {backupStatus.last_status === 'failed'
+                      ? `失败告警（连续 ${backupStatus.consecutive_failures} 次）`
+                      : backupStatus.last_status === 'ok'
+                        ? backupStatus.stale_alert
+                          ? '超过 36 小时未备份'
+                          : '备份正常'
+                        : '尚未执行备份'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                最后一次成功时间：
+                <span className="font-mono font-semibold text-[var(--text-primary)] ml-1">
+                  {backupStatus?.last_success_at
+                    ? new Date(backupStatus.last_success_at).toLocaleString()
+                    : '暂无成功记录'}
+                </span>
+                {backupStatus?.remote_label && (
+                  <span className="ml-2 text-[var(--text-muted)] font-mono">
+                    · 私有远端：{backupStatus.remote_label}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {backupStatus?.last_manifest && (
+                <button
+                  type="button"
+                  onClick={() => setShowManifest((v) => !v)}
+                  className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" />
+                  {showManifest ? '收起清单' : '内容清单与自证'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={runningBackup}
+                onClick={() => void handleRunBackup()}
+                className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${runningBackup ? 'animate-spin' : ''}`} />
+                {runningBackup ? '正在备份…' : '立即备份'}
+              </button>
+            </div>
+          </div>
+
+          {backupStatus?.last_status === 'failed' && backupStatus.last_error && (
+            <div className="rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
+              <strong>备份失败告警：</strong>
+              {backupStatus.last_error}
+            </div>
+          )}
+
+          {backupNotice && (
+            <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
+              {backupNotice}
+            </div>
+          )}
+
+          {backupStatus?.last_manifest && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+                <div className="text-[11px] text-[var(--text-muted)]">记忆 / 索引</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  {backupStatus.last_manifest.counts.memory_files} 份 · INDEX{' '}
+                  {backupStatus.last_manifest.counts.index_lines} 行
+                </div>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+                <div className="text-[11px] text-[var(--text-muted)]">宠物素材 / 会话</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  {backupStatus.last_manifest.counts.pet_snippets} 条 ·{' '}
+                  {backupStatus.last_manifest.counts.sessions} 会话
+                </div>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+                <div className="text-[11px] text-[var(--text-muted)]">无密钥自证</div>
+                <div className="font-mono font-semibold text-[var(--success)] mt-0.5">
+                  {backupStatus.last_manifest.secret_audit.passed ? '通过（0 泄露）' : '未通过'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+                <div className="text-[11px] text-[var(--text-muted)]">快照耗时 / 加密</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  {backupStatus.last_manifest.duration_ms}ms ·{' '}
+                  {backupStatus.last_manifest.db_encrypted ? 'DB 已加密' : '私有库明文'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showManifest && backupStatus?.last_manifest && (
+            <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
+              <div className="text-[var(--text-secondary)]">
+                <strong>严格排除项：</strong>
+                <span className="font-mono">
+                  {backupStatus.last_manifest.excluded_paths.join(' · ')}
+                </span>
+              </div>
+              <div className="text-[var(--text-secondary)]">
+                <strong>已备份文件清单（{backupStatus.last_manifest.files.length} 项）：</strong>
+              </div>
+              <div className="max-h-44 overflow-y-auto rounded-lg bg-white border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
+                {backupStatus.last_manifest.files.map((f) => (
+                  <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                    <span className="truncate text-[var(--text-primary)]">{f.path}</span>
+                    <span className="text-[var(--text-muted)] shrink-0">
+                      {f.size_bytes} B · {f.sha256.slice(0, 10)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* /etc Snapshot Rollback — Dropdown + Warning Button + Confirmation Modal */}
         <div className="muse-card rounded-2xl p-5 space-y-3">

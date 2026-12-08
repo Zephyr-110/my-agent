@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,12 @@ import { HandClient, type HandClientLike, type HandCallOptions } from './adapter
 import { buildOAuth1Header } from './adapters/social.js';
 import { computeParamsSha256, signApprovalToken, verifyApprovalToken } from './approval/hmac.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
+import {
+  assertSafePrivateRemote,
+  decryptBufferOpenSsl,
+  encryptBufferOpenSsl,
+  restoreFromBackup,
+} from './memory/backup.js';
 import { maybeCompactSession } from './memory/compaction.js';
 import { AgentDatabase } from './memory/db.js';
 import { runNightlyDreaming } from './memory/dreaming.js';
@@ -1114,6 +1121,167 @@ describe('@my-agent/brain core architecture', () => {
       expect(updated?.status).toBe('WAITING_CONTINUE');
     } finally {
       migratedDb.close();
+    }
+  });
+
+  it('9a: enforces private remote guard, zero-secret self-audit, failure alerting, and full backup + clean-dir restore drill', async () => {
+    // 1. Hard-block pushing memories to the public Zephyr-110/my-agent repo
+    expect(() =>
+      assertSafePrivateRemote('git@github.com:Zephyr-110/my-agent.git')
+    ).toThrow(/public source repository/i);
+    expect(() =>
+      assertSafePrivateRemote('https://github.com/Zephyr-110/my-agent')
+    ).toThrow(/public source repository/i);
+    expect(() =>
+      assertSafePrivateRemote('git@github.com:Zephyr-110/my-agent-memory-backup.git')
+    ).not.toThrow();
+
+    // 2. OpenSSL-compatible AES-256-CBC round-trip
+    const plain = Buffer.from('SQLite format 3\0test-payload-12345', 'utf8');
+    const enc = encryptBufferOpenSsl(plain, 'strong-drill-passphrase-2026');
+    expect(enc.subarray(0, 8).toString('ascii')).toBe('Salted__');
+    expect(enc.includes(plain)).toBe(false);
+    expect(decryptBufferOpenSsl(enc, 'strong-drill-passphrase-2026').equals(plain)).toBe(true);
+
+    // 3. Seed realistic memory + meeting notes + 9 pet_snippets + FTS5 session + secret files on disk
+    ctx.vault.writeMemory(
+      'daily/2026-12-08.md',
+      '# 2026-12-08 凌晨夜聊会议记录\n\n- 治理决策：冷静人格管理宠物侧，自审之外留客观探针兜底。\n'
+    );
+    for (let i = 1; i <= 9; i += 1) {
+      ctx.db.addPetSnippet({
+        sourceRef: `dream:2026-12-0${Math.min(i, 8)}`,
+        content: `脱敏日常片段 #${i}：今天 2C4G 小服务器稳稳运行。`,
+      });
+    }
+    const meetingSession = ctx.db.createSession({ kind: 'main', title: '12-08 治理夜聊' });
+    ctx.db.addMessage({
+      sessionId: meetingSession.id,
+      role: 'user',
+      content: '确认 9a 记忆零备份先做，恢复耗时要在一小时以内。',
+    });
+    // Place secret files in dataDir to prove they are strictly excluded from backup
+    fs.writeFileSync(
+      path.join(tmpDir, 'brain.env'),
+      `MASTER_TOKEN="${masterToken}"\nHAND_HMAC_SECRET="${hmacSecret}"\nLLM_TEST_API_KEY="sk-live-supersecret1234567890"\n`,
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'hand.toml'),
+      `hmac_secret = "${hmacSecret}"\n`,
+      'utf8'
+    );
+    fs.writeFileSync(path.join(tmpDir, 'douyin-cookie.json'), '{"sessionid":"secret_cookie"}', 'utf8');
+
+    // Create a local bare git repo simulating the PRIVATE remote
+    const bareRemote = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-private-remote-'));
+    const cleanRestoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-clean-restore-'));
+    const alertedFailures: Array<{ title: string; message: string }> = [];
+    const origNotifySend = ctx.notify.send.bind(ctx.notify);
+    ctx.notify.send = async (payload) => {
+      alertedFailures.push({ title: payload.title, message: payload.message });
+      return { ok: true, skipped: false };
+    };
+
+    try {
+      execFileSync('git', ['init', '--bare', '-b', 'main', bareRemote]);
+
+      // 4. Execute online backup with encrypted DB + push to private bare remote
+      const backupRes = await ctx.backup.runBackup({
+        trigger: 'test_drill',
+        requireRemote: true,
+        remoteOverride: bareRemote,
+        passphraseOverride: 'drill-pass-2026',
+      });
+      expect(backupRes.ok).toBe(true);
+      expect(backupRes.status.last_status).toBe('ok');
+      expect(backupRes.status.last_success_at).toBeTypeOf('number');
+      expect(backupRes.manifest?.git_pushed).toBe(true);
+      expect(backupRes.manifest?.db_encrypted).toBe(true);
+      expect(backupRes.manifest?.secret_audit.passed).toBe(true);
+      expect(backupRes.manifest?.counts.pet_snippets).toBe(9);
+      expect(
+        backupRes.manifest?.files.some(
+          (f) =>
+            f.path.includes('brain.env') ||
+            f.path.includes('hand.toml') ||
+            f.path.includes('douyin-cookie')
+        )
+      ).toBe(false);
+
+      // 5. Verify Ops Backup REST API exposes status & manifest
+      const loginRes = await ctx.app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: masterToken }),
+      });
+      const { data: loginData } = (await loginRes.json()) as { data: { session_token: string } };
+      const auth = { Authorization: `Bearer ${loginData.session_token}` };
+
+      const statusResp = await ctx.app.request('/api/ops/backup/status', { headers: auth });
+      expect(statusResp.status).toBe(200);
+      const statusJson = (await statusResp.json()) as {
+        data: { last_status: string; last_success_at: number; last_manifest: { counts: { pet_snippets: number } } };
+      };
+      expect(statusJson.data.last_status).toBe('ok');
+      expect(statusJson.data.last_success_at).toBeGreaterThan(0);
+      expect(statusJson.data.last_manifest.counts.pet_snippets).toBe(9);
+
+      const manifestResp = await ctx.app.request('/api/ops/backup/manifest', { headers: auth });
+      expect(manifestResp.status).toBe(200);
+
+      // 6. Real restore drill from private bare git repo into a brand-new clean directory
+      const restoreRes = await restoreFromBackup({
+        source: bareRemote,
+        targetDataDir: cleanRestoreDir,
+        passphrase: 'drill-pass-2026',
+        branch: 'main',
+      });
+      expect(restoreRes.errors).toEqual([]);
+      expect(restoreRes.ok).toBe(true);
+      expect(restoreRes.manifest_verified).toBe(true);
+      expect(restoreRes.db_integrity_ok).toBe(true);
+      expect(restoreRes.index_readable).toBe(true);
+      expect(restoreRes.fts_query_ok).toBe(true);
+      expect(restoreRes.counts.pet_snippets).toBe(9);
+      expect(restoreRes.elapsed_ms).toBeLessThan(60_000);
+
+      // Verify restored meeting note & FTS5 query work directly on restored directory
+      const restoredMeeting = fs.readFileSync(
+        path.join(cleanRestoreDir, 'memories', 'daily', '2026-12-08.md'),
+        'utf8'
+      );
+      expect(restoredMeeting).toContain('凌晨夜聊会议记录');
+      const restoredDb = new AgentDatabase(path.join(cleanRestoreDir, 'agent.db'));
+      try {
+        expect(restoredDb.listPetSnippets(undefined, 50).length).toBe(9);
+        const ftsHits = restoredDb.searchSessionsFts('9a', 5);
+        expect(ftsHits.length).toBeGreaterThan(0);
+        expect(ftsHits[0]?.snippet).toContain('一小时');
+      } finally {
+        restoredDb.close();
+      }
+
+      // 7. Secret leak in memories/ MUST block backup & send visible alert (never silent!)
+      ctx.vault.writeMemory(
+        'ops/accidental-leak.md',
+        '# Oops\nAPI key leaked: sk-live-supersecret1234567890\n'
+      );
+      const leakRes = await ctx.backup.runBackup({
+        trigger: 'leak_test',
+        remoteOverride: bareRemote,
+        passphraseOverride: 'drill-pass-2026',
+      });
+      expect(leakRes.ok).toBe(false);
+      expect(leakRes.status.last_status).toBe('failed');
+      expect(leakRes.status.last_error).toContain('Secret audit blocked backup');
+      expect(leakRes.status.consecutive_failures).toBe(1);
+      expect(alertedFailures.length).toBeGreaterThan(0);
+      expect(alertedFailures[0]!.title).toContain('备份告警');
+    } finally {
+      ctx.notify.send = origNotifySend;
+      fs.rmSync(bareRemote, { recursive: true, force: true });
+      fs.rmSync(cleanRestoreDir, { recursive: true, force: true });
     }
   });
 });
