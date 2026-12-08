@@ -18,6 +18,12 @@ interface SegmentedMarkdownProps {
   streaming?: boolean;
 }
 
+const CODE_FENCE_LINE_RE = /^\s{0,3}(`{3,}|~{3,})/m;
+
+function hasFencedCodeBlock(segment: string): boolean {
+  return CODE_FENCE_LINE_RE.test(segment);
+}
+
 function extractText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
     return String(node);
@@ -53,7 +59,7 @@ function normalizeLegacyGuidanceLinks(content: string): string {
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
   return (
-    <div className="my-2.5 first:mt-0 last:mb-0 rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+    <div className="my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
       <div className="px-3 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
@@ -85,7 +91,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
 
   return (
     <div
-      className={`text-[14px] leading-[1.7] text-[var(--text-primary)] break-words ${className}`}
+      className={`min-w-0 max-w-full text-[14px] leading-[1.7] text-[var(--text-primary)] break-words ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -252,6 +258,86 @@ export function SegmentedMarkdown({
           segment={seg}
           className={className}
           onNavigate={onNavigate}
+          isStreamingTail={streaming && idx === segments.length - 1}
+        />
+      ))}
+    </div>
+  );
+}
+
+const MemoMarkdownBubble = memo(function MarkdownBubble({
+  segment,
+  className,
+  onNavigate,
+  isFirst,
+  isStreamingTail,
+}: {
+  segment: string;
+  className?: string;
+  onNavigate?: (path: string) => void;
+  isFirst: boolean;
+  isStreamingTail: boolean;
+}) {
+  const wideSegment = hasFencedCodeBlock(segment);
+  return (
+    <div
+      data-assistant-bubble="true"
+      className={`assistant-bubble min-w-0 max-w-[92%] md:max-w-[88%] px-4 py-3 ${
+        wideSegment ? 'w-full' : ''
+      } ${isFirst ? 'assistant-bubble-first' : ''} ${
+        isStreamingTail ? 'assistant-bubble-streaming' : ''
+      }`}
+    >
+      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
+      {isStreamingTail && (
+        <span
+          aria-hidden="true"
+          className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1.5 animate-pulse rounded-[var(--radius-pill)]"
+        />
+      )}
+    </div>
+  );
+});
+
+/**
+ * Renders an assistant reply as a left-aligned group of independent bubbles (one per
+ * `splitMarkdownSegments` segment, 8px vertical gap). Completed segments (0 .. N-2) stay
+ * memoized and never re-render or reflow while segment N-1 streams tokens.
+ */
+export function SegmentedBubbles({
+  content,
+  className = '',
+  onNavigate,
+  streaming = false,
+}: SegmentedMarkdownProps) {
+  const segments = useMemo(() => splitMarkdownSegments(content), [content]);
+
+  if (segments.length === 0) {
+    if (!streaming) return null;
+    return (
+      <div className="w-full min-w-0 flex flex-col items-start gap-2">
+        <div
+          data-assistant-bubble="true"
+          className="assistant-bubble assistant-bubble-first assistant-bubble-streaming px-4 py-3"
+        >
+          <span
+            aria-hidden="true"
+            className="inline-block w-1.5 h-3.5 bg-[var(--primary)] animate-pulse rounded-[var(--radius-pill)] align-middle"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full min-w-0 flex flex-col items-start gap-2">
+      {segments.map((seg, idx) => (
+        <MemoMarkdownBubble
+          key={idx}
+          segment={seg}
+          className={className}
+          onNavigate={onNavigate}
+          isFirst={idx === 0}
           isStreamingTail={streaming && idx === segments.length - 1}
         />
       ))}

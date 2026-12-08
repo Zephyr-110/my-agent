@@ -230,3 +230,51 @@ Scope: **纯前端微调批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**
   - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全绿；Vite 产包 `dist/assets/index-*.css` 59.01 kB / `dist/assets/index-*.js` 577.63 kB，262ms）。
   - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 160ms on 21 files with 116 rules`）。
   - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第四批 · 单项微调）
+
+Workorder: `C:\Users\30149\koukou-workorder-ui4-2026-12-09.md`  
+Baseline: `0a074d0`  
+Scope: **纯前端微调批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`packages/shared`、`apps/brain`、`ops-hand` 均未改动。
+
+---
+
+## 1. 做了什么
+
+### 1) 助手回复改为多气泡连排（主项）
+- **独立气泡组件 (`apps/ui/src/components/MarkdownBody.tsx` + `apps/ui/src/index.css`)**：
+  - 新增 `MemoMarkdownBubble` 与 `SegmentedBubbles`：基于现有 `splitMarkdownSegments` 切出的每个段落/代码块，渲染为独立气泡（`.assistant-bubble`），左对齐成一组，气泡之间 `gap-2`（8px）小间距。
+  - 所有样式严格走双主题 CSS 变量（`var(--bg-card)`、`var(--border)`、`var(--radius-bubble)`、`var(--radius-bubble-tail)`、`var(--shadow-soft)`、`var(--primary-border)`）：宠物面为奶油白圆角气泡（首气泡左上角带轻尾角 `.assistant-bubble-first`），运维面自动呈现深色方角（`2px / 0px`）HUD 风格。
+  - **流式零闪烁**：沿用 `React.memo` 稳定段机制，已完成段落（`0 .. N-2`）在后续 token 到达时完全跳过重渲染、独立定型为固定气泡；仅最后一个正在生成的段带 `.assistant-bubble-streaming` 与打字光标在自己气泡内生长。
+  - **代码块自成气泡**：在 `apps/ui/src/lib/markdownSegments.ts` 中于闭合围栏（`isClosingFence`）后立即 `flush()`，确保代码块即便紧跟正文无空行也会独立成段成气泡；保留第三批 `CodeBlock` 顶部终端栏及右上角「复制代码」按钮，并为含围栏代码块的段赋予 `w-full min-w-0 max-w-[92%] md:max-w-[88%]` 以保证横向滚动与按钮不拥挤。
+- **分组排版与非目标消息隔离 (`apps/ui/src/components/ChatView.tsx`)**：
+  - 一组助手回复仅在顶部左侧显示一次头像（`<PetAvatar variant="badge" size="xs" />`）并在首个气泡上方显示一次「抠抠 · 营业模式 / 运维模式」名牌行；后续气泡不重复头像与名牌，左缩进与首气泡严格对齐。
+  - 工具步骤（`ProcessStepsSection` + `CollapsibleToolPill` +「最终答复」分隔线）保持在正文气泡组之前，顺序不变；流式阶段与落盘历史完全同口径。
+  - 时间戳与「复制」按钮整组仅出现一次，挂在最后一个气泡下方操作行，复制整条消息的原始 Markdown 文本（`m.content`）。
+  - `[data-msg-id]` 仍严格挂在整组消息外层容器上，不拆散到单个气泡，确保上滑加载历史的锚点位置补偿、瞬时锚定与「有新消息 ↓」药丸零回退。
+  - **不受影响项**：用户消息（仍单气泡）、后台分身回报卡片（保持单卡片内部 `SegmentedMarkdown` 分块）、系统消息与子代理会话（保持单气泡 `SegmentedMarkdown`）。
+
+### 2) 页面切换过渡加强（附项）
+- **双向交叉过渡 (`apps/ui/src/App.tsx` + `apps/ui/src/index.css`)**：
+  - 在 `App.tsx` 按 `TAB_ORDER = ['chat', 'approvals', 'vault', 'ops', 'settings']` 计算切页方向（`forward` / `backward`）并记录 `leavingTab`，避免非相邻已隐藏页面误触发淡出。
+  - 新页（`.page-pane-active` + `.page-pane-enter-forward / backward`）执行 `240ms cubic-bezier(0.22, 1, 0.36, 1) backwards` 淡入 + 横移归位（`±12px → 0`），动画结束后恢复 `transform: none` 不锁死 `fixed` 弹窗/抽屉；旧页（`.page-pane-leaving` + `.page-pane-leave-forward / backward`）同步 `240ms` 淡出 + 反向轻移（`0 → ∓10px`），且 `visibility 0s linear 240ms` 与总时长严格对齐，绝不提前砸断淡出；导航指示条同步调整为 `240ms`。
+  - 保留 `@media (prefers-reduced-motion: reduce)` 下全面禁用切页动画与过渡，且不使用 `display: none`，切回对话页保留完整状态与滚动位置，不影响消息列表内部瞬时锚定。
+
+---
+
+## 2. 自测证据与构建结果
+
+- **分段与流式稳定自测**：
+  - 运行 `node --input-type=module --experimental-strip-types` 对含多段落、标题、内含空行的围栏代码块、闭合围栏紧跟无空行正文的样本做 **172 步逐字符流式推进**：`splitMarkdownSegments STREAMING + MULTI-BUBBLE CHECKS PASSED { segments: 5, steps: 172 }`——所有已完成段 `0 .. N-2` 在后续 token 到来时零变更，代码块与紧随正文干净独立成泡。
+- **构建 CSS 产物核查**：
+  - 检查 `apps/ui/dist/assets/index-*.css`：`.assistant-bubble`、`.assistant-bubble-first`、`.assistant-bubble-streaming`、`@keyframes page-pane-enter-forward/backward`、`.page-pane-leaving`（含 `visibility 0s linear .24s`）均完整编译产出。
+- **范围与无回退自查**：
+  - `git status` 变更文件仅限 `apps/ui/src/{App.tsx,index.css,components/ChatView.tsx,components/MarkdownBody.tsx,lib/markdownSegments.ts}` 与 `WORKORDER-NOTES.md`；`packages/shared`、`apps/brain`、`ops-hand` 均 **0 文件改动**。
+  - Grep 零回退核查：`behavior.*smooth|scrollIntoView`（0 匹配）、`function (Ops|Pet)...` 重复组件（0 匹配）、`group-hover:opacity-100|hover:opacity-100`（0 匹配）；`[data-msg-id]` 仅位于 `ChatView.tsx` 4 处消息外层容器；双主题变量、瞬时锚定、历史补偿、头像六态、宠物面背景、复制与按钮四态全部完整在线。
+- **构建 / Lint / 类型检查**：
+  - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全绿；Vite 产包 `dist/assets/index-*.css` 59.98 kB / `dist/assets/index-*.js` 580.99 kB，297ms）。
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 192ms on 21 files with 116 rules`）。
+  - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。

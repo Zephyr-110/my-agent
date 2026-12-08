@@ -25,7 +25,7 @@ import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrou
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyButton } from './CopyButton';
-import { SegmentedMarkdown } from './MarkdownBody';
+import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
@@ -1175,17 +1175,79 @@ export function ChatView({
                       );
                     }
 
+                    const isGroupedAssistantReply =
+                      m.role === 'assistant' && activeSession?.kind !== 'subagent';
+
+                    if (!isGroupedAssistantReply) {
+                      return (
+                        <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
+                          <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
+                          <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                            {persistedTools.length > 0 && (
+                              <>
+                                <ProcessStepsSection
+                                  tools={persistedTools}
+                                  keyPrefix={m.id}
+                                />
+                                <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
+                                  <span className="h-px flex-1 bg-[var(--border)]" />
+                                  <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+                                    最终答复
+                                  </span>
+                                  <span className="h-px flex-1 bg-[var(--border)]" />
+                                </div>
+                              </>
+                            )}
+
+                            <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
+                              <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
+                                <span className="font-semibold text-[var(--text-secondary)]">
+                                  {m.role === 'system'
+                                    ? '系统消息'
+                                    : activeSession?.kind === 'subagent'
+                                      ? '后台子代理'
+                                      : '抠抠'}
+                                </span>
+                                <span>·</span>
+                                <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                              </div>
+                              <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
+                            </div>
+
+                            <div className="flex items-center gap-2 px-1">
+                              <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                {formatTime(m.created_at)}
+                              </span>
+                              <CopyButton
+                                text={m.content}
+                                label="复制"
+                                copiedLabel="已复制"
+                                ariaLabel="复制消息原文"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                        <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
-                        <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                        <PetAvatar variant="badge" size="xs" state={petState} className="mt-0.5" />
+                        <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
+                          {/* Single sender nameplate above the first bubble of the group */}
+                          <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
+                            <span className="font-semibold text-[var(--text-secondary)]">抠抠</span>
+                            <span>·</span>
+                            <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                          </div>
+
                           {persistedTools.length > 0 && (
                             <>
                               <ProcessStepsSection
                                 tools={persistedTools}
                                 keyPrefix={m.id}
                               />
-                              <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
+                              <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1 py-0.5">
                                 <span className="h-px flex-1 bg-[var(--border)]" />
                                 <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
                                   最终答复
@@ -1195,18 +1257,9 @@ export function ChatView({
                             </>
                           )}
 
-                          <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
-                            <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
-                              <span className="font-semibold text-[var(--text-secondary)]">
-                                抠抠
-                              </span>
-                              <span>·</span>
-                              <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
-                            </div>
-                            <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
-                          </div>
+                          <SegmentedBubbles content={m.content} onNavigate={onNavigatePath} />
 
-                          {/* Always-visible Assistant Action Bar (mobile-first, never hover-only) */}
+                          {/* Always-visible Assistant Action Bar once below the last bubble */}
                           <div className="flex items-center gap-2 px-1">
                             <span className="text-[11px] font-mono text-[var(--text-secondary)]">
                               {formatTime(m.created_at)}
@@ -1314,11 +1367,19 @@ export function ChatView({
                     );
                   })}
 
-                {/* Live Streaming Assistant Turn (unified layout with persisted messages) */}
+                {/* Live Streaming Assistant Turn (unified grouped multi-bubble layout with persisted messages) */}
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) && (
                   <div className="flex items-start gap-2.5">
-                    <PetAvatar variant="badge" state="working" size="xs" className="mt-1" />
-                    <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                    <PetAvatar variant="badge" state="working" size="xs" className="mt-0.5" />
+                    <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
+                      <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          {activeSession?.kind === 'subagent' ? '后台子代理' : '抠抠'}
+                        </span>
+                        <span>·</span>
+                        <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                      </div>
+
                       {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
                         <ProcessStepsSection
                           tools={liveTools}
@@ -1330,7 +1391,7 @@ export function ChatView({
 
                       {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) &&
                         streamDraft && (
-                          <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
+                          <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1 py-0.5">
                             <span className="h-px flex-1 bg-[var(--border)]" />
                             <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
                               最终答复
@@ -1339,22 +1400,22 @@ export function ChatView({
                           </div>
                         )}
 
-                      {streamDraft && (
-                        <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
-                          <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
-                            <span className="font-semibold text-[var(--text-secondary)]">
-                              抠抠
-                            </span>
-                            <span>·</span>
-                            <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                      {streamDraft &&
+                        (activeSession?.kind === 'subagent' ? (
+                          <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                            <SegmentedMarkdown
+                              content={streamDraft}
+                              onNavigate={onNavigatePath}
+                              streaming
+                            />
                           </div>
-                          <SegmentedMarkdown
+                        ) : (
+                          <SegmentedBubbles
                             content={streamDraft}
                             onNavigate={onNavigatePath}
                             streaming
                           />
-                        </div>
-                      )}
+                        ))}
                     </div>
                   </div>
                 )}

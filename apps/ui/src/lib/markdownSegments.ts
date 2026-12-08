@@ -50,6 +50,7 @@ export function splitMarkdownSegments(raw: string): string[] {
         inFence = false;
         fenceChar = '';
         fenceLen = 0;
+        flush();
       }
       continue;
     }
