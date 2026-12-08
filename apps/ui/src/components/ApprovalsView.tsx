@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   Edit3,
+  Loader2,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -163,8 +164,10 @@ export function ApprovalsView({
           actions={
             <button
               type="button"
+              disabled={loading}
+              data-loading={loading ? 'true' : undefined}
               onClick={() => setManualReload((n) => n + 1)}
-              className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               刷新
@@ -416,10 +419,13 @@ export function ApprovalsView({
                               <button
                                 type="button"
                                 disabled={busyId === item.id}
+                                data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'approve')}
                                 className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                               >
-                                {isSocial ? (
+                                {busyId === item.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : isSocial ? (
                                   <Send className="h-3.5 w-3.5" />
                                 ) : (
                                   <Check className="h-4 w-4" />
@@ -429,10 +435,15 @@ export function ApprovalsView({
                               <button
                                 type="button"
                                 disabled={busyId === item.id}
+                                data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'reject')}
                                 className="btn-danger h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                               >
-                                <X className="h-4 w-4" />
+                                {busyId === item.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <X className="h-4 w-4" />
+                                )}
                                 拒绝
                               </button>
                               <button
@@ -450,14 +461,20 @@ export function ApprovalsView({
                               <button
                                 type="button"
                                 disabled={busyId === item.id}
+                                data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'edit_and_approve')}
                                 className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                               >
-                                <Check className="h-4 w-4" />
+                                {busyId === item.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-4 w-4" />
+                                )}
                                 {isSocial ? '保存修改并发布' : '保存修改并执行'}
                               </button>
                               <button
                                 type="button"
+                                disabled={busyId === item.id}
                                 onClick={() => setEditingId(null)}
                                 className="btn-secondary h-10 px-4 text-xs cursor-pointer"
                               >

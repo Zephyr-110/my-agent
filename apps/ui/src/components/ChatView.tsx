@@ -9,6 +9,8 @@ import {
   ChevronUp,
   Cpu,
   History,
+  Layers,
+  Loader2,
   Play,
   Plus,
   Sparkles,
@@ -22,7 +24,8 @@ import { api } from '../lib/api';
 import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import type { WsSubscribeFn } from '../lib/ws';
-import { MarkdownBody } from './MarkdownBody';
+import { CopyButton } from './CopyButton';
+import { SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
@@ -46,6 +49,7 @@ const BOTTOM_STICKY_THRESHOLD_PX = 80;
 const INITIAL_SETTLE_WINDOW_MS = 800;
 
 interface ChatViewProps {
+  isActive?: boolean;
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: (approvalId?: string) => void;
   onNavigatePath: (path: string) => void;
@@ -82,14 +86,17 @@ function CollapsibleToolPill({
   status,
   summary,
   detail,
+  stepIndex,
 }: {
   tool: string;
   status: string;
   summary: string;
   detail?: string;
+  stepIndex?: number;
 }) {
   const [open, setOpen] = useState(false);
   const isShell = tool === 'exec_shell' || tool === 'shell.exec';
+  const rawDetailText = detail || summary;
 
   const statusTone =
     status === 'error'
@@ -110,26 +117,33 @@ function CollapsibleToolPill({
           : '异常';
 
   return (
-    <div className="rounded-[var(--radius-card)] bg-[var(--bg-sidebar)] border border-[var(--border)] overflow-hidden max-w-full">
+    <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)]/80 border border-[var(--border)] overflow-hidden max-w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full h-8 px-3 flex items-center gap-2 text-left text-xs hover:bg-[var(--bg-hover)] transition cursor-pointer"
+        aria-expanded={open}
+        className="btn-tactile w-full min-h-[40px] md:min-h-[34px] px-3 py-1.5 flex items-center gap-2 text-left text-xs hover:bg-[var(--bg-hover)] cursor-pointer"
       >
-        {isShell ? (
-          <Terminal className="h-3.5 w-3.5 text-[var(--text-secondary)] shrink-0" />
-        ) : (
-          <Wrench className="h-3.5 w-3.5 text-[var(--text-secondary)] shrink-0" />
+        {stepIndex !== undefined && (
+          <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+            {String(stepIndex).padStart(2, '0')}
+          </span>
         )}
-        <span className="font-mono text-[11px] font-medium text-[var(--text-primary)] shrink-0">
+        {isShell ? (
+          <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+        ) : (
+          <Wrench className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+        )}
+        <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
           {tool}
         </span>
         <span
-          className={`text-[10.5px] font-medium px-1.5 py-0.2 rounded-[var(--radius-pill)] shrink-0 ${statusTone}`}
+          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-[var(--radius-pill)] shrink-0 inline-flex items-center gap-1 ${statusTone}`}
         >
+          {status === 'started' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
           {statusLabel}
         </span>
-        <span className="text-[11px] text-[var(--text-secondary)] truncate flex-1 font-mono">
+        <span className="text-[11px] text-[var(--text-muted)] truncate flex-1 font-mono">
           {summary}
         </span>
         {open ? (
@@ -142,18 +156,117 @@ function CollapsibleToolPill({
       {open && (
         <div className="p-2 pt-0">
           <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <div className="px-3 py-1.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#D4564A]/80" />
-              <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80" />
-              <span className="h-2 w-2 rounded-full bg-[#2A8556]/80" />
-              <span className="ml-1.5 text-[10px] font-mono text-[var(--terminal-muted)]">
-                {tool}
-              </span>
+            <div className="px-3 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="h-2 w-2 rounded-full bg-[#D4564A]/80 shrink-0" />
+                <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80 shrink-0" />
+                <span className="h-2 w-2 rounded-full bg-[#2A8556]/80 shrink-0" />
+                <span className="ml-1.5 text-[10px] font-mono text-[var(--terminal-muted)] truncate">
+                  {tool} · 输入与输出
+                </span>
+              </div>
+              <CopyButton
+                text={rawDetailText}
+                label="复制详情"
+                copiedLabel="已复制"
+                variant="terminal"
+                ariaLabel={`复制 ${tool} 工具详情`}
+              />
             </div>
             <pre className="px-3.5 py-2.5 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-56 overflow-y-auto leading-relaxed">
-              {detail || summary}
+              {rawDetailText}
             </pre>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProcessStepsSection({
+  tools,
+  shellOutput,
+  interimNotes,
+  keyPrefix,
+}: {
+  tools: ToolCallItem[];
+  shellOutput?: { command: string; output: string } | null;
+  interimNotes?: string[];
+  keyPrefix: string;
+}) {
+  const totalSteps = tools.length + (shellOutput ? 1 : 0);
+  if (totalSteps === 0 && (!interimNotes || interimNotes.length === 0)) return null;
+
+  const hasRunning = tools.some((t) => t.status === 'started');
+  const hasWaiting = tools.some((t) => t.status === 'waiting_approval');
+  const hasError = tools.some((t) => t.status === 'error');
+
+  const summaryBadge = hasRunning
+    ? { label: '执行中…', tone: 'bg-[var(--primary-soft)] text-[var(--primary)]' }
+    : hasWaiting
+      ? { label: '待审批', tone: 'bg-[var(--warning-soft)] text-[var(--warning)]' }
+      : hasError
+        ? { label: '含异常', tone: 'bg-[var(--danger-soft)] text-[var(--danger)]' }
+        : { label: '已完成', tone: 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]' };
+
+  return (
+    <div className="w-full max-w-[92%] md:max-w-[88%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/90 border border-[var(--border)] px-3 py-2.5 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-1.5 text-[var(--text-secondary)] font-medium min-w-0">
+          <Layers className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+          <span>执行过程</span>
+          {totalSteps > 0 && (
+            <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+              · {totalSteps} 步
+            </span>
+          )}
+        </div>
+        <span
+          className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-medium shrink-0 inline-flex items-center gap-1 ${summaryBadge.tone}`}
+        >
+          {hasRunning && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+          {summaryBadge.label}
+        </span>
+      </div>
+
+      {interimNotes && interimNotes.length > 0 && (
+        <div className="space-y-1">
+          {interimNotes.map((note, idx) => (
+            <p
+              key={`${keyPrefix}-note-${idx}`}
+              className="text-[12px] text-[var(--text-secondary)] leading-relaxed px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 border border-[var(--border)]/70 whitespace-pre-wrap break-words"
+            >
+              {note}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {totalSteps > 0 && (
+        <div className="space-y-1.5">
+          {tools.map((t, idx) => (
+            <CollapsibleToolPill
+              key={`${keyPrefix}-tool-${idx}`}
+              stepIndex={idx + 1}
+              tool={t.tool}
+              status={t.status}
+              summary={t.summary}
+              detail={
+                t.input
+                  ? `${JSON.stringify(t.input, null, 2)}\n\n→ ${t.summary}`
+                  : t.summary
+              }
+            />
+          ))}
+          {shellOutput && (
+            <CollapsibleToolPill
+              stepIndex={tools.length + 1}
+              tool="exec_shell"
+              status="completed"
+              summary={`$ ${shellOutput.command}`}
+              detail={shellOutput.output}
+            />
+          )}
         </div>
       )}
     </div>
@@ -180,6 +293,7 @@ function ChatHistorySkeleton() {
 }
 
 export function ChatView({
+  isActive = true,
   subscribeWs,
   onJumpApprovals,
   onNavigatePath,
@@ -218,6 +332,7 @@ export function ChatView({
   const [hasMore, setHasMore] = useState(false);
   const [hasUnreadNew, setHasUnreadNew] = useState(false);
   const [streamDraft, setStreamDraft] = useState('');
+  const [liveInterimNotes, setLiveInterimNotes] = useState<string[]>([]);
   const [liveTools, setLiveTools] = useState<ToolCallItem[]>([]);
   const [liveShell, setLiveShell] = useState<{ command: string; output: string } | null>(null);
   const [input, setInput] = useState('');
@@ -225,6 +340,8 @@ export function ChatView({
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
+
+  const streamDraftRef = useRef('');
 
   const toastTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -240,6 +357,8 @@ export function ChatView({
   const loadingOlderRef = useRef(false);
   const prependingAnchorRef = useRef<ScrollAnchorSnapshot | null>(null);
   const prevTailSigRef = useRef<string>('');
+  const savedScrollTopRef = useRef<number | null>(null);
+  const prevIsActiveRef = useRef(isActive);
 
   const scrollToBottomInstant = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -300,7 +419,9 @@ export function ChatView({
       }
       setTasks(data.tasks);
       setSessionApprovals(data.approvals);
+      streamDraftRef.current = '';
       setStreamDraft('');
+      setLiveInterimNotes([]);
       setLiveTools([]);
       setLiveShell(null);
     },
@@ -358,7 +479,9 @@ export function ChatView({
         setTasks(data.tasks);
         setSessionApprovals(data.approvals);
         setHasMore(data.messages.length >= 30);
+        streamDraftRef.current = '';
         setStreamDraft('');
+        setLiveInterimNotes([]);
         setLiveTools([]);
         setLiveShell(null);
       })
@@ -391,16 +514,35 @@ export function ChatView({
   useEffect(() => {
     return subscribeWs((event) => {
       if (event.type === 'chat.delta' && event.payload.session_id === activeId) {
-        setStreamDraft((prev) => prev + event.payload.delta_text);
+        setStreamDraft((prev) => {
+          const next = prev + event.payload.delta_text;
+          streamDraftRef.current = next;
+          return next;
+        });
       } else if (event.type === 'chat.tool_call' && event.payload.session_id === activeId) {
-        setLiveTools((prev) => [
-          ...prev.slice(-6),
-          {
+        if (event.payload.status === 'started' && streamDraftRef.current.trim()) {
+          const captured = streamDraftRef.current.trim();
+          streamDraftRef.current = '';
+          setStreamDraft('');
+          setLiveInterimNotes((prev) => [...prev, captured]);
+        }
+        setLiveTools((prev) => {
+          const incoming: ToolCallItem = {
             tool: event.payload.tool,
             status: event.payload.status,
             summary: event.payload.summary,
-          },
-        ]);
+          };
+          if (incoming.status !== 'started') {
+            for (let i = prev.length - 1; i >= 0; i -= 1) {
+              if (prev[i]!.tool === incoming.tool && prev[i]!.status === 'started') {
+                const updated = [...prev];
+                updated[i] = incoming;
+                return updated;
+              }
+            }
+          }
+          return [...prev, incoming];
+        });
       } else if (event.type === 'ops.shell_output') {
         setLiveShell((prev) => ({
           command: event.payload.command,
@@ -448,7 +590,8 @@ export function ChatView({
     if (!container) return;
 
     const latestMsgId = messages.length > 0 ? messages[messages.length - 1]!.id : '';
-    const tailSig = `${latestMsgId}|${streamDraft.length}|${liveTools.length}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
+    const liveToolsSig = liveTools.map((t) => `${t.tool}:${t.status}`).join(',');
+    const tailSig = `${latestMsgId}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
 
     // Case 1: Restore anchor position after prepending older messages (no jump!)
     if (prependingAnchorRef.current) {
@@ -500,6 +643,7 @@ export function ChatView({
     isLoading,
     messages,
     streamDraft,
+    liveInterimNotes,
     liveTools,
     liveShell,
     pendingInlineApprovals.length,
@@ -562,6 +706,7 @@ export function ChatView({
     const el = scrollContainerRef.current;
     if (!el) return;
 
+    savedScrollTopRef.current = el.scrollTop;
     const nearBottom = checkIsNearBottom(el);
     isAtBottomRef.current = nearBottom;
     if (nearBottom) {
@@ -583,6 +728,24 @@ export function ChatView({
     }
   }, [checkIsNearBottom, handleLoadOlder, hasMore, hasUnreadNew, isLoading, messages.length]);
 
+  // Preserve exact scroll offset across primary tab switches (WebView safeguard)
+  useLayoutEffect(() => {
+    const wasActive = prevIsActiveRef.current;
+    prevIsActiveRef.current = isActive;
+    if (!wasActive && isActive && !isLoading) {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      if (isAtBottomRef.current) {
+        scrollToBottomInstant();
+      } else if (
+        savedScrollTopRef.current !== null &&
+        Math.abs(el.scrollTop - savedScrollTopRef.current) > 2
+      ) {
+        el.scrollTop = savedScrollTopRef.current;
+      }
+    }
+  }, [isActive, isLoading, scrollToBottomInstant]);
+
   const handleJumpToLatest = () => {
     userScrolledAwayRef.current = false;
     isAtBottomRef.current = true;
@@ -598,7 +761,9 @@ export function ChatView({
     if (!text || !activeId || sending) return;
     setSending(true);
     setInput('');
+    streamDraftRef.current = '';
     setStreamDraft('');
+    setLiveInterimNotes([]);
     setLiveTools([]);
     setLiveShell(null);
 
@@ -663,7 +828,9 @@ export function ChatView({
 
   const handleContinueTask = async (taskId: string) => {
     setContinuingId(taskId);
+    streamDraftRef.current = '';
     setStreamDraft('');
+    setLiveInterimNotes([]);
     setLiveTools([]);
     setLiveShell(null);
     forceScrollBottomRef.current = true;
@@ -726,7 +893,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => void handleCreateSession('main')}
-                  className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                  className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
                 >
                   <Plus className="h-3 w-3" />
                   运维
@@ -734,7 +901,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => void handleCreateSession('pet')}
-                  className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                  className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
                 >
                   <Plus className="h-3 w-3" />
                   营业
@@ -752,7 +919,7 @@ export function ChatView({
                       setActiveId(s.id);
                       setShowSessionsDrawer(false);
                     }}
-                    className={`w-full text-left px-3 py-2 rounded-[var(--radius-control)] border transition cursor-pointer ${
+                    className={`btn-tactile w-full min-h-[42px] md:min-h-[36px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
                       active
                         ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
                         : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
@@ -780,7 +947,7 @@ export function ChatView({
             <button
               type="button"
               onClick={() => setShowSessionsDrawer((v) => !v)}
-              className={`h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border transition cursor-pointer ${
+              className={`btn-tactile h-10 md:h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
                 showSessionsDrawer
                   ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
                   : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -826,7 +993,7 @@ export function ChatView({
             <button
               type="button"
               onClick={() => void handleAbort(runningTask.id)}
-              className="btn-danger-outline h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Square className="h-2.5 w-2.5 fill-current" />
               中止任务 ({runningTask.step_count}/{runningTask.max_steps})
@@ -885,10 +1052,15 @@ export function ChatView({
                     <button
                       type="button"
                       disabled={loadingOlder}
+                      data-loading={loadingOlder ? 'true' : undefined}
                       onClick={() => void handleLoadOlder()}
-                      className="btn-secondary inline-flex items-center gap-1 px-3.5 py-1.5 text-xs cursor-pointer"
+                      className="btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 text-xs cursor-pointer"
                     >
-                      <ChevronUp className="h-3.5 w-3.5" />
+                      {loadingOlder ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      )}
                       {loadingOlder ? '正在加载更早消息…' : '查看更早消息'}
                     </button>
                   </div>
@@ -896,7 +1068,7 @@ export function ChatView({
 
                 {isLoading && <ChatHistorySkeleton />}
 
-                {!isLoading && messages.length === 0 && !streamDraft && (
+                {!isLoading && messages.length === 0 && !streamDraft && liveTools.length === 0 && !liveShell && (
                   <div className="my-auto py-8 flex flex-col items-center text-center">
                     <PetAvatar variant="hero" size="lg" interactive state={petState} />
                     <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
@@ -954,20 +1126,33 @@ export function ChatView({
                       return (
                         <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
                           <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
-                          <div className="flex-1 max-w-[85%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                后台分身回报
-                              </span>
-                              <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                                {status} · {taskId} · {formatTime(m.created_at)}
-                              </span>
+                          <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
+                            <div className="w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  后台分身回报
+                                </span>
+                                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                  {status} · {taskId}
+                                </span>
+                              </div>
+                              <SegmentedMarkdown
+                                content={body ?? ''}
+                                onNavigate={onNavigatePath}
+                                className="text-[13.5px]"
+                              />
                             </div>
-                            <MarkdownBody
-                              content={body ?? ''}
-                              onNavigate={onNavigatePath}
-                              className="text-[13.5px]"
-                            />
+                            <div className="flex items-center gap-2 px-1">
+                              <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                {formatTime(m.created_at)}
+                              </span>
+                              <CopyButton
+                                text={m.content}
+                                label="复制"
+                                copiedLabel="已复制"
+                                ariaLabel="复制后台任务回报原文"
+                              />
+                            </div>
                           </div>
                         </div>
                       );
@@ -993,39 +1178,46 @@ export function ChatView({
                     return (
                       <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
                         <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
-                        <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
+                        <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
                           {persistedTools.length > 0 && (
-                            <div className="w-full max-w-[88%] space-y-1.5">
-                              {persistedTools.map((t, idx) => (
-                                <CollapsibleToolPill
-                                  key={`${m.id}-tool-${idx}`}
-                                  tool={t.tool}
-                                  status={t.status}
-                                  summary={t.summary}
-                                  detail={
-                                    t.input
-                                      ? `${JSON.stringify(t.input, null, 2)}\n\n→ ${t.summary}`
-                                      : t.summary
-                                  }
-                                />
-                              ))}
-                            </div>
+                            <>
+                              <ProcessStepsSection
+                                tools={persistedTools}
+                                keyPrefix={m.id}
+                              />
+                              <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
+                                <span className="h-px flex-1 bg-[var(--border)]" />
+                                <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+                                  最终答复
+                                </span>
+                                <span className="h-px flex-1 bg-[var(--border)]" />
+                              </div>
+                            </>
                           )}
 
-                          <div className="max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
-                            <div className="flex items-center gap-2 mb-1 text-[11.5px] text-[var(--text-muted)]">
+                          <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
+                            <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
                               <span className="font-semibold text-[var(--text-secondary)]">
                                 抠抠
                               </span>
                               <span>·</span>
                               <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
                             </div>
-                            <MarkdownBody content={m.content} onNavigate={onNavigatePath} />
+                            <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
                           </div>
 
-                          <span className="text-[11px] font-mono text-[var(--text-secondary)] px-1.5">
-                            {formatTime(m.created_at)}
-                          </span>
+                          {/* Always-visible Assistant Action Bar (mobile-first, never hover-only) */}
+                          <div className="flex items-center gap-2 px-1">
+                            <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+                              {formatTime(m.created_at)}
+                            </span>
+                            <CopyButton
+                              text={m.content}
+                              label="复制"
+                              copiedLabel="已复制"
+                              ariaLabel="复制助手回复原文"
+                            />
+                          </div>
                         </div>
                       </div>
                     );
@@ -1071,7 +1263,7 @@ export function ChatView({
                             <button
                               type="button"
                               onClick={() => onJumpApprovals(apr.id)}
-                              className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0"
+                              className="btn-tactile btn-touch px-2 rounded-[var(--radius-control)] text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0 inline-flex items-center"
                             >
                               去审批页编辑
                             </button>
@@ -1091,19 +1283,29 @@ export function ChatView({
                             <button
                               type="button"
                               disabled={decidingId === apr.id}
+                              data-loading={decidingId === apr.id ? 'true' : undefined}
                               onClick={() => void handleInlineDecision(apr.id, 'approve')}
-                              className="btn-approve h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              className="btn-approve h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Check className="h-3.5 w-3.5" />
+                              {decidingId === apr.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
                               通过
                             </button>
                             <button
                               type="button"
                               disabled={decidingId === apr.id}
+                              data-loading={decidingId === apr.id ? 'true' : undefined}
                               onClick={() => void handleInlineDecision(apr.id, 'reject')}
-                              className="btn-danger h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              className="btn-danger h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <X className="h-3.5 w-3.5" />
+                              {decidingId === apr.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <X className="h-3.5 w-3.5" />
+                              )}
                               拒绝
                             </button>
                           </div>
@@ -1112,35 +1314,47 @@ export function ChatView({
                     );
                   })}
 
-                {/* Live Collapsible Tool Pills & Streaming Shell */}
-                {(liveTools.length > 0 || liveShell) && (
-                  <div className="ml-9 max-w-[88%] space-y-1.5">
-                    {liveTools.map((t, idx) => (
-                      <CollapsibleToolPill
-                        key={`live-tool-${idx}`}
-                        tool={t.tool}
-                        status={t.status}
-                        summary={t.summary}
-                      />
-                    ))}
-                    {liveShell && (
-                      <CollapsibleToolPill
-                        tool="exec_shell"
-                        status="completed"
-                        summary={`$ ${liveShell.command}`}
-                        detail={liveShell.output}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {/* Live Streaming Reply */}
-                {streamDraft && (
+                {/* Live Streaming Assistant Turn (unified layout with persisted messages) */}
+                {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) && (
                   <div className="flex items-start gap-2.5">
                     <PetAvatar variant="badge" state="working" size="xs" className="mt-1" />
-                    <div className="max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
-                      <MarkdownBody content={streamDraft} onNavigate={onNavigatePath} />
-                      <span className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1 animate-pulse rounded-[var(--radius-pill)]" />
+                    <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+                      {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
+                        <ProcessStepsSection
+                          tools={liveTools}
+                          shellOutput={liveShell}
+                          interimNotes={liveInterimNotes}
+                          keyPrefix="live"
+                        />
+                      )}
+
+                      {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) &&
+                        streamDraft && (
+                          <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
+                            <span className="h-px flex-1 bg-[var(--border)]" />
+                            <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+                              最终答复
+                            </span>
+                            <span className="h-px flex-1 bg-[var(--border)]" />
+                          </div>
+                        )}
+
+                      {streamDraft && (
+                        <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                          <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
+                            <span className="font-semibold text-[var(--text-secondary)]">
+                              抠抠
+                            </span>
+                            <span>·</span>
+                            <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                          </div>
+                          <SegmentedMarkdown
+                            content={streamDraft}
+                            onNavigate={onNavigatePath}
+                            streaming
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1151,10 +1365,15 @@ export function ChatView({
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
+                      data-loading={continuingId === waitingContinueTask.id ? 'true' : undefined}
                       onClick={() => void handleContinueTask(waitingContinueTask.id)}
-                      className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {continuingId === waitingContinueTask.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                      )}
                       {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
                     </button>
                     <span className="text-xs text-[var(--text-secondary)]">
@@ -1172,7 +1391,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={handleJumpToLatest}
-                  className="pointer-events-auto btn-primary h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                  className="pointer-events-auto btn-primary h-10 md:h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
                 >
                   <span>有新消息</span>
                   <ArrowDown className="h-3.5 w-3.5" />
@@ -1215,7 +1434,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={insertShellPrefix}
-                      className="btn-secondary h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
                       /shell 命令
@@ -1230,11 +1449,16 @@ export function ChatView({
                 <button
                   type="submit"
                   disabled={!input.trim() || sending}
+                  data-loading={sending ? 'true' : undefined}
                   aria-label="发送"
-                  className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <span>发送</span>
-                  <ArrowUp className="h-3.5 w-3.5" />
+                  <span>{sending ? '发送中' : '发送'}</span>
+                  {sending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </div>
             </form>

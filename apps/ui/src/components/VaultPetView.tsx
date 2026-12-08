@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   Heart,
+  Loader2,
   MessageCircle,
   Moon,
   Plus,
@@ -207,6 +208,9 @@ export function VaultPetView({
   const [mentionAuthor, setMentionAuthor] = useState('dev_friend');
   const [mentionText, setMentionText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [triggeringDaily, setTriggeringDaily] = useState(false);
+  const [draftingReply, setDraftingReply] = useState(false);
+  const [triggeringDream, setTriggeringDream] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -311,40 +315,55 @@ export function VaultPetView({
   };
 
   const handleTriggerDaily = async () => {
+    setTriggeringDaily(true);
     setStatusMsg('');
-    const res = await api.triggerPetDaily({
-      platform,
-      auto_publish: false,
-      hint: hint.trim() || undefined,
-    });
-    setHint('');
-    setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
-    await refreshPet();
-    onApprovalCreated();
+    try {
+      const res = await api.triggerPetDaily({
+        platform,
+        auto_publish: false,
+        hint: hint.trim() || undefined,
+      });
+      setHint('');
+      setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
+      await refreshPet();
+      onApprovalCreated();
+    } finally {
+      setTriggeringDaily(false);
+    }
   };
 
   const handleDraftReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mentionText.trim()) return;
+    setDraftingReply(true);
     setStatusMsg('');
-    const res = await api.draftPetReply({
-      platform,
-      author: mentionAuthor.trim() || 'guest',
-      text: mentionText.trim(),
-    });
-    setMentionText('');
-    setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
-    await refreshPet();
-    onApprovalCreated();
+    try {
+      const res = await api.draftPetReply({
+        platform,
+        author: mentionAuthor.trim() || 'guest',
+        text: mentionText.trim(),
+      });
+      setMentionText('');
+      setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
+      await refreshPet();
+      onApprovalCreated();
+    } finally {
+      setDraftingReply(false);
+    }
   };
 
   const handleTriggerDream = async () => {
+    setTriggeringDream(true);
     setStatusMsg('');
-    const res = await api.triggerDream();
-    setStatusMsg(
-      `夜间整理完成：新增脱敏切片 ${res.snippetsCreated} 条，清理临时媒体 ${res.mediaCleaned} 个`
-    );
-    await Promise.all([refreshVault(), refreshPet()]);
+    try {
+      const res = await api.triggerDream();
+      setStatusMsg(
+        `夜间整理完成：新增脱敏切片 ${res.snippetsCreated} 条，清理临时媒体 ${res.mediaCleaned} 个`
+      );
+      await Promise.all([refreshVault(), refreshPet()]);
+    } finally {
+      setTriggeringDream(false);
+    }
   };
 
   const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories'), [files]);
@@ -404,7 +423,7 @@ export function VaultPetView({
             <button
               type="button"
               onClick={() => setNewModalOpen(true)}
-              className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               新增记忆
@@ -467,7 +486,7 @@ export function VaultPetView({
                         key={card.path}
                         type="button"
                         onClick={() => void openDocument(card.path)}
-                        className="muse-card rounded-2xl p-5 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--border-strong)] group cursor-pointer flex flex-col justify-between gap-3"
+                        className="btn-tactile muse-card rounded-2xl p-5 text-left hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--border-strong)] group cursor-pointer flex flex-col justify-between gap-3"
                       >
                         <div className="flex items-start gap-3">
                           <span
@@ -542,7 +561,7 @@ export function VaultPetView({
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                        className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <FileText className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -583,7 +602,7 @@ export function VaultPetView({
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                        className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Wand2 className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -637,11 +656,11 @@ export function VaultPetView({
                     <p className="text-xs text-[var(--text-secondary)] mt-1">{s.description}</p>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => void openDocument(s.path)}
-                      className="btn-secondary h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                      className="btn-secondary h-10 md:h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       查看指令
@@ -651,18 +670,23 @@ export function VaultPetView({
                       type="button"
                       role="switch"
                       aria-checked={s.enabled}
+                      aria-label={`切换技能 ${s.name}`}
                       onClick={() => void handleToggleSkill(s)}
-                      className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition cursor-pointer ${
-                        s.enabled
-                          ? 'bg-[var(--primary)] border-[var(--primary)]'
-                          : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
-                      }`}
+                      className="btn-tactile min-h-[40px] px-1 inline-flex items-center justify-center cursor-pointer"
                     >
                       <span
-                        className={`block h-5 w-5 rounded-[var(--radius-pill)] bg-white shadow-sm transition-transform ${
-                          s.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                        className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition flex items-center ${
+                          s.enabled
+                            ? 'bg-[var(--primary)] border-[var(--primary)]'
+                            : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
                         }`}
-                      />
+                      >
+                        <span
+                          className={`block h-5 w-5 rounded-[var(--radius-pill)] bg-white shadow-sm transition-transform ${
+                            s.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -721,10 +745,13 @@ export function VaultPetView({
                 />
                 <button
                   type="button"
+                  disabled={triggeringDaily}
+                  data-loading={triggeringDaily ? 'true' : undefined}
                   onClick={() => void handleTriggerDaily()}
-                  className="btn-primary h-9 px-4 text-xs cursor-pointer"
+                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  生成草稿并送审
+                  {triggeringDaily && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {triggeringDaily ? '生成中…' : '生成草稿并送审'}
                 </button>
               </div>
 
@@ -749,10 +776,12 @@ export function VaultPetView({
                 />
                 <button
                   type="submit"
-                  disabled={!mentionText.trim()}
-                  className="btn-primary h-9 px-4 text-xs cursor-pointer"
+                  disabled={!mentionText.trim() || draftingReply}
+                  data-loading={draftingReply ? 'true' : undefined}
+                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  生成回复草稿
+                  {draftingReply && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {draftingReply ? '生成中…' : '生成回复草稿'}
                 </button>
               </form>
 
@@ -768,10 +797,13 @@ export function VaultPetView({
                 </div>
                 <button
                   type="button"
+                  disabled={triggeringDream}
+                  data-loading={triggeringDream ? 'true' : undefined}
                   onClick={() => void handleTriggerDream()}
-                  className="btn-secondary self-start h-9 px-4 text-xs cursor-pointer"
+                  className="btn-secondary self-start h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  立即整理一次
+                  {triggeringDream && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {triggeringDream ? '整理中…' : '立即整理一次'}
                 </button>
               </div>
             </div>
@@ -882,9 +914,14 @@ export function VaultPetView({
                     type="button"
                     onClick={() => void handleSave()}
                     disabled={saving}
-                    className="btn-primary h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                    data-loading={saving ? 'true' : undefined}
+                    className="btn-primary h-10 md:h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Save className="h-3.5 w-3.5" />
+                    {saving ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
                     {saving ? '保存中…' : '保存'}
                   </button>
                 )}
@@ -893,7 +930,7 @@ export function VaultPetView({
                   type="button"
                   onClick={() => setDrawerPath(null)}
                   aria-label="关闭"
-                  className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center transition cursor-pointer"
+                  className="btn-icon h-10 w-10 md:h-8 md:w-8 bg-[var(--bg-soft)] cursor-pointer shrink-0"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -982,7 +1019,8 @@ export function VaultPetView({
               <button
                 type="button"
                 onClick={() => setNewModalOpen(false)}
-                className="h-8 w-8 rounded-[var(--radius-pill)] hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+                aria-label="关闭"
+                className="btn-icon h-10 w-10 md:h-8 md:w-8 cursor-pointer shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1055,15 +1093,17 @@ export function VaultPetView({
               <button
                 type="button"
                 onClick={() => setNewModalOpen(false)}
-                className="btn-secondary h-9 px-4 text-xs cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-4 text-xs cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={creating || !newSlug.trim()}
-                className="btn-primary h-9 px-5 text-xs cursor-pointer"
+                data-loading={creating ? 'true' : undefined}
+                className="btn-primary h-10 md:h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
+                {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {creating ? '创建中…' : '创建并打开'}
               </button>
             </div>

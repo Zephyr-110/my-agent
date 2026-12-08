@@ -161,3 +161,72 @@ Scope: **纯前端批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`pa
   - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全部通过；Vite 产包 `dist/assets/index-*.css` 52.97 kB / `dist/assets/index-*.js` 563.52 kB，232ms）。
   - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 101ms on 18 files with 116 rules`）。
   - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第三批 · 微调）
+
+Workorder: `C:\Users\30149\koukou-workorder-ui3-2026-12-09.md`  
+Baseline: `7d98ad6`  
+Scope: **纯前端微调批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`packages/shared`、`apps/brain`、`ops-hand` 均未改动。
+
+---
+
+## 1. 逐项做了什么 / 没做什么及原因
+
+### 1) 按钮手感
+- **做了什么**：
+  - 在 `apps/ui/src/index.css` 中补齐 `.btn-primary`、`.btn-secondary`、`.btn-approve`、`.btn-danger`、`.btn-danger-outline`、`.btn-icon`、`.btn-tactile` 的统一四态体系：
+    - **默认态**：沿用双主题变量，加入 `touch-action: manipulation` 与 `-webkit-tap-highlight-color: transparent`。
+    - **按压态（`:active:not(:disabled)`）**：仅用 `transform` / `opacity` / `background-color` / `border-color` / `box-shadow` / `filter` 实现零布局跳动反馈；宠物面（`pet`）采用 `scale(0.97)` + 加深按压色，运维面（`ops`）方角按钮取消弹性缩放，改为更利落的深色/描边 + 内嵌亮框反馈（`[data-theme='ops'] .btn-*:active:not(:disabled)`）。
+    - **禁用态（`:disabled`）**：统一降透明（`opacity: 0.42`）、`cursor: not-allowed` 且强制清除一切按压动效与阴影。
+    - **加载态（`data-loading="true"`）**：在 `LoginGate.tsx`、`ChatView.tsx`、`ApprovalsView.tsx`、`OpsView.tsx`、`VaultPetView.tsx`、`SettingsView.tsx` 的异步提交/审批/备份/刷新/保存/发送按钮上统一接入 `Loader2 animate-spin`（或沿用 `RefreshCw animate-spin`）+ `cursor: wait`。
+  - **移动端可点区域 ≥ 40px**：在 `@media (max-width: 767px)` 下强制所有 `.btn-*` 与 `.btn-touch` 最小高度 `40px`、`.btn-icon` 最小尺寸 `40px × 40px`，并同步补齐 `PageHeader.tsx`（`SegmentedTabs`）、`App.tsx`（顶栏与底栏按钮）、`ChatView.tsx`（会话抽屉、工具折叠条、操作按钮）、`VaultPetView.tsx`（抽屉/弹窗关闭图标与技能开关）、`OpsView.tsx`（弹窗关闭与审批按钮）、`SettingsView.tsx`（服务商预设与吊销按钮）的移动端高度。
+- **没做什么及原因**：无遗漏项。
+
+### 2) 切页面过渡
+- **做了什么**：
+  - 在 `apps/ui/src/App.tsx` 将五个一级页面（对话/审批/记忆与技能/主机体检/设置）从条件卸载改为**常驻分层舞台**（`visitedTabs` 懒挂载后保活；`chat` 首屏常驻），配合 `index.css` 中的 `.page-pane-active`（`@keyframes page-pane-enter`，`185ms cubic-bezier(0.22, 1, 0.36, 1)` 淡入 + `6px` 轻位移，静止后 `transform: none` 不影响 `fixed` 弹窗）与 `.page-pane-inactive`（`150ms` 淡出 + `visibility: hidden`，**不使用 `display: none`**），彻底消除切页硬切白闪。
+  - **切换零丢状态**：从「对话」切至其他一级页再返回时，`ChatView` 不卸载，当前会话、已加载历史分页、输入框草稿（`input`）与精确滚动位置（`scrollTop` + `savedScrollTopRef` 兜底恢复）完整保留；`OpsView` 在非激活态暂停 30 秒轮询与 `subscribe_ops` 订阅，切回时自动恢复。
+  - **导航指示跟随**：桌面侧栏左侧新增 `3px` 滑动指示条（`translateY` 200ms 缓动），手机端五等分底栏新增底层滑动胶囊指示器（`translateX` 200ms 缓动），克制不花哨。
+  - **不影响对话内部首帧锚定**：过渡仅作用于 `<section className="page-pane">` 容器层；`ChatView` 内部进入/切换会话仍通过 `useLayoutEffect` 首帧瞬时锚定到底部。
+- **没做什么及原因**：无遗漏项。
+
+### 3) 输出分段（流式打印与历史消息同口径）
+- **实现策略：次优解（结构化过程区 + 分段正文块）**
+  - **为何不是真交错（卡点说明）**：经核查 `packages/shared/src/api.ts`（`MessageDto`）与 `apps/brain/src/runtime/engine.ts`（第 730–752 行），落盘后的助手消息中 `tool_calls` 仅为扁平 `RecordedToolCall[]` 数组（仅含 `tool / input / status / summary / approval_id`，**不含与正文的顺序锚点或轮次偏移**），且 `engine.ts` 仅将最后一轮的 `stepResult.text` 落盘为 `messages.content`（工具调用前的中间文本未持久化）。本批为纯前端微调，禁止改动 `shared` 与 `brain`，因此按工单要求实施**次优解**。
+- **做了什么**：
+  - 新增 `apps/ui/src/lib/markdownSegments.ts`（`splitMarkdownSegments`）：按空行、标题与围栏代码块边界把 Markdown 正文拆分为独立逻辑块（严禁在 ` ``` ` / `~~~` 代码块内部空行处切断，并将孤立标题与其紧随正文保持在同段）。
+  - 在 `apps/ui/src/components/MarkdownBody.tsx` 新增 `SegmentedMarkdown` + `React.memo` 包装的 `MemoMarkdownSegment`：每段独立成块并带清晰分隔节奏（`.md-segment + .md-segment`）；流式输出时，已完成的 `0 .. N-2` 段文本引用不变、完全跳过重渲染，仅尾段随 token 追加并带光标，消除整块气泡跳动闪烁。
+  - 在 `apps/ui/src/components/ChatView.tsx` 新增 `ProcessStepsSection`：将工具步骤（沿用默认折叠、单行摘要的 `CollapsibleToolPill`，补齐 `01/02` 序号）收进弱化样式的「执行过程 · N 步」区域，并在其与最终正文气泡之间加入明确的「最终答复」分隔线。
+  - **流式与历史同口径**：流式阶段修复了原先 `chat.tool_call` 将 `started` 与 `completed` 重复堆叠且截断至 7 条的问题（改为按工具名原地合并状态），并在工具启动前若有过渡文本则收归过程区弱化展示；工具区与分段正文在流式阶段的位置与最终落盘完全一致。
+- **没做什么及原因**：未做跨轮次文本与工具真交错（受限于后端 `MessageDto.tool_calls` 无顺序/偏移字段且本批不许改动 `shared`/`brain`）。
+
+### 4) 输出可复制
+- **做了什么**：
+  - 新增 `apps/ui/src/lib/clipboard.ts`：实现 `copyPlainText()`，主路径使用 `navigator.clipboard.writeText(text)`，失败自动降级到离屏只读 `<textarea>` + `document.execCommand('copy')`（适配手机 WebView / HTTP 环境），仍失败则通过全局 toast 总线提示「自动复制失败，请长按文本手动复制」（由 `App.tsx` 底部浮层渲染）。
+  - 新增 `apps/ui/src/components/CopyButton.tsx`：移动端常驻可见（无 hover-only 隐藏），高度 ≥ 40px（`min-h-[40px] md:min-h-[28px]`），复制成功后短暂切换为「已复制」反馈 `1500ms`（`COPY_FEEDBACK_MS`）。
+  - 覆盖全部三类助手输出入口：
+    1. 每条助手消息（含普通回复与后台分身回报）下方常驻操作行提供「复制」按钮，复制纯 Markdown 原文（`m.content`，无 HTML）；**用户消息不加复制按钮**。
+    2. `MarkdownBody.tsx` 的每个 `CodeBlock` 右上角升级为 `CopyButton`（`variant="terminal"`），仅复制该代码块纯文本 `code`。
+    3. `ChatView.tsx` 的 `CollapsibleToolPill` 展开后顶部终端栏新增「复制详情」按钮，复制工具输入/输出原文。
+- **没做什么及原因**：无遗漏项。
+
+---
+
+## 2. 自测证据（单测 / Grep / Build / Lint / Typecheck / 上批防回退）
+
+- **分段算法与流式稳定性验证**：
+  - 运行 `node --input-type=module --experimental-strip-types` 逐字符模拟流式追加（含标题 + 多段落 + 内含空行的围栏代码块，65 步逐 token 推进）：`splitMarkdownSegments ALL CHECKS PASSED (segments=3, streaming steps=65)`——代码块内空行不误拆、标题紧跟正文、所有已完成段落 `0..N-2` 在后续 token 到来时零变更。
+- **变更范围自证**：
+  - 仅改动 `apps/ui/src/**` 与 `WORKORDER-NOTES.md`；`packages/shared`、`apps/brain`、`ops-hand` 均 **0 文件改动**。
+- **移动端常驻可见与防回退 Grep 自证**：
+  - `behavior.*smooth|scrollIntoView`：**0 匹配**（瞬时锚定与历史锚点补偿未回退）。
+  - `function (Ops|Pet)(Button|Card|Input|Header|Chat|Badge|Pill)`：**0 匹配**（双主题单一组件体系未回退）。
+  - `group-hover:opacity-100|hover:opacity-100`：**0 匹配**（复制按钮移动端常驻可见）。
+  - 核查保留关键锚点：`data-theme={activeTheme}`、`[data-theme='ops']`、`scrollToBottomInstant`、`captureFirstVisibleAnchor`、`SLEEP_IDLE_THRESHOLD_MS`、`PET_BACKGROUNDS`、`pet-bg-layer`、`[data-theme='ops'] .pet-bg-layer { display: none !important; }` 均完整在线。
+- **构建 / Lint / 类型检查**：
+  - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全绿；Vite 产包 `dist/assets/index-*.css` 59.01 kB / `dist/assets/index-*.js` 577.63 kB，262ms）。
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 160ms on 21 files with 116 rules`）。
+  - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。

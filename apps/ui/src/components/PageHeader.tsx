@@ -62,8 +62,10 @@ export function SegmentedTabs<K extends string>({
             key={item.key}
             type="button"
             onClick={() => onChange(item.key)}
-            className={`rounded-[var(--radius-pill)] inline-flex items-center gap-1.5 transition cursor-pointer ${
-              size === 'sm' ? 'px-3 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]'
+            className={`btn-tactile btn-touch rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              size === 'sm'
+                ? 'min-h-[40px] md:min-h-[30px] px-3 py-1 text-xs'
+                : 'min-h-[40px] md:min-h-[34px] px-3.5 py-1.5 text-[13px]'
             } ${
               active
                 ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold shadow-sm'

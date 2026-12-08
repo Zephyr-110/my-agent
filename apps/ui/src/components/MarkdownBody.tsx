@@ -1,12 +1,21 @@
-import { isValidElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Check, Copy } from 'lucide-react';
+import { isValidElement, memo, type ReactNode, useMemo } from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { splitMarkdownSegments } from '../lib/markdownSegments';
+import { CopyButton } from './CopyButton';
 
 interface MarkdownBodyProps {
   content: string;
   className?: string;
   onNavigate?: (path: string) => void;
+}
+
+interface SegmentedMarkdownProps {
+  content: string;
+  className?: string;
+  onNavigate?: (path: string) => void;
+  streaming?: boolean;
 }
 
 function extractText(node: ReactNode): string {
@@ -43,29 +52,9 @@ function normalizeLegacyGuidanceLinks(content: string): string {
 }
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors in restricted contexts
-    }
-  };
-
   return (
-    <div className="my-2.5 rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-      <div className="px-3.5 py-1.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+    <div className="my-2.5 first:mt-0 last:mb-0 rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+      <div className="px-3 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
           <span className="h-2 w-2 rounded-full bg-[#E5A93B]/85 shrink-0" />
@@ -75,23 +64,13 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          className="h-6 px-2.5 rounded-[var(--radius-pill)] bg-white/10 hover:bg-white/15 text-[11px] font-medium text-[var(--terminal-text)] inline-flex items-center gap-1 transition cursor-pointer shrink-0"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3 text-[#6EE7B7]" />
-              已复制
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3 opacity-80" />
-              复制
-            </>
-          )}
-        </button>
+        <CopyButton
+          text={code}
+          label="复制代码"
+          copiedLabel="已复制"
+          variant="terminal"
+          ariaLabel={`复制 ${language || '代码'} 代码块`}
+        />
       </div>
 
       <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-x-auto leading-[1.65] whitespace-pre">
@@ -159,7 +138,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
                 <button
                   type="button"
                   onClick={() => onNavigate(href)}
-                  className="inline-flex items-center gap-0.5 mx-0.5 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary)] hover:text-[var(--primary-fg)] border border-[var(--primary-border)] text-[13px] font-semibold transition cursor-pointer align-baseline"
+                  className="btn-tactile inline-flex items-center gap-0.5 mx-0.5 px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary)] hover:text-[var(--primary-fg)] border border-[var(--primary-border)] text-[13px] font-semibold cursor-pointer align-baseline"
                 >
                   <span>{children}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -214,6 +193,68 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
       >
         {renderedContent}
       </ReactMarkdown>
+    </div>
+  );
+}
+
+const MemoMarkdownSegment = memo(function MarkdownSegment({
+  segment,
+  className,
+  onNavigate,
+  isStreamingTail,
+}: {
+  segment: string;
+  className?: string;
+  onNavigate?: (path: string) => void;
+  isStreamingTail: boolean;
+}) {
+  return (
+    <div className="md-segment">
+      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
+      {isStreamingTail && (
+        <span
+          aria-hidden="true"
+          className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1.5 animate-pulse rounded-[var(--radius-pill)]"
+        />
+      )}
+    </div>
+  );
+});
+
+/**
+ * Renders Markdown as independent memoized logical blocks for both persisted history
+ * and live streaming. Completed blocks (0 .. N-2) never re-render when new tokens
+ * arrive in the trailing active block, preventing full-bubble re-layout flicker.
+ */
+export function SegmentedMarkdown({
+  content,
+  className = '',
+  onNavigate,
+  streaming = false,
+}: SegmentedMarkdownProps) {
+  const segments = useMemo(() => splitMarkdownSegments(content), [content]);
+
+  if (segments.length === 0) {
+    if (!streaming) return null;
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-block w-1.5 h-3.5 bg-[var(--primary)] animate-pulse rounded-[var(--radius-pill)]"
+      />
+    );
+  }
+
+  return (
+    <div className="min-w-0">
+      {segments.map((seg, idx) => (
+        <MemoMarkdownSegment
+          key={idx}
+          segment={seg}
+          className={className}
+          onNavigate={onNavigate}
+          isStreamingTail={streaming && idx === segments.length - 1}
+        />
+      ))}
     </div>
   );
 }

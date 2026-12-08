@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Fingerprint, Settings2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Fingerprint, Loader2, Settings2 } from 'lucide-react';
 import { api, getStoredBaseUrl, setStoredBaseUrl } from '../lib/api';
 import { isPasskeySupported, loginWithPasskey } from '../lib/webauthn';
 import { PetAvatar } from './PetAvatar';
@@ -140,8 +140,10 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
           <button
             type="submit"
             disabled={loading || !token.trim()}
+            data-loading={loading ? 'true' : undefined}
             className="btn-primary w-full h-11 rounded-full text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(212,86,74,0.22)] cursor-pointer"
           >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {loading ? '正在验证口令…' : '唤醒抠抠'}
           </button>
 
@@ -149,10 +151,15 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             <button
               type="button"
               disabled={loading}
+              data-loading={loading ? 'true' : undefined}
               onClick={() => void handlePasskey()}
               className="btn-secondary w-full h-11 rounded-full text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Fingerprint className="h-4 w-4 text-[var(--primary)]" />
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
+              ) : (
+                <Fingerprint className="h-4 w-4 text-[var(--primary)]" />
+              )}
               使用 Passkey 一键解锁
             </button>
           )}
@@ -162,7 +169,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="w-full flex items-center justify-between py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="btn-tactile btn-touch w-full min-h-[40px] flex items-center justify-between py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Settings2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />

@@ -17,6 +17,7 @@ import { PetAvatar } from './components/PetAvatar';
 import { type SettingsSection, SettingsView } from './components/SettingsView';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
+import { subscribeGlobalToast } from './lib/clipboard';
 import {
   getStoredPetBackgroundId,
   type PetBackgroundId,
@@ -94,6 +95,11 @@ export function App() {
   const [authed, setAuthed] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
+  const [visitedTabs, setVisitedTabs] = useState<TabKey[]>(() =>
+    initialRoute.tab === 'chat' ? ['chat'] : ['chat', initialRoute.tab]
+  );
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const globalToastTimerRef = useRef<number | null>(null);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(initialRoute.approvalId);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.settingsSection ?? 'providers'
@@ -143,6 +149,25 @@ export function App() {
       metaTheme.content = resolved === 'ops' ? '#0B0F14' : '#FAF6F0';
     }
   }, [authed, activeTheme]);
+
+  // Global toast notifications (e.g. manual copy fallback in restricted mobile WebViews)
+  useEffect(() => {
+    const unsub = subscribeGlobalToast((message) => {
+      setGlobalToast(message);
+      if (globalToastTimerRef.current !== null) {
+        window.clearTimeout(globalToastTimerRef.current);
+      }
+      globalToastTimerRef.current = window.setTimeout(() => {
+        setGlobalToast(null);
+      }, 2600);
+    });
+    return () => {
+      unsub();
+      if (globalToastTimerRef.current !== null) {
+        window.clearTimeout(globalToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const markRealActivity = useCallback(() => {
     setLastActivityAt(Date.now());
@@ -443,6 +468,7 @@ export function App() {
   const navigateTab = useCallback(
     (next: TabKey) => {
       setFocusApprovalId(null);
+      setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
       setTab(next);
       if (next === 'ops') {
         setLastPersonaTheme('ops');
@@ -458,11 +484,11 @@ export function App() {
   const handleInternalPath = useCallback(
     (path: string) => {
       const parsed = parseDeepLink(path);
-      setFocusApprovalId(parsed.approvalId);
       if (parsed.settingsSection) {
         setSettingsSection(parsed.settingsSection);
       }
       navigateTab(parsed.tab);
+      setFocusApprovalId(parsed.approvalId);
     },
     [navigateTab]
   );
@@ -506,11 +532,27 @@ export function App() {
     { key: 'settings', label: '设置', shortLabel: '设置', icon: Sliders },
   ];
 
+  const activeNavIndex = Math.max(
+    0,
+    navItems.findIndex((item) => item.key === tab)
+  );
+
   return (
     <div
       data-theme={activeTheme}
       className="h-screen w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
+      {/* Global Toast Overlay (copy fallback & system notices) */}
+      {globalToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
+        >
+          {globalToast}
+        </div>
+      )}
+
       {/* Desktop Flat Sidebar (single component skinned by CSS variables) */}
       <aside className="hidden md:flex w-[224px] shrink-0 flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
         <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
@@ -535,42 +577,49 @@ export function App() {
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => navigateTab(item.key)}
-                className={`w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] transition cursor-pointer ${
-                  active
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-[var(--shadow-soft)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] border border-transparent'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon
-                    className={`h-4 w-4 ${active ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}
-                  />
-                  {item.label}
-                </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[11px] font-mono font-bold flex items-center justify-center">
-                    {item.badge}
+        <nav className="flex-1 px-3 py-3 overflow-y-auto">
+          <div className="relative space-y-1">
+            <span
+              aria-hidden="true"
+              className="nav-indicator pointer-events-none absolute left-0 top-2 w-[3px] h-6 rounded-[var(--radius-pill)] bg-[var(--primary)] z-10"
+              style={{ transform: `translateY(${activeNavIndex * 44}px)` }}
+            />
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => navigateTab(item.key)}
+                  className={`btn-tactile w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] cursor-pointer ${
+                    active
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-[var(--shadow-soft)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 ${active ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}
+                    />
+                    {item.label}
                   </span>
-                )}
-              </button>
-            );
-          })}
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[11px] font-mono font-bold flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         <div className="p-3 border-t border-[var(--border)] space-y-1">
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="w-full h-9 flex items-center gap-2.5 px-3.5 rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] transition cursor-pointer"
+            className="btn-tactile w-full h-9 flex items-center gap-2.5 px-3.5 rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5 text-[var(--text-muted)]" />
             退出登录
@@ -581,7 +630,7 @@ export function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Clean Status Bar: Status dot + text on left; Bell ONLY shown when pendingCount > 0 */}
-        <header className="h-13 shrink-0 px-3.5 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
+        <header className="h-14 md:h-13 shrink-0 px-3.5 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -596,7 +645,7 @@ export function App() {
                 navigateTab('ops');
               }
             }}
-            className={`inline-flex items-center gap-2 h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium transition cursor-pointer max-w-[75%] ${
+            className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer max-w-[75%] ${
               petState === 'alert'
                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                 : petState === 'waiting_approval'
@@ -617,7 +666,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => navigateTab('approvals')}
-                className="btn-danger h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="btn-danger h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>待审批</span>
@@ -627,74 +676,110 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
-          {tab === 'chat' && (
-            <ChatView
-              subscribeWs={subscribe}
-              activeSessionId={activeChatSessionId}
-              onActiveSessionIdChange={setActiveChatSessionId}
-              onChatModeChange={handleChatModeChange}
-              petState={petState}
-              petStatusText={statusText}
-              onUserMessageSent={handleUserMessageSent}
-              onActiveTaskDetected={handleActiveTaskDetected}
-              petBgId={petBgId}
-              isPetTheme={activeTheme === 'pet'}
-              onJumpApprovals={(approvalId) => {
-                setFocusApprovalId(approvalId ?? null);
-                setTab('approvals');
-              }}
-              onNavigatePath={handleInternalPath}
-              onApprovalDecided={() => {
-                setApprovalSignal((n) => n + 1);
-                void refreshPendingCount();
-              }}
-            />
+        {/* Persistent Layered Page Stage: smooth 185ms container transitions, zero white flash, zero state loss */}
+        <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
+          {visitedTabs.includes('chat') && (
+            <section
+              aria-hidden={tab !== 'chat'}
+              className={`page-pane ${tab === 'chat' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <ChatView
+                isActive={tab === 'chat'}
+                subscribeWs={subscribe}
+                activeSessionId={activeChatSessionId}
+                onActiveSessionIdChange={setActiveChatSessionId}
+                onChatModeChange={handleChatModeChange}
+                petState={petState}
+                petStatusText={statusText}
+                onUserMessageSent={handleUserMessageSent}
+                onActiveTaskDetected={handleActiveTaskDetected}
+                petBgId={petBgId}
+                isPetTheme={activeTheme === 'pet'}
+                onJumpApprovals={(approvalId) => {
+                  navigateTab('approvals');
+                  setFocusApprovalId(approvalId ?? null);
+                }}
+                onNavigatePath={handleInternalPath}
+                onApprovalDecided={() => {
+                  setApprovalSignal((n) => n + 1);
+                  void refreshPendingCount();
+                }}
+              />
+            </section>
           )}
-          {tab === 'approvals' && (
-            <ApprovalsView
-              refreshSignal={approvalSignal}
-              focusApprovalId={focusApprovalId}
-              onChanged={() => void refreshPendingCount()}
-            />
+          {visitedTabs.includes('approvals') && (
+            <section
+              aria-hidden={tab !== 'approvals'}
+              className={`page-pane ${tab === 'approvals' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <ApprovalsView
+                refreshSignal={approvalSignal}
+                focusApprovalId={focusApprovalId}
+                onChanged={() => void refreshPendingCount()}
+              />
+            </section>
           )}
-          {tab === 'ops' && (
-            <OpsView
-              subscribeWs={subscribe}
-              sendWs={send}
-              onJumpApprovals={() => navigateTab('approvals')}
-            />
+          {visitedTabs.includes('ops') && (
+            <section
+              aria-hidden={tab !== 'ops'}
+              className={`page-pane ${tab === 'ops' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <OpsView
+                isActive={tab === 'ops'}
+                subscribeWs={subscribe}
+                sendWs={send}
+                onJumpApprovals={() => navigateTab('approvals')}
+              />
+            </section>
           )}
-          {tab === 'vault' && (
-            <VaultPetView
-              activeSubTab={vaultSubTab}
-              onSubTabChange={handleVaultSubTabChange}
-              petBgId={petBgId}
-              isPetTheme={activeTheme === 'pet'}
-              onApprovalCreated={() => {
-                setApprovalSignal((n) => n + 1);
-                void refreshPendingCount();
-              }}
-            />
+          {visitedTabs.includes('vault') && (
+            <section
+              aria-hidden={tab !== 'vault'}
+              className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <VaultPetView
+                activeSubTab={vaultSubTab}
+                onSubTabChange={handleVaultSubTabChange}
+                petBgId={petBgId}
+                isPetTheme={activeTheme === 'pet'}
+                onApprovalCreated={() => {
+                  setApprovalSignal((n) => n + 1);
+                  void refreshPendingCount();
+                }}
+              />
+            </section>
           )}
-          {tab === 'settings' && (
-            <SettingsView
-              activeSection={settingsSection}
-              onSectionChange={setSettingsSection}
-              petBgId={petBgId}
-              onPetBgChange={handlePetBgChange}
-              isPetTheme={activeTheme === 'pet'}
-            />
+          {visitedTabs.includes('settings') && (
+            <section
+              aria-hidden={tab !== 'settings'}
+              className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <SettingsView
+                activeSection={settingsSection}
+                onSectionChange={setSettingsSection}
+                petBgId={petBgId}
+                onPetBgChange={handlePetBgChange}
+                isPetTheme={activeTheme === 'pet'}
+              />
+            </section>
           )}
         </main>
       </div>
 
-      {/* Mobile / Capacitor Flat 5-Tab Bottom Bar */}
+      {/* Mobile / Capacitor Flat 5-Tab Bottom Bar with gliding active indicator */}
       <nav
         className="md:hidden shrink-0 px-3 pt-2 bg-[var(--bg-canvas)]"
         style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="muse-card rounded-[var(--radius-pill)] grid grid-cols-5 px-1 py-1.5">
+        <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-5 px-1 py-1.5">
+          <span
+            aria-hidden="true"
+            className="nav-indicator pointer-events-none absolute top-1.5 bottom-1.5 left-1 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary-border)]"
+            style={{
+              width: 'calc((100% - 8px) / 5)',
+              transform: `translateX(${activeNavIndex * 100}%)`,
+            }}
+          />
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -703,16 +788,14 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => navigateTab(item.key)}
-                className={`relative flex flex-col items-center justify-center py-1 rounded-[var(--radius-pill)] text-[10px] transition ${
-                  active
-                    ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-semibold'
-                    : 'text-[var(--text-secondary)]'
+                className={`btn-tactile relative z-10 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-[var(--radius-pill)] text-[10px] cursor-pointer ${
+                  active ? 'text-[var(--primary)] font-semibold' : 'text-[var(--text-secondary)]'
                 }`}
               >
                 <Icon className="h-[18px] w-[18px] mb-0.5" />
                 <span>{item.shortLabel}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute top-0 right-2 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
+                  <span className="absolute top-0.5 right-2 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}

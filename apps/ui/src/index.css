@@ -63,6 +63,7 @@
   /* Single Primary Action Color (Deep Coral Red) */
   --primary: #d4564a;
   --primary-hover: #bd4539;
+  --primary-active: #a83a2f;
   --primary-fg: #ffffff;
   --primary-soft: #fceeed;
   --primary-border: #f3c8c3;
@@ -71,12 +72,14 @@
   /* Strictly Reserved Semantic Colors */
   --success: #2a8556;
   --success-hover: #216e46;
+  --success-active: #1a5c3a;
   --success-fg: #ffffff;
   --success-soft: #e8f6ee;
   --success-border: #b8e2cb;
 
   --danger: #c83e39;
   --danger-hover: #ae312c;
+  --danger-active: #962722;
   --danger-fg: #ffffff;
   --danger-soft: #fdecec;
   --danger-border: #f4c1bf;
@@ -176,6 +179,7 @@
   /* Cool Cyan Primary Accent (clearly distinct from Pet Coral Red) */
   --primary: #22d3ee;
   --primary-hover: #06b6d4;
+  --primary-active: #0891b2;
   --primary-fg: #051318;
   --primary-soft: rgba(34, 211, 238, 0.13);
   --primary-border: rgba(34, 211, 238, 0.36);
@@ -184,12 +188,14 @@
   /* Semantic Colors tuned for dark surfaces */
   --success: #34d399;
   --success-hover: #10b981;
+  --success-active: #059669;
   --success-fg: #041b11;
   --success-soft: rgba(52, 211, 153, 0.12);
   --success-border: rgba(52, 211, 153, 0.35);
 
   --danger: #f87171;
   --danger-hover: #ef4444;
+  --danger-active: #dc2626;
   --danger-fg: #1f0606;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --danger-border: rgba(248, 113, 113, 0.38);
@@ -282,6 +288,7 @@
 .muse-canvas-glow {
   background-color: var(--bg-canvas);
   background-image: var(--canvas-glow);
+  transition: background-color 180ms ease;
 }
 
 .muse-login-bg {
@@ -304,21 +311,48 @@
   box-shadow: var(--shadow-soft);
 }
 
-/* Unified Button Grammar — theme-variable driven (same component across Pet & Ops) */
+/* ============================================================================
+ * Unified 4-State Tactile Button System (Default / Active / Disabled / Loading)
+ * - Zero layout shift: press feedback uses transform/opacity/color/box-shadow only
+ * - Pet theme: soft tactile scale(0.97) + darker press tone
+ * - Ops theme: sharp square HUD color + crisp border/inset-ring press (no bouncy scale)
+ * - Mobile (<768px): >= 40px touch target height for all buttons & icon buttons
+ * ============================================================================ */
+
+.btn-primary,
+.btn-secondary,
+.btn-approve,
+.btn-danger,
+.btn-danger-outline,
+.btn-icon,
+.btn-tactile {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease,
+    box-shadow 140ms ease,
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 120ms ease;
+}
+
 .btn-primary {
   background-color: var(--primary);
   color: var(--primary-fg);
   border-radius: var(--radius-pill);
   font-weight: 600;
   box-shadow: var(--primary-shadow);
-  transition: background-color 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
 }
 .btn-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
 }
-.btn-primary:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.btn-primary:active:not(:disabled) {
+  background-color: var(--primary-active);
+  transform: scale(0.97);
+  box-shadow: none;
 }
 
 .btn-secondary {
@@ -327,14 +361,15 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   font-weight: 500;
-  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
 }
 .btn-secondary:hover:not(:disabled) {
   background-color: var(--bg-hover);
 }
-.btn-secondary:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.btn-secondary:active:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--text-muted);
+  transform: scale(0.97);
+  filter: brightness(0.96);
 }
 
 .btn-approve {
@@ -342,14 +377,13 @@
   color: var(--success-fg);
   border-radius: var(--radius-pill);
   font-weight: 600;
-  transition: background-color 150ms ease, opacity 150ms ease;
 }
 .btn-approve:hover:not(:disabled) {
   background-color: var(--success-hover);
 }
-.btn-approve:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.btn-approve:active:not(:disabled) {
+  background-color: var(--success-active);
+  transform: scale(0.97);
 }
 
 .btn-danger {
@@ -357,14 +391,13 @@
   color: var(--danger-fg);
   border-radius: var(--radius-pill);
   font-weight: 600;
-  transition: background-color 150ms ease, opacity 150ms ease;
 }
 .btn-danger:hover:not(:disabled) {
   background-color: var(--danger-hover);
 }
-.btn-danger:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.btn-danger:active:not(:disabled) {
+  background-color: var(--danger-active);
+  transform: scale(0.97);
 }
 
 .btn-danger-outline {
@@ -373,15 +406,188 @@
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-pill);
   font-weight: 600;
-  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
 }
 .btn-danger-outline:hover:not(:disabled) {
   background-color: var(--danger-soft);
   border-color: var(--danger);
 }
-.btn-danger-outline:disabled {
-  opacity: 0.4;
+.btn-danger-outline:active:not(:disabled) {
+  background-color: var(--danger-soft);
+  border-color: var(--danger);
+  transform: scale(0.97);
+  filter: brightness(0.95);
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+}
+.btn-icon:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+.btn-icon:active:not(:disabled) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+  transform: scale(0.94);
+  filter: brightness(0.95);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.975);
+  filter: brightness(0.96);
+}
+
+/* Ops HUD theme press feedback: crisp square color + border/ring highlight, no bouncy scale */
+[data-theme='ops'] .btn-primary:active:not(:disabled) {
+  transform: none;
+  background-color: var(--primary-active);
+  box-shadow:
+    inset 0 0 0 1px #e6edf3,
+    0 0 0 1px var(--primary);
+}
+[data-theme='ops'] .btn-secondary:active:not(:disabled) {
+  transform: none;
+  filter: none;
+  background-color: #253447;
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.45);
+}
+[data-theme='ops'] .btn-approve:active:not(:disabled) {
+  transform: none;
+  background-color: var(--success-active);
+  box-shadow: inset 0 0 0 1px #d1fae5;
+}
+[data-theme='ops'] .btn-danger:active:not(:disabled) {
+  transform: none;
+  background-color: var(--danger-active);
+  box-shadow: inset 0 0 0 1px #fee2e2;
+}
+[data-theme='ops'] .btn-danger-outline:active:not(:disabled) {
+  transform: none;
+  filter: none;
+  background-color: rgba(248, 113, 113, 0.24);
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+[data-theme='ops'] .btn-icon:active:not(:disabled),
+[data-theme='ops'] .btn-tactile:active:not(:disabled) {
+  transform: none;
+  filter: none;
+  background-color: #223041;
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+}
+
+/* Unified Disabled & Loading states — zero press feedback, zero layout jump */
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-approve:disabled,
+.btn-danger:disabled,
+.btn-danger-outline:disabled,
+.btn-icon:disabled,
+.btn-tactile:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
+  transform: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+.btn-primary[data-loading='true'],
+.btn-secondary[data-loading='true'],
+.btn-approve[data-loading='true'],
+.btn-danger[data-loading='true'],
+.btn-danger-outline[data-loading='true'],
+.btn-icon[data-loading='true'],
+.btn-tactile[data-loading='true'] {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+/* Mobile-first (>=40px) touch targets */
+@media (max-width: 767px) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-approve,
+  .btn-danger,
+  .btn-danger-outline {
+    min-height: 40px;
+  }
+
+  .btn-icon {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .btn-touch {
+    min-height: 40px;
+  }
+}
+
+/* ============================================================================
+ * Page-Level Transitions (180ms gentle fade + subtle rise, zero white flash)
+ * Keeps inactive panes mounted in DOM (visibility: hidden, never display: none)
+ * so ChatView scrollTop, loaded history, and composer draft are 100% preserved.
+ * ============================================================================ */
+
+@keyframes page-pane-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-pane {
+  position: absolute;
+  inset: 0;
+  background-color: var(--bg-canvas);
+}
+
+.page-pane-active {
+  z-index: 10;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  animation: page-pane-enter 185ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.page-pane-inactive {
+  z-index: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    visibility 0s linear 150ms;
+}
+
+.nav-indicator {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* Segmented Markdown output blocks */
+.md-segment + .md-segment {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-pane-active {
+    animation: none;
+  }
+  .page-pane-inactive,
+  .nav-indicator {
+    transition: none;
+  }
 }
 
 /* Loading skeleton shimmer */

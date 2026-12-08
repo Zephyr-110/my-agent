@@ -10,6 +10,7 @@ import {
   Fingerprint,
   KeyRound,
   Laptop,
+  Loader2,
   Moon,
   Palette,
   Plug,
@@ -515,7 +516,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => setSection('routes')}
-                className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs cursor-pointer"
+                className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
               >
                 去分配模型
                 <ArrowRight className="h-3 w-3" />
@@ -583,7 +584,7 @@ export function SettingsView({
                         key={preset.id}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        className={`px-3 py-1 rounded-[var(--radius-pill)] text-xs border transition cursor-pointer ${
+                        className={`btn-tactile min-h-[40px] md:min-h-[30px] px-3 py-1 rounded-[var(--radius-pill)] text-xs border cursor-pointer ${
                           provId === preset.id
                             ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
                             : 'bg-[var(--bg-soft)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -684,19 +685,29 @@ export function SettingsView({
                   <button
                     type="button"
                     disabled={testingConn}
+                    data-loading={testingConn ? 'true' : undefined}
                     onClick={() => void handleTestConnection()}
                     className="btn-secondary h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Plug className="h-3.5 w-3.5" />
+                    {testingConn ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plug className="h-3.5 w-3.5" />
+                    )}
                     {testingConn ? '正在测试…' : '测试连接'}
                   </button>
 
                   <button
                     type="submit"
                     disabled={savingProvider || !provId.trim()}
+                    data-loading={savingProvider ? 'true' : undefined}
                     className="btn-primary h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Save className="h-3.5 w-3.5" />
+                    {savingProvider ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
                     {savingProvider ? '保存中…' : '保存凭证'}
                   </button>
                 </div>
@@ -706,7 +717,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setShowAdvancedHelp((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+                    className="btn-tactile btn-touch inline-flex items-center gap-1 px-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
                   >
                     <span>高级说明（密钥存储与隔离机制）</span>
                     {showAdvancedHelp ? (
@@ -751,7 +762,7 @@ export function SettingsView({
                           setApiKey('');
                           setTestResult(null);
                         }}
-                        className="w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 transition cursor-pointer"
+                        className="btn-tactile w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-[var(--text-primary)] font-mono">
@@ -795,10 +806,15 @@ export function SettingsView({
               <button
                 type="button"
                 disabled={savingRoutes || configuredDraftCount === 0}
+                data-loading={savingRoutes ? 'true' : undefined}
                 onClick={() => void handleSaveAllRoutes()}
-                className="btn-primary h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="btn-primary h-10 md:h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <Save className="h-3.5 w-3.5" />
+                {savingRoutes ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
                 {savingRoutes ? '保存中…' : '全部保存'}
               </button>
             </div>
@@ -931,7 +947,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => onPetBgChange?.(bg.id)}
                       aria-pressed={active}
-                      className={`text-left rounded-[var(--radius-card)] border p-2.5 transition cursor-pointer flex flex-col gap-2 ${
+                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-2.5 cursor-pointer flex flex-col gap-2 ${
                         active
                           ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
@@ -1022,7 +1038,7 @@ export function SettingsView({
                     type="button"
                     disabled={!isPasskeySupported()}
                     onClick={() => void handleEnrollPasskey()}
-                    className="btn-primary h-9 px-4 text-xs cursor-pointer"
+                    className="btn-primary h-10 md:h-9 px-4 text-xs cursor-pointer"
                   >
                     添加 Passkey
                   </button>
@@ -1052,14 +1068,14 @@ export function SettingsView({
                             <button
                               type="button"
                               onClick={() => void handleDeletePasskey(pk.credential_id)}
-                              className="btn-danger h-7 px-3 text-[11px] cursor-pointer"
+                              className="btn-danger h-10 md:h-7 px-3 text-[11px] cursor-pointer"
                             >
                               确认吊销
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmPasskeyId(null)}
-                              className="btn-secondary h-7 px-2.5 text-[11px] cursor-pointer"
+                              className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] cursor-pointer"
                             >
                               取消
                             </button>
@@ -1068,7 +1084,7 @@ export function SettingsView({
                           <button
                             type="button"
                             onClick={() => setConfirmPasskeyId(pk.credential_id)}
-                            className="btn-danger-outline h-7 px-3 text-[11px] cursor-pointer"
+                            className="btn-danger-outline h-10 md:h-7 px-3 text-[11px] cursor-pointer"
                           >
                             吊销凭据
                           </button>
@@ -1134,7 +1150,7 @@ export function SettingsView({
                                           [s.id]: !prev[s.id],
                                         }))
                                       }
-                                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer"
+                                      className="btn-tactile btn-touch px-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer inline-flex items-center"
                                     >
                                       {uaOpen ? '收起设备详情' : '查看设备详情'}
                                     </button>
@@ -1150,14 +1166,14 @@ export function SettingsView({
                                 <button
                                   type="button"
                                   onClick={() => void handleRevokeSession(s.id)}
-                                  className="btn-danger h-8 px-3.5 text-xs cursor-pointer"
+                                  className="btn-danger h-10 md:h-8 px-3.5 text-xs cursor-pointer"
                                 >
                                   确认退出
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmRevokeId(null)}
-                                  className="btn-secondary h-8 px-3 text-xs cursor-pointer"
+                                  className="btn-secondary h-10 md:h-8 px-3 text-xs cursor-pointer"
                                 >
                                   取消
                                 </button>
@@ -1166,7 +1182,7 @@ export function SettingsView({
                               <button
                                 type="button"
                                 onClick={() => setConfirmRevokeId(s.id)}
-                                className="btn-danger-outline h-8 px-3.5 text-xs cursor-pointer"
+                                className="btn-danger-outline h-10 md:h-8 px-3.5 text-xs cursor-pointer"
                               >
                                 {s.is_current ? '退出本机' : '退出该设备'}
                               </button>

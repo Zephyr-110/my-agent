@@ -7,6 +7,7 @@ import {
   Clock,
   FileEdit,
   HardDrive,
+  Loader2,
   MessageSquare,
   RefreshCw,
   RotateCcw,
@@ -30,6 +31,7 @@ import type { WsSubscribeFn } from '../lib/ws';
 import { PageHeader } from './PageHeader';
 
 interface OpsViewProps {
+  isActive?: boolean;
   subscribeWs: WsSubscribeFn;
   sendWs: (msg: WsClientMessage) => void;
   onJumpApprovals: () => void;
@@ -73,7 +75,8 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
       <button
         type="button"
         onClick={() => log.output_tail && setExpanded((v) => !v)}
-        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--bg-soft)] transition cursor-pointer"
+        disabled={!log.output_tail}
+        className="btn-tactile w-full min-h-[44px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-100 disabled:cursor-default"
       >
         <span className="text-[var(--text-muted)] shrink-0">
           {log.output_tail ? (
@@ -122,7 +125,7 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
   );
 }
 
-export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) {
+export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) {
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
@@ -176,11 +179,12 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
     }
   }, []);
 
-  // Auto-load on mount + 30-second periodic refresh
+  // Auto-load when active + 30-second periodic refresh (paused when tab is inactive)
   useEffect(() => {
+    if (!isActive) return;
     let active = true;
     Promise.resolve().then(() => {
-      if (active) void fetchSnapshot(true);
+      if (active) void fetchSnapshot(lastUpdated === null);
     });
     const timer = window.setInterval(() => {
       if (active) void fetchSnapshot(false);
@@ -189,10 +193,12 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       active = false;
       window.clearInterval(timer);
     };
-  }, [fetchSnapshot]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive, fetchSnapshot]);
 
-  // Live WS subscription for faster metric updates
+  // Live WS subscription for faster metric updates while active
   useEffect(() => {
+    if (!isActive) return;
     sendWs({ type: 'subscribe_ops', enabled: true });
     const unsub = subscribeWs((event) => {
       if (event.type === 'ops.metrics') {
@@ -220,7 +226,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       unsub();
       sendWs({ type: 'subscribe_ops', enabled: false });
     };
-  }, [sendWs, subscribeWs]);
+  }, [isActive, sendWs, subscribeWs]);
 
   const handleConfirmRollback = async () => {
     setSubmittingRollback(true);
@@ -388,8 +394,9 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 disabled={refreshing}
+                data-loading={refreshing ? 'true' : undefined}
                 onClick={() => void fetchSnapshot(false)}
-                className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 刷新
@@ -527,7 +534,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 <button
                   type="button"
                   onClick={() => setShowManifest((v) => !v)}
-                  className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" />
                   {showManifest ? '收起清单' : '内容清单与自证'}
@@ -536,8 +543,9 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 disabled={runningBackup}
+                data-loading={runningBackup ? 'true' : undefined}
                 onClick={() => void handleRunBackup()}
-                className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${runningBackup ? 'animate-spin' : ''}`} />
                 {runningBackup ? '正在备份…' : '立即备份'}
@@ -662,9 +670,14 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="submit"
                 disabled={submittingNote || !dailyNoteText.trim()}
-                className="btn-primary h-9 px-4 text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                data-loading={submittingNote ? 'true' : undefined}
+                className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <Send className="h-3.5 w-3.5" />
+                {submittingNote ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
                 {submittingNote ? '处理中…' : '记下'}
               </button>
             </div>
@@ -781,35 +794,43 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                         <button
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
+                          data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
                           onClick={() => void handleAiReviewPetDraft(draft.post_id)}
-                          className="btn-secondary h-8 px-3 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          className="btn-secondary h-10 md:h-8 px-3 text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Sparkles className="h-3 w-3" />
+                          {reviewBusyId === draft.post_id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3" />
+                          )}
                           AI 冷静点评
                         </button>
                         <button
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
+                          data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
                           onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_APPROVED')}
-                          className="btn-approve h-8 px-3 text-[11px] cursor-pointer"
+                          className="btn-approve h-10 md:h-8 px-3 text-[11px] cursor-pointer"
                         >
                           初审通过
                         </button>
                         <button
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
+                          data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
                           onClick={() =>
                             void handleReviewPetDraft(draft.post_id, 'OPS_NEEDS_REVISION')
                           }
-                          className="btn-secondary h-8 px-3 text-[11px] cursor-pointer"
+                          className="btn-secondary h-10 md:h-8 px-3 text-[11px] cursor-pointer"
                         >
                           打回修改
                         </button>
                         <button
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
+                          data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
                           onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_REJECTED')}
-                          className="btn-danger-outline h-8 px-3 text-[11px] cursor-pointer"
+                          className="btn-danger-outline h-10 md:h-8 px-3 text-[11px] cursor-pointer"
                         >
                           拦截
                         </button>
@@ -856,7 +877,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(true)}
-                className="btn-danger-outline h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-danger-outline h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 申请回滚配置
@@ -870,7 +891,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={onJumpApprovals}
-                className="underline font-semibold shrink-0 cursor-pointer"
+                className="btn-tactile btn-touch px-2 underline font-semibold shrink-0 cursor-pointer inline-flex items-center"
               >
                 去审批页确认
               </button>
@@ -931,7 +952,8 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(false)}
-                className="h-8 w-8 rounded-[var(--radius-pill)] hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+                aria-label="关闭"
+                className="btn-icon h-10 w-10 md:h-8 md:w-8 cursor-pointer shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -955,16 +977,18 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(false)}
-                className="btn-secondary h-9 px-4 text-xs cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-4 text-xs cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="button"
                 disabled={submittingRollback}
+                data-loading={submittingRollback ? 'true' : undefined}
                 onClick={() => void handleConfirmRollback()}
-                className="btn-danger h-9 px-5 text-xs cursor-pointer"
+                className="btn-danger h-10 md:h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
+                {submittingRollback && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {submittingRollback ? '正在提交…' : '确认提交回滚审批'}
               </button>
             </div>
