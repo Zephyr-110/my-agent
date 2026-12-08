@@ -278,3 +278,9 @@ Scope: **纯前端微调批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**
   - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全绿；Vite 产包 `dist/assets/index-*.css` 59.98 kB / `dist/assets/index-*.js` 580.99 kB，297ms）。
   - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 192ms on 21 files with 116 rules`）。
   - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。
+
+---
+
+### 3) 后续回退：撤销页面切换过渡加强（保留多气泡连排）
+- **原因**：page motion is frozen by the user pending a Veritas-referenced motion pass（用户已冻结页面切页动效，待后续以 Veritas 为参考统一做动效优化）。
+- **变更**：仅回退 commit `b14e16e` 中引入的 240ms 双向页面交叉过渡加强，将 `apps/ui/src/App.tsx` 与 `apps/ui/src/index.css` 中的 `.page-pane` / `.nav-indicator` / `prefers-reduced-motion` 行为完全恢复至 commit `0a074d0` 状态（185ms `page-pane-enter` 入场动画 + 150ms 非激活淡出 + 200ms 导航指示条）。`b14e16e` 中的全部多气泡连排改动（`.assistant-bubble*`、`ChatView.tsx`、`MarkdownBody.tsx`、`markdownSegments.ts`）均完整保留，未触碰其他文件。

@@ -547,33 +547,19 @@
 }
 
 /* ============================================================================
- * Bidirectional Page-Level Cross-Transition (240ms fade + 12px/-10px slide)
- * - Entering pane fades in while gliding from ±12px to 0 (fill-mode: backwards so
- *   resting state is transform: none and fixed modals/drawers are never trapped)
- * - Leaving pane stays visibility: visible for the full 240ms while fading out &
- *   sliding ∓10px, then transitions visibility to hidden at 240ms (never display: none)
- * - Inactive non-leaving panes stay hidden with zero flash, preserving ChatView state
+ * Page-Level Transitions (180ms gentle fade + subtle rise, zero white flash)
+ * Keeps inactive panes mounted in DOM (visibility: hidden, never display: none)
+ * so ChatView scrollTop, loaded history, and composer draft are 100% preserved.
  * ============================================================================ */
 
-@keyframes page-pane-enter-forward {
+@keyframes page-pane-enter {
   0% {
     opacity: 0;
-    transform: translate3d(12px, 0, 0);
+    transform: translateY(6px);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes page-pane-enter-backward {
-  0% {
-    opacity: 0;
-    transform: translate3d(-12px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translateY(0);
   }
 }
 
@@ -588,35 +574,7 @@
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: none;
-  transition: none;
-}
-
-.page-pane-enter-forward {
-  animation: page-pane-enter-forward 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-.page-pane-enter-backward {
-  animation: page-pane-enter-backward 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-.page-pane-leaving {
-  z-index: 5;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 240ms;
-}
-
-.page-pane-leave-forward {
-  transform: translate3d(-10px, 0, 0);
-}
-
-.page-pane-leave-backward {
-  transform: translate3d(10px, 0, 0);
+  animation: page-pane-enter 185ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .page-pane-inactive {
@@ -624,12 +582,13 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: none;
-  transition: none;
+  transition:
+    opacity 150ms ease,
+    visibility 0s linear 150ms;
 }
 
 .nav-indicator {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -641,16 +600,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-pane-active,
-  .page-pane-enter-forward,
-  .page-pane-enter-backward {
+  .page-pane-active {
     animation: none;
   }
-  .page-pane-leaving,
   .page-pane-inactive,
   .nav-indicator {
     transition: none;
-    transform: none;
   }
 }
 

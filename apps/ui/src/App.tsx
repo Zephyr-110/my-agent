@@ -29,8 +29,6 @@ import { useAgentWebSocket } from './lib/ws';
 export type TabKey = 'chat' | 'approvals' | 'vault' | 'ops' | 'settings';
 export type AppTheme = 'pet' | 'ops';
 
-const TAB_ORDER: TabKey[] = ['chat', 'approvals', 'vault', 'ops', 'settings'];
-
 interface LiveActivityState {
   kind: 'idle' | 'thinking' | 'working' | 'alert';
   text: string;
@@ -97,11 +95,6 @@ export function App() {
   const [authed, setAuthed] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
-  const activeTabRef = useRef<TabKey>(initialRoute.tab);
-  const [tabTransition, setTabTransition] = useState<{
-    leavingTab: TabKey | null;
-    direction: 'forward' | 'backward' | 'none';
-  }>({ leavingTab: null, direction: 'none' });
   const [visitedTabs, setVisitedTabs] = useState<TabKey[]>(() =>
     initialRoute.tab === 'chat' ? ['chat'] : ['chat', initialRoute.tab]
   );
@@ -475,16 +468,8 @@ export function App() {
   const navigateTab = useCallback(
     (next: TabKey) => {
       setFocusApprovalId(null);
-      const currentTab = activeTabRef.current;
-      if (next !== currentTab) {
-        const fromIdx = TAB_ORDER.indexOf(currentTab);
-        const toIdx = TAB_ORDER.indexOf(next);
-        const direction: 'forward' | 'backward' = toIdx >= fromIdx ? 'forward' : 'backward';
-        activeTabRef.current = next;
-        setTabTransition({ leavingTab: currentTab, direction });
-        setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
-        setTab(next);
-      }
+      setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
+      setTab(next);
       if (next === 'ops') {
         setLastPersonaTheme('ops');
       } else if (next === 'chat') {
@@ -551,24 +536,6 @@ export function App() {
     0,
     navItems.findIndex((item) => item.key === tab)
   );
-
-  const getPaneClass = (paneKey: TabKey): string => {
-    if (tab === paneKey) {
-      if (tabTransition.direction === 'forward') {
-        return 'page-pane page-pane-active page-pane-enter-forward';
-      }
-      if (tabTransition.direction === 'backward') {
-        return 'page-pane page-pane-active page-pane-enter-backward';
-      }
-      return 'page-pane page-pane-active';
-    }
-    if (tabTransition.leavingTab === paneKey) {
-      return tabTransition.direction === 'backward'
-        ? 'page-pane page-pane-leaving page-pane-leave-backward'
-        : 'page-pane page-pane-leaving page-pane-leave-forward';
-    }
-    return 'page-pane page-pane-inactive';
-  };
 
   return (
     <div
@@ -709,10 +676,13 @@ export function App() {
           </div>
         </header>
 
-        {/* Persistent Layered Page Stage: 240ms bidirectional cross-transition, zero white flash, zero state loss */}
+        {/* Persistent Layered Page Stage: smooth 185ms container transitions, zero white flash, zero state loss */}
         <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
           {visitedTabs.includes('chat') && (
-            <section aria-hidden={tab !== 'chat'} className={getPaneClass('chat')}>
+            <section
+              aria-hidden={tab !== 'chat'}
+              className={`page-pane ${tab === 'chat' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
               <ChatView
                 isActive={tab === 'chat'}
                 subscribeWs={subscribe}
@@ -738,7 +708,10 @@ export function App() {
             </section>
           )}
           {visitedTabs.includes('approvals') && (
-            <section aria-hidden={tab !== 'approvals'} className={getPaneClass('approvals')}>
+            <section
+              aria-hidden={tab !== 'approvals'}
+              className={`page-pane ${tab === 'approvals' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
               <ApprovalsView
                 refreshSignal={approvalSignal}
                 focusApprovalId={focusApprovalId}
@@ -747,7 +720,10 @@ export function App() {
             </section>
           )}
           {visitedTabs.includes('ops') && (
-            <section aria-hidden={tab !== 'ops'} className={getPaneClass('ops')}>
+            <section
+              aria-hidden={tab !== 'ops'}
+              className={`page-pane ${tab === 'ops' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
               <OpsView
                 isActive={tab === 'ops'}
                 subscribeWs={subscribe}
@@ -757,7 +733,10 @@ export function App() {
             </section>
           )}
           {visitedTabs.includes('vault') && (
-            <section aria-hidden={tab !== 'vault'} className={getPaneClass('vault')}>
+            <section
+              aria-hidden={tab !== 'vault'}
+              className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
               <VaultPetView
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
@@ -771,7 +750,10 @@ export function App() {
             </section>
           )}
           {visitedTabs.includes('settings') && (
-            <section aria-hidden={tab !== 'settings'} className={getPaneClass('settings')}>
+            <section
+              aria-hidden={tab !== 'settings'}
+              className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
               <SettingsView
                 activeSection={settingsSection}
                 onSectionChange={setSettingsSection}
