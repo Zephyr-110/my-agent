@@ -99,6 +99,45 @@ export function App() {
     initialRoute.tab === 'chat' ? ['chat'] : ['chat', initialRoute.tab]
   );
   const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // Detect mobile soft keyboard via visualViewport so fixed bottom nav never rides above keyboard
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let baselineHeight = Math.max(window.innerHeight, vv.height);
+
+    const evaluate = () => {
+      if (window.innerWidth >= 768) {
+        setKeyboardOpen(false);
+        return;
+      }
+      const active = document.activeElement;
+      const isEditable =
+        active instanceof HTMLElement &&
+        (active.tagName === 'TEXTAREA' ||
+          active.tagName === 'INPUT' ||
+          active.isContentEditable);
+      if (!isEditable && vv.height > baselineHeight) {
+        baselineHeight = vv.height;
+      }
+      const heightDiff = Math.max(window.innerHeight - vv.height, baselineHeight - vv.height);
+      setKeyboardOpen(isEditable && heightDiff > 120);
+    };
+
+    const handleFocusChange = () => {
+      window.setTimeout(evaluate, 60);
+    };
+
+    vv.addEventListener('resize', evaluate);
+    window.addEventListener('focusin', handleFocusChange);
+    window.addEventListener('focusout', handleFocusChange);
+    return () => {
+      vv.removeEventListener('resize', evaluate);
+      window.removeEventListener('focusin', handleFocusChange);
+      window.removeEventListener('focusout', handleFocusChange);
+    };
+  }, []);
   const globalToastTimerRef = useRef<number | null>(null);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(initialRoute.approvalId);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
@@ -540,14 +579,14 @@ export function App() {
   return (
     <div
       data-theme={activeTheme}
-      className="h-screen w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
+      className="app-shell-viewport w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
       {/* Global Toast Overlay (copy fallback & system notices) */}
       {globalToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
+          className="fixed bottom-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px)+0.75rem)] md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
         >
           {globalToast}
         </div>
@@ -677,8 +716,15 @@ export function App() {
         </header>
 
         {/* Persistent Layered Page Stage: smooth 185ms container transitions, zero white flash, zero state loss */}
-        <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
-          {visitedTabs.includes('chat') && (
+        <main
+          className={`flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)] ${
+            keyboardOpen
+              ? 'pb-0'
+              : 'pb-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] md:pb-0'
+          }`}
+        >
+          <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+            {visitedTabs.includes('chat') && (
             <section
               aria-hidden={tab !== 'chat'}
               className={`page-pane ${tab === 'chat' ? 'page-pane-active' : 'page-pane-inactive'}`}
@@ -763,12 +809,16 @@ export function App() {
               />
             </section>
           )}
+          </div>
         </main>
       </div>
 
-      {/* Mobile / Capacitor Flat 5-Tab Bottom Bar with gliding active indicator */}
+      {/* Mobile / Capacitor Persistent Fixed 5-Tab Bottom Bar (z-30; hidden when soft keyboard covers it) */}
       <nav
-        className="md:hidden shrink-0 px-4 pt-2 bg-[var(--bg-canvas)]"
+        aria-label="主导航"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-30 px-4 pt-2 bg-[var(--bg-canvas)] ${
+          keyboardOpen ? 'hidden' : ''
+        }`}
         style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
       >
         <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-5 px-1 py-1.5">

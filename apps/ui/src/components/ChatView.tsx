@@ -1031,14 +1031,14 @@ export function ChatView({
         </div>
       )}
 
-      {/* Collapsible Session List Drawer (overlay on mobile to protect 390px viewport) */}
+      {/* Collapsible Session List Drawer (overlay z-50 above fixed bottom nav on mobile) */}
       {showSessionsDrawer && (
         <>
           <div
-            className="md:hidden fixed inset-0 z-20 bg-[var(--bg-overlay)]"
+            className="md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)]"
             onClick={() => setShowSessionsDrawer(false)}
           />
-          <aside className="fixed md:static inset-y-0 left-0 z-30 w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex flex-col shadow-xl md:shadow-none">
+          <aside className="fixed md:static inset-y-0 left-0 z-50 md:z-auto w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex flex-col shadow-xl md:shadow-none">
             <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
               <div className="flex items-center gap-1">

@@ -235,6 +235,10 @@
 }
 
 @layer base {
+  :root {
+    --bottom-nav-h: 4.75rem;
+  }
+
   html,
   body,
   #root {
@@ -283,6 +287,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Mobile-safe dynamic viewport height (h-screen fallback + 100dvh override) */
+.app-shell-viewport {
+  height: 100vh;
+  height: 100dvh;
 }
 
 .muse-canvas-glow {
