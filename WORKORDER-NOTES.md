@@ -284,3 +284,82 @@ Scope: **纯前端微调批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**
 ### 3) 后续回退：撤销页面切换过渡加强（保留多气泡连排）
 - **原因**：page motion is frozen by the user pending a Veritas-referenced motion pass（用户已冻结页面切页动效，待后续以 Veritas 为参考统一做动效优化）。
 - **变更**：仅回退 commit `b14e16e` 中引入的 240ms 双向页面交叉过渡加强，将 `apps/ui/src/App.tsx` 与 `apps/ui/src/index.css` 中的 `.page-pane` / `.nav-indicator` / `prefers-reduced-motion` 行为完全恢复至 commit `0a074d0` 状态（185ms `page-pane-enter` 入场动画 + 150ms 非激活淡出 + 200ms 导航指示条）。`b14e16e` 中的全部多气泡连排改动（`.assistant-bubble*`、`ChatView.tsx`、`MarkdownBody.tsx`、`markdownSegments.ts`）均完整保留，未触碰其他文件。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第五批 · 定案版）
+
+Workorder: `C:\Users\30149\koukou-workorder-ui5-final-2026-12-09.md`  
+Consult Reference: `C:\Users\30149\koukou-batch5-consult-2026-12-09.md`  
+Baseline: `f3d2247`  
+Scope: **SHARED TOUCHED**（`packages/shared`、`apps/brain`、`apps/ui`、`deploy/scripts/deploy-sync.sh`、`WORKORDER-NOTES.md`）；`ops-hand/**` 零改动；配色色值零改动；既有动效曲线与时长零改动。
+
+---
+
+## 1. 逐项做了什么 / 自测证据 / 未做及原因
+
+### 1) 边框对齐（commit `2dd02ee`）
+- **做了什么**：
+  - 全站统一水平页边距：移动端 `px-4`（全局顶栏、对话/审批/记忆/体检/设置五页、手机底栏三层齐平），桌面端 `px-6`（顶栏不收窄 `max-w`）。
+  - 修复顶栏状态胶囊与右侧「待审批」按钮基线差：左侧胶囊补 `min-w-0 max-w-full sm:max-w-[75%]`，右侧 `.btn-danger` 补 `border border-transparent` 与左侧 `1px` 边框盒齐平。
+  - 修复 `SettingsView` 角色路由网格（主/备服务商与模型输入）缺失 `w-full min-w-0` 导致的 390px 手机端右界溢出，并给 `grid lg:grid-cols-5` / `grid sm:grid-cols-2` 全部子项补 `min-w-0`。
+  - 统一同行控件移动端高度（`h-10 md:h-9` / `h-10 md:h-8`）：修齐 `SettingsView` 角色路由与 Passkey、`OpsView` 记事/草稿点评/回滚选择、`VaultPetView` 营业台输入与按钮高度差。
+  - 统一卡片内边距为 `p-[var(--density-card-pad)]`，`ApprovalsView` 纵向边距由 `py-6` 对齐 `py-[var(--density-page-y)]`。
+  - 消除零星 `px-1` 多余缩进（`OpsView`、`VaultPetView`、`SettingsView`），将 `ChatView` 头像列对齐缩进从 `ml-9`（36px）修正为 `ml-[38px]`（28px 头像 + 10px 间距）。
+  - 清除运维主题下卡片/提示条硬编码 `rounded-2xl` / `rounded-xl` / `rounded-lg`，统一归位 `rounded-[var(--radius-card)]` / `rounded-[var(--radius-control)]`（不改任何色值）。
+- **自测证据**：Grep 自证 `rounded-2xl|md:px-8|ml-9` 在 6 个核心视图文件中 **0 匹配**；`index.css` 配色块与动效曲线 0 改动；四项检查全绿。
+- **未做及原因**：无遗漏项（真实 iOS/Android 物理机 390px 截图视觉走查待部署后实机复核）。
+
+### 2) 复制按钮改小图标（commit `548da1c`）
+- **做了什么**：
+  - 重构 `apps/ui/src/components/CopyButton.tsx`：全站 5 处复制入口（消息操作行 ×3、代码块、`CollapsibleToolPill` 工具详情「复制详情」）全部改为纯 16px 图标（`h-4 w-4`），外围用透明 `btn-icon h-10 w-10 md:h-9 md:w-9` 撑开移动端 40px / 桌面端 36px 可点区。
+  - 复制成功反馈改为图标切换绿勾 + 图标左侧行内 1.5s 微型浮标「已复制」（`absolute right-full top-1/2 -translate-y-1/2`，零布局跳动、避开代码块与工具详情栏 `overflow-hidden` 裁切、不发全局 toast），沿用第三批 `copyPlainText` 剪贴板通道与失败降级。
+- **自测证据**：Grep 确认全部 5 处 `<CopyButton` 引用（`ChatView.tsx:168,1149,1221,1267`、`MarkdownBody.tsx:73`）全部生效；四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 3) 上传接口（跨前后端，本批核心，commit `3178ca2`）
+- **做了什么**：
+  - **Shared 契约**：`packages/shared/src/enums.ts` & `packages/shared/src/api.ts` 新增 `UploadKind`、`UploadPurpose`、`VisionMode`、`UploadDto` 与配额常量（单条 ≤5、图 ≤10MB、视频 ≤100MB、文件 ≤50MB、背景 ≤8MB、总配额 2GB、磁盘 >85% 保护）；补齐 `AttachmentSchema`（`id/kind/name/mime_type/size_bytes/path/url/created_at`）与 `MessageDtoSchema.attachments`；放宽 `SendMessageBodySchema` 为文本与附件至少一项非空；`UpsertRoleRouteBodySchema`/`LlmRoleRouteDtoSchema` 增加 `visionMode` / `vision_mode`。
+  - **SQLite & 备份隔离**：`apps/brain/src/memory/db.ts` 新增 `uploads` 元数据表，为 `messages.attachments` 与 `llm_role_routes.vision_mode` 提供无损 `ALTER TABLE` 迁移；`config.ts` 新增 `uploadsDir`（生产为 `/var/lib/my-agent/uploads/`，严禁使用 `media_tmp/`）；`backup.ts` 将 `uploads/` 明确排除出 Git 备份清单与 `.gitignore`。
+  - **流式上传与 Range/206 读取（`apps/brain/src/media/uploads.ts` + `gateway/app.ts`）**：实现零整包内存缓冲、零 base64 的流式落盘（同时支持原生二进制流与流式 `multipart/form-data`，峰值内存 <128KB，适配 512M cgroup 上限）；落实严格扩展名白名单 + 禁 SVG/HTML/脚本/可执行黑名单 + 魔数校验 + 总配额 2GB + 磁盘 >85% 拒绝；读取接口 `GET /api/uploads/:id` 走现有鉴权中间件，带 `Cache-Control: private, max-age=31536000, immutable`、`X-Content-Type-Options: nosniff`、普通文件强制 `Content-Disposition: attachment`、完整 HTTP `Range`/`206 Partial Content` 分片流式读取；网关发消息从 `uploads` 表校验并回填权威元数据，不再丢弃 `attachments`。
+  - **三层视觉判定与宠物隐私红线（`llm.ts` + `engine.ts` + `sanitizer.ts`）**：内置模型视觉识别表 + 角色路由「视觉能力：自动识别/支持看图/不支持」开关 + 运行时上游拒图捕获；纯文本模型收到图+文不明拦——明示「当前模型（名）看不了图片，本次图片已忽略」并将文字部分继续交模型回答；仅当前轮图片以多模态字节发送，历史轮附件退化为 `[历史附件: 文件名]`；彻底堵死 `engine.ts` 任务完成写入 `pet_snippets` 路径对含附件轮次的泄露，并在 `sanitizer.ts` 拦截 `/api/uploads/` 与 `upl_` 标识。
+  - **前端附件与跨站鉴权（`api.ts`、`authMedia.ts`、`uploadValidation.ts`、`ChatAttachments.tsx`、`ChatView.tsx`、`SettingsView.tsx`）**：实现 XHR 流式上传与实时进度条、粘贴上传、纯图发送、气泡图片缩略图 + `z-50` 大图灯箱、视频 `<video controls playsInline>` 在线播放与普通文件下载；同源走现有 HttpOnly Cookie，Capacitor/跨站自动走 `fetch(Bearer) -> Blob URL`。
+- **自测证据**：新增 Vitest 端到端集成测试 `UI5-3`（`apps/brain/src/brain.test.ts`）覆盖 SVG/EXE/伪造 PNG 拒绝、原生流与 multipart 流式上传、未鉴权 401、private immutable 缓存头、attachment 响应头、视频 `Range: bytes=0-15` 返回 206 精确字节、纯文本模型图+文明示忽略并照常答复且 `pet_snippets` 零泄露、视觉覆盖开启后纯图消息（`content: ""`）不报 400 且首轮传图字节/次轮退化为 `[历史附件: shot.png]`；四项检查全绿。
+- **未做及原因**：真实上游商业视觉模型 API 联网识图与手机真机 100MB 视频弱网上传体验需在部署至 VPS 后实测验证（本地单测使用受控 mock 验证多模态 payload 与 Range/206 流式协议）。
+
+### 4) 底部选择栏常驻（commit `6d5ebf1`）
+- **做了什么**：
+  - `apps/ui/src/index.css` 新增 `--bottom-nav-h: 4.75rem` 与 `.app-shell-viewport`（`height: 100vh; height: 100dvh;`），`App.tsx` 外壳改用 `.app-shell-viewport`。
+  - 手机底栏改为外壳层 `fixed bottom-0 inset-x-0 z-30`；`<main>` 底部垫高 `calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px))` 并用内层 `relative flex-1` 承载 `.page-pane`，确保五页最后一项内容与聊天输入框不被遮挡。
+  - 统一浮层层级：`ChatView` 移动端会话抽屉提升至 `z-40`/`z-50`，与文档抽屉/回滚弹窗/大图灯箱/全局 toast 全部位于 `z-30` 底栏之上。
+  - 通过 `window.visualViewport` + 可编辑元素焦点检测软键盘弹起：键盘弹起时收起底栏且清除 `<main>` 底部垫高，让输入框贴紧键盘上方；收起键盘立即恢复底栏常驻。
+- **自测证据**：检查 `index.css` diff 零色值与零动效改动；核查五页弹窗/抽屉/灯箱均为 `z-50`、底栏 `z-30`；四项检查全绿。
+- **未做及原因**：无遗漏项（iOS Safari / Android Chrome 真机软键盘与快滑体感待部署后实机复验）。
+
+### 5) 背景上传（含动图，commit `24bee53`）
+- **做了什么**：
+  - 抽取统一 `<PetBackgroundLayer />` 组件（`apps/ui/src/components/PetBackgroundLayer.tsx`），替换 `ChatView`、`VaultPetView`、`SettingsView` 预览区的硬编码铺底实现。
+  - 动图暂停严格落实定案总表：仅当「页面可见 + pet 主题（或设置预览） + 当前页为背景承载面 + 未开启 `prefers-reduced-motion`」四者同时满足时挂载动图 `<img>`；首次加载同步将首帧绘制到 `<canvas>` 底图，暂停时卸载 `<img>` 仅展示 `<canvas>` 首帧（零 ffmpeg/服务端转码）。
+  - 后端新增 `app_settings` 表与 `GET/PUT /api/settings/appearance`（选中态存服务端跨端同步，`localStorage` 仅作本地缓存兜底）；自定义背景画廊上限 8 张，支持上传/切换/删除，删除当前激活张自动回退 `default`，他端遇 404 静默回退 `default`。
+  - 仅用户上传背景图叠加奶油遮罩 `rgba(250,246,240,0.48)`，内置 5 款背景保持原样；上传上限常量 8MB，MIME+魔数双校验（jpg/png/webp/gif/apng，禁 svg）。
+- **自测证据**：新增 Vitest 测试 `UI5-5`（`apps/brain/src/brain.test.ts`）验证 GIF89a 动图识别（`is_animated: true`）、SVG/MP4 拒绝、8 张上限拦第 9 张、服务端选中态跨端同步、删除激活背景自动回退 `default` 及 404 返回；四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 6) 附带小修：`deploy/scripts/deploy-sync.sh`（本 commit）
+- **做了什么**：
+  - 在 `deploy/scripts/deploy-sync.sh` 补齐 `packages/shared/dist/` 与 `packages/shared/package.json` 的同步（同步到 `/opt/my-agent/packages/shared/`，并在 `/opt/my-agent/brain/node_modules/@my-agent/shared` 为非软链目录时同步覆盖），并在建目录步骤补上 `/var/lib/my-agent/uploads`。
+- **自测证据**：`bash -n deploy/scripts/deploy-sync.sh` 语法通过；全仓四项检查全绿。
+- **未做及原因**：按工单口径本地提交不 push、不直接部署 VPS。
+
+---
+
+## 2. 全仓验证与前四批无回退自查
+
+- **四项全绿**：
+  - `pnpm build` (`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`) — **PASS**
+  - `pnpm typecheck` (`shared` / `brain` / `ui`) — **PASS**
+  - `pnpm test` (`packages/shared` 3/3 + `apps/brain` 16/16) — **PASS**
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`, 25 files, 0 warnings, 0 errors) — **PASS**
+- **冻结项核对**：`git diff f3d2247 -- ops-hand` 空；`git diff f3d2247 -- apps/ui/src/index.css` 仅新增 `--bottom-nav-h` 与 `.app-shell-viewport`，零配色变量改动、零动效曲线改动。
+- **前四批无回退核查**：双主题 `data-theme="pet" | "ops"`、聊天首帧瞬时锚定与历史补偿（`behavior.*smooth|scrollIntoView` 0 匹配）、头像六态（`SLEEP_IDLE_THRESHOLD_MS`）、内置 5 款背景及运维纯底、多气泡连排（`SegmentedBubbles` / `.assistant-bubble*`）、按钮四态与移动端 ≥40px 触达、剪贴板复制与降级通道均完整保留。
