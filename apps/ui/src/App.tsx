@@ -630,7 +630,7 @@ export function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Clean Status Bar: Status dot + text on left; Bell ONLY shown when pendingCount > 0 */}
-        <header className="h-14 md:h-13 shrink-0 px-3.5 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
+        <header className="h-14 md:h-13 shrink-0 px-4 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -645,7 +645,7 @@ export function App() {
                 navigateTab('ops');
               }
             }}
-            className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer max-w-[75%] ${
+            className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[75%] ${
               petState === 'alert'
                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                 : petState === 'waiting_approval'
@@ -666,7 +666,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => navigateTab('approvals')}
-                className="btn-danger h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="btn-danger border border-transparent h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>待审批</span>
@@ -768,7 +768,7 @@ export function App() {
 
       {/* Mobile / Capacitor Flat 5-Tab Bottom Bar with gliding active indicator */}
       <nav
-        className="md:hidden shrink-0 px-3 pt-2 bg-[var(--bg-canvas)]"
+        className="md:hidden shrink-0 px-4 pt-2 bg-[var(--bg-canvas)]"
         style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
       >
         <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-5 px-1 py-1.5">

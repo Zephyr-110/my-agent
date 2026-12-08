@@ -114,7 +114,7 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
 
       {expanded && log.output_tail && (
         <div className="px-4 pb-3">
-          <div className="rounded-xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+          <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
             <pre className="px-4 py-3 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap max-h-56 overflow-y-auto leading-relaxed">
               {log.output_tail}
             </pre>
@@ -380,7 +380,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
 
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
+    <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
       <div className="max-w-4xl mx-auto space-y-4">
         <PageHeader
           title="主机体检"
@@ -446,7 +446,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
         {loading ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="muse-card p-4 space-y-3">
+              <div key={i} className="muse-card p-[var(--density-card-pad)] space-y-3">
                 <div className="skeleton h-4 w-20 rounded-[var(--radius-pill)]" />
                 <div className="skeleton h-7 w-16 rounded-[var(--radius-control)]" />
                 <div className="skeleton h-2 w-full rounded-[var(--radius-pill)]" />
@@ -459,7 +459,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
             {kpiCards.map((k) => (
               <div
                 key={k.label}
-                className={`muse-card p-4 space-y-2.5 ${
+                className={`muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0 ${
                   k.alert ? 'border-[var(--danger)]' : ''
                 }`}
               >
@@ -554,41 +554,41 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
           </div>
 
           {backupStatus?.last_status === 'failed' && backupStatus.last_error && (
-            <div className="rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
+            <div className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
               <strong>备份失败告警：</strong>
               {backupStatus.last_error}
             </div>
           )}
 
           {backupNotice && (
-            <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
+            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
               {backupNotice}
             </div>
           )}
 
           {backupStatus?.last_manifest && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">记忆 / 索引</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
                   {backupStatus.last_manifest.counts.memory_files} 份 · INDEX{' '}
                   {backupStatus.last_manifest.counts.index_lines} 行
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">宠物素材 / 会话</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
                   {backupStatus.last_manifest.counts.pet_snippets} 条 ·{' '}
                   {backupStatus.last_manifest.counts.sessions} 会话
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">无密钥自证</div>
                 <div className="font-mono font-semibold text-[var(--success)] mt-0.5">
                   {backupStatus.last_manifest.secret_audit.passed ? '通过（0 泄露）' : '未通过'}
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">快照耗时 / 加密</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
                   {backupStatus.last_manifest.duration_ms}ms ·{' '}
@@ -599,7 +599,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
           )}
 
           {showManifest && backupStatus?.last_manifest && (
-            <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
+            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
               <div className="text-[var(--text-secondary)]">
                 <strong>严格排除项：</strong>
                 <span className="font-mono">
@@ -656,13 +656,13 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
                 value={dailyNoteText}
                 onChange={(e) => setDailyNoteText(e.target.value)}
                 placeholder="记录主人今天发生的事（如：重构完博客喝了杯冰美式；私密内容会被关口自动拦截）"
-                className="flex-1 h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
+                className="flex-1 min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
               />
               <select
                 value={dailySensitivity}
                 onChange={(e) => setDailySensitivity(e.target.value as 'auto' | 'private')}
                 aria-label="记事敏感级别"
-                className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
+                className="h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
               >
                 <option value="auto">自动脱敏过关口</option>
                 <option value="private">仅运维私密（拦截）</option>
@@ -683,7 +683,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
             </div>
             {lastGateResult && (
               <div
-                className={`rounded-lg px-3 py-2 text-xs border ${
+                className={`rounded-[var(--radius-control)] px-3 py-2 text-xs border ${
                   lastGateResult.pet_gate_action === 'blocked'
                     ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
                     : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
@@ -703,7 +703,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
           </form>
 
           {reviewNotice && (
-            <div className="rounded-xl bg-[var(--success-soft)] border border-[var(--success-border)] px-3.5 py-2 text-xs text-[var(--success)]">
+            <div className="rounded-[var(--radius-control)] bg-[var(--success-soft)] border border-[var(--success-border)] px-3.5 py-2 text-xs text-[var(--success)]">
               {reviewNotice}
             </div>
           )}
@@ -711,7 +711,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
           {/* Pet -> Ops: Draft Review Queue */}
           <div className="space-y-2.5">
             {petDrafts.length === 0 ? (
-              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] py-7 text-center text-xs text-[var(--text-secondary)]">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] py-7 text-center text-xs text-[var(--text-secondary)]">
                 暂无宠物待过审草稿（在「记忆与技能 → 抠抠营业台」生成草稿后会实时出现在这里）
               </div>
             ) : (
@@ -730,7 +730,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
                 return (
                   <div
                     key={draft.id}
-                    className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-2.5"
+                    className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -788,7 +788,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
                         placeholder={
                           isPending ? '写下运维点评（脱敏、口吻、红线把关意见）…' : '补充或更新运维点评…'
                         }
-                        className="flex-1 h-8 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
+                        className="flex-1 min-w-0 h-10 md:h-8 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
                       />
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
@@ -861,7 +861,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
                 value={selectedCommit}
                 onChange={(e) => setSelectedCommit(e.target.value)}
                 aria-label="选择配置快照版本"
-                className="h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                className="h-10 md:h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
               >
                 {etcCommits.length === 0 ? (
                   <option value="HEAD~1">上一版本（HEAD~1）</option>
@@ -901,7 +901,7 @@ export function OpsView({ isActive = true, subscribeWs, sendWs, onJumpApprovals 
 
         {/* Shell Audit Timeline */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-[var(--text-primary)]">命令执行审计</span>
             <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
               {loading ? '…' : `${logs.length} 条记录`}

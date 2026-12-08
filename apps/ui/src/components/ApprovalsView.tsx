@@ -156,7 +156,7 @@ export function ApprovalsView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
+    <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
       <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="审批"
@@ -186,14 +186,14 @@ export function ApprovalsView({
         />
 
         {feedback && (
-          <div className="rounded-2xl bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
+          <div className="rounded-[var(--radius-card)] bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
             {feedback}
           </div>
         )}
 
         {loading ? (
           <div className="space-y-3.5" aria-label="正在加载审批列表">
-            <div className="muse-card p-5 space-y-3">
+            <div className="muse-card p-[var(--density-card-pad)] space-y-3">
               <div className="skeleton h-5 w-48 rounded-[var(--radius-pill)]" />
               <div className="skeleton h-16 w-full rounded-[var(--radius-control)]" />
               <div className="flex gap-2">
@@ -214,19 +214,19 @@ export function ApprovalsView({
 
             {/* 7-day approval statistics */}
             <div className="mt-6 grid grid-cols-3 gap-3 w-full max-w-md">
-              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
                 <div className="text-[11px] text-[var(--text-secondary)]">近 7 天总计</div>
                 <div className="mt-1 text-lg font-mono font-bold text-[var(--text-primary)] tabular-nums">
                   {stats7d.total}
                 </div>
               </div>
-              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
                 <div className="text-[11px] text-[var(--text-secondary)]">已通过</div>
                 <div className="mt-1 text-lg font-mono font-bold text-[var(--success)] tabular-nums">
                   {stats7d.approved}
                 </div>
               </div>
-              <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
                 <div className="text-[11px] text-[var(--text-secondary)]">已拒绝</div>
                 <div className="mt-1 text-lg font-mono font-bold text-[var(--danger)] tabular-nums">
                   {stats7d.rejected}
@@ -261,7 +261,7 @@ export function ApprovalsView({
               return (
                 <article
                   key={item.id}
-                  className={`muse-card rounded-2xl overflow-hidden transition ${
+                  className={`muse-card overflow-hidden transition ${
                     isFocused ? 'ring-2 ring-[var(--primary)]' : ''
                   }`}
                 >
@@ -271,7 +271,7 @@ export function ApprovalsView({
                     }`}
                   />
 
-                  <div className="p-5 space-y-4">
+                  <div className="p-[var(--density-card-pad)] space-y-4">
                     {/* First-screen priority: Risk Level + Title + Impact Scope */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1.5 min-w-0">
@@ -355,7 +355,7 @@ export function ApprovalsView({
                                   ? '运维建议拦截'
                                   : '运维建议修改';
                             return (
-                              <div className={`rounded-xl border px-3 py-2 text-xs space-y-0.5 ${tone}`}>
+                              <div className={`rounded-[var(--radius-control)] border px-3 py-2 text-xs space-y-0.5 ${tone}`}>
                                 <div className="font-semibold">
                                   {label}
                                   {rev.reviewer ? `（${rev.reviewer}）` : ''}

@@ -414,7 +414,7 @@ export function VaultPetView({
         </div>
       )}
 
-      <div className="relative z-10 h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
+      <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
         <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆与技能"
@@ -457,7 +457,7 @@ export function VaultPetView({
         />
 
         {statusMsg && (
-          <div className="rounded-2xl bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
+          <div className="rounded-[var(--radius-card)] bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
             {statusMsg}
           </div>
         )}
@@ -469,7 +469,7 @@ export function VaultPetView({
             {loading ? (
               <div className="grid sm:grid-cols-2 gap-3.5">
                 {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="muse-card p-5 space-y-2.5">
+                  <div key={i} className="muse-card p-[var(--density-card-pad)] space-y-2.5">
                     <div className="skeleton h-5 w-36 rounded-[var(--radius-pill)]" />
                     <div className="skeleton h-4 w-56 rounded-[var(--radius-pill)]" />
                   </div>
@@ -486,11 +486,11 @@ export function VaultPetView({
                         key={card.path}
                         type="button"
                         onClick={() => void openDocument(card.path)}
-                        className="btn-tactile muse-card rounded-2xl p-5 text-left hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--border-strong)] group cursor-pointer flex flex-col justify-between gap-3"
+                        className="btn-tactile muse-card p-[var(--density-card-pad)] text-left hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--border-strong)] group cursor-pointer flex flex-col justify-between gap-3 min-w-0"
                       >
                         <div className="flex items-start gap-3">
                           <span
-                            className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${card.iconBg}`}
+                            className={`h-9 w-9 rounded-[var(--radius-control)] flex items-center justify-center shrink-0 ${card.iconBg}`}
                           >
                             <Icon className="h-4 w-4" />
                           </span>
@@ -536,14 +536,14 @@ export function VaultPetView({
 
             {/* Expanded Memory Archive List */}
             <section className="space-y-2.5">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">全部记忆档案</h3>
                 <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                   {loading ? '…' : `${filteredMemoryFiles.length} 份`}
                 </span>
               </div>
 
-              <div className="muse-card p-3 grid sm:grid-cols-2 gap-2">
+              <div className="muse-card p-[var(--density-card-pad)] grid sm:grid-cols-2 gap-2.5">
                 {loading ? (
                   <>
                     <div className="skeleton h-14 rounded-[var(--radius-control)]" />
@@ -587,14 +587,14 @@ export function VaultPetView({
             {/* Expanded Skill Instruction Templates */}
             {filteredSkillFiles.length > 0 && (
               <section className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
+                <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">技能指令文档</h3>
                   <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                     {filteredSkillFiles.length} 份
                   </span>
                 </div>
 
-                <div className="muse-card p-3 grid sm:grid-cols-2 gap-2">
+                <div className="muse-card p-[var(--density-card-pad)] grid sm:grid-cols-2 gap-2.5">
                   {filteredSkillFiles.map((f) => {
                     const meta = describeVaultFile(f.path);
                     return (
@@ -632,14 +632,14 @@ export function VaultPetView({
           <div className="space-y-3">
             {loading ? (
               <div className="space-y-3">
-                <div className="skeleton h-20 rounded-2xl" />
-                <div className="skeleton h-20 rounded-2xl" />
+                <div className="skeleton h-20 rounded-[var(--radius-card)]" />
+                <div className="skeleton h-20 rounded-[var(--radius-card)]" />
               </div>
             ) : (
               skills.map((s) => (
                 <div
                   key={s.file_name}
-                  className="muse-card rounded-2xl px-5 py-4 flex items-center justify-between gap-4"
+                  className="muse-card p-[var(--density-card-pad)] flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -722,7 +722,7 @@ export function VaultPetView({
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              <div className="muse-card p-5 space-y-3">
+              <div className="muse-card p-[var(--density-card-pad)] space-y-3 min-w-0">
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Sparkles className="h-4 w-4 text-[var(--primary)]" />
                   起草抠抠日常
@@ -741,7 +741,7 @@ export function VaultPetView({
                   value={hint}
                   onChange={(e) => setHint(e.target.value)}
                   placeholder="可选主题（留空自动抽素材）"
-                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <button
                   type="button"
@@ -755,7 +755,7 @@ export function VaultPetView({
                 </button>
               </div>
 
-              <form onSubmit={handleDraftReply} className="muse-card p-5 space-y-2.5">
+              <form onSubmit={handleDraftReply} className="muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0">
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <MessageCircle className="h-4 w-4 text-[var(--primary)]" />
                   外网评论安全回复
@@ -765,14 +765,14 @@ export function VaultPetView({
                   value={mentionAuthor}
                   onChange={(e) => setMentionAuthor(e.target.value)}
                   placeholder="评论者昵称"
-                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <input
                   type="text"
                   value={mentionText}
                   onChange={(e) => setMentionText(e.target.value)}
                   placeholder="粘贴外网评论内容（物理隔离主机权限）"
-                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <button
                   type="submit"
@@ -785,7 +785,7 @@ export function VaultPetView({
                 </button>
               </form>
 
-              <div className="muse-card p-5 flex flex-col justify-between gap-3">
+              <div className="muse-card p-[var(--density-card-pad)] flex flex-col justify-between gap-3 min-w-0">
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Moon className="h-4 w-4 text-[var(--text-secondary)]" />
@@ -809,11 +809,11 @@ export function VaultPetView({
             </div>
 
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-[var(--text-secondary)] px-1">
+              <div className="space-y-2 min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">
                   脱敏素材池（{loading ? '…' : snippets.length}）
                 </div>
-                <div className="muse-card rounded-2xl divide-y divide-[var(--border)] overflow-hidden">
+                <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
                   {snippets.length === 0 ? (
                     <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                       暂无素材切片
@@ -832,11 +832,11 @@ export function VaultPetView({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-[var(--text-secondary)] px-1">
+              <div className="space-y-2 min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">
                   发帖记录（{loading ? '…' : posts.length}）
                 </div>
-                <div className="muse-card rounded-2xl divide-y divide-[var(--border)] overflow-hidden">
+                <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
                   {posts.length === 0 ? (
                     <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                       暂无发帖记录

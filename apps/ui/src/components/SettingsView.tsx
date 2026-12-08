@@ -467,7 +467,7 @@ export function SettingsView({
   const selectedBgPreset = getPetBackgroundPreset(petBgId);
 
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
+    <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
       <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="设置"
@@ -507,7 +507,7 @@ export function SettingsView({
 
         {/* Guardrail banner when provider exists but main_ops is still unbound */}
         {!loading && hasSavedProvider && !hasMainOpsRoute && (
-          <div className="rounded-2xl bg-[var(--warning-soft)] border border-[var(--warning-border)] px-4 py-3 text-xs text-[var(--warning)] flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-[var(--radius-card)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-4 py-3 text-xs text-[var(--warning)] flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4 shrink-0" />
               模型凭证已保存，还差最后一步：去「角色路由」给主对话选好模型就能开聊
@@ -527,7 +527,7 @@ export function SettingsView({
 
         {msg && (
           <div
-            className={`rounded-2xl border px-4 py-2.5 text-xs font-medium ${
+            className={`rounded-[var(--radius-card)] border px-4 py-2.5 text-xs font-medium ${
               msg.tone === 'error'
                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                 : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
@@ -541,24 +541,24 @@ export function SettingsView({
         {section === 'providers' && (
           <div className="space-y-4">
             {!loading && providers.length === 0 && (
-              <div className="muse-card rounded-2xl p-5 space-y-3">
+              <div className="muse-card p-[var(--density-card-pad)] space-y-3">
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   首次接入大模型 · 三步完成配置
                 </div>
                 <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
                     <div className="font-bold text-[var(--text-primary)]">1. 选服务商</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       点下方快捷预设，自动填好协议和地址
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
                     <div className="font-bold text-[var(--text-primary)]">2. 填密钥</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       粘贴 API Key，服务端安全落盘
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
                     <div className="font-bold text-[var(--text-primary)]">3. 测试并保存</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       先点测试连接确认可用，再保存
@@ -572,7 +572,7 @@ export function SettingsView({
               {/* Form (3 cols wide for comfortable inputs & full protocol text) */}
               <form
                 onSubmit={handleSaveProvider}
-                className="lg:col-span-3 muse-card rounded-2xl p-5 space-y-4"
+                className="lg:col-span-3 min-w-0 muse-card p-[var(--density-card-pad)] space-y-4"
               >
                 <div className="space-y-2">
                   <div className="text-sm font-bold text-[var(--text-primary)]">
@@ -597,7 +597,7 @@ export function SettingsView({
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-3.5">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       服务商名字
                     </label>
@@ -606,11 +606,11 @@ export function SettingsView({
                       onChange={(e) => setProvId(e.target.value)}
                       placeholder="例如 deepseek 或 my_relay"
                       required
-                      className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       接口协议
                     </label>
@@ -621,7 +621,7 @@ export function SettingsView({
                         setAutoProtocolHint(false);
                         setTestResult(null);
                       }}
-                      className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     >
                       <option value="openai-compatible">OpenAI 兼容协议</option>
                       <option value="anthropic">Anthropic 协议</option>
@@ -666,7 +666,7 @@ export function SettingsView({
 
                 {testResult && (
                   <div
-                    className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                    className={`rounded-[var(--radius-control)] border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
                       testResult.reachable
                         ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
                         : 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
@@ -717,7 +717,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setShowAdvancedHelp((v) => !v)}
-                    className="btn-tactile btn-touch inline-flex items-center gap-1 px-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+                    className="btn-tactile btn-touch inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
                   >
                     <span>高级说明（密钥存储与隔离机制）</span>
                     {showAdvancedHelp ? (
@@ -727,7 +727,7 @@ export function SettingsView({
                     )}
                   </button>
                   {showAdvancedHelp && (
-                    <p className="mt-2 text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-soft)] rounded-xl p-3 border border-[var(--border)]">
+                    <p className="mt-2 text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-soft)] rounded-[var(--radius-control)] p-3 border border-[var(--border)]">
                       API 密钥只写入服务端受保护的 <code className="font-mono">brain.env</code> 环境变量文件，SQLite 数据库仅保存服务商标识、接口地址与环境变量名，不会落盘明文密钥，也不会被终端子进程读取。
                     </p>
                   )}
@@ -735,14 +735,14 @@ export function SettingsView({
               </form>
 
               {/* Saved Providers List (2 cols) */}
-              <div className="lg:col-span-2 muse-card rounded-2xl p-5 space-y-3">
+              <div className="lg:col-span-2 min-w-0 muse-card p-[var(--density-card-pad)] space-y-3">
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   已保存的服务商（{loading ? '…' : providers.length}）
                 </div>
                 {loading ? (
                   <div className="space-y-2.5">
-                    <div className="skeleton h-14 rounded-xl" />
-                    <div className="skeleton h-14 rounded-xl" />
+                    <div className="skeleton h-14 rounded-[var(--radius-control)]" />
+                    <div className="skeleton h-14 rounded-[var(--radius-control)]" />
                   </div>
                 ) : providers.length === 0 ? (
                   <div className="py-10 text-center text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -799,7 +799,7 @@ export function SettingsView({
         {/* Section 2: 4 Role Routes — Human-First Titles + Single "全部保存" Button */}
         {section === 'routes' && (
           <div className="space-y-4">
-            <div className="muse-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-[var(--text-secondary)]">
                 为不同场景分配模型（至少配置「主对话与运维排障」即可开始聊天，其余未配角色会自动复用主对话模型）
               </div>
@@ -826,7 +826,7 @@ export function SettingsView({
                   setRouteDrafts((prev) => ({ ...prev, [role]: { ...prev[role], ...patch } }));
 
                 return (
-                  <div key={role} className="muse-card p-5 space-y-3.5">
+                  <div key={role} className="muse-card p-[var(--density-card-pad)] space-y-3.5 min-w-0">
                     <div className="flex items-start gap-3">
                       <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--primary)] flex items-center justify-center shrink-0">
                         <Icon className="h-4 w-4" />
@@ -845,14 +845,14 @@ export function SettingsView({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5">
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                           主服务商
                         </label>
                         <select
                           value={d.providerId}
                           onChange={(e) => update({ providerId: e.target.value })}
-                          className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         >
                           <option value="">请选择服务商</option>
                           {providers.map((p) => (
@@ -862,7 +862,7 @@ export function SettingsView({
                           ))}
                         </select>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                           模型名称
                         </label>
@@ -870,7 +870,7 @@ export function SettingsView({
                           value={d.modelId}
                           onChange={(e) => update({ modelId: e.target.value })}
                           placeholder="如 deepseek-chat"
-                          className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         />
                       </div>
                     </div>
@@ -879,7 +879,7 @@ export function SettingsView({
                       <select
                         value={d.fallbackProviderId}
                         onChange={(e) => update({ fallbackProviderId: e.target.value })}
-                        className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       >
                         <option value="">备用服务商（可选）</option>
                         {providers.map((p) => (
@@ -892,7 +892,7 @@ export function SettingsView({
                         value={d.fallbackModelId}
                         onChange={(e) => update({ fallbackModelId: e.target.value })}
                         placeholder="备用模型（可选）"
-                        className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       />
                     </div>
 
@@ -915,7 +915,7 @@ export function SettingsView({
         {/* Section 3: Pet Theme & Switchable Backgrounds (Pet Persona Only) */}
         {section === 'appearance' && (
           <div className="space-y-4">
-            <div className="muse-card p-5 space-y-4">
+            <div className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
@@ -1016,9 +1016,9 @@ export function SettingsView({
         {/* Section 4: Passkeys & Humanized Device Sessions */}
         {section === 'security' && (
           <div className="space-y-4">
-            <div className="muse-card p-5 space-y-3.5">
+            <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Fingerprint className="h-4 w-4 text-[var(--primary)]" />
                     Passkey 免密登录
@@ -1027,18 +1027,18 @@ export function SettingsView({
                     绑定 TouchID、Windows Hello 或手机指纹/面容，下次无需输入主口令
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <input
                     value={passkeyLabel}
                     onChange={(e) => setPasskeyLabel(e.target.value)}
                     placeholder="设备名称"
-                    className="h-9 w-36 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                    className="h-10 md:h-9 flex-1 sm:flex-initial sm:w-36 min-w-0 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                   <button
                     type="button"
                     disabled={!isPasskeySupported()}
                     onClick={() => void handleEnrollPasskey()}
-                    className="btn-primary h-10 md:h-9 px-4 text-xs cursor-pointer"
+                    className="btn-primary h-10 md:h-9 px-4 text-xs cursor-pointer shrink-0"
                   >
                     添加 Passkey
                   </button>
@@ -1096,7 +1096,7 @@ export function SettingsView({
               )}
             </div>
 
-            <div className="muse-card p-5 space-y-3.5">
+            <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div>
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Laptop className="h-4 w-4 text-[var(--success)]" />

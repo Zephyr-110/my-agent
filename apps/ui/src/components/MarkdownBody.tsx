@@ -133,7 +133,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
           ),
           li: ({ children }) => <li className="leading-[1.68]">{children}</li>,
           blockquote: ({ children }) => (
-            <blockquote className="my-2.5 rounded-r-xl border-l-[3px] border-[var(--primary)] bg-[var(--bg-soft)] px-3.5 py-2 text-[13.5px] text-[var(--text-secondary)]">
+            <blockquote className="my-2.5 rounded-r-[var(--radius-control)] border-l-[3px] border-[var(--primary)] bg-[var(--bg-soft)] px-3.5 py-2 text-[13.5px] text-[var(--text-secondary)]">
               {children}
             </blockquote>
           ),
@@ -163,7 +163,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             );
           },
           table: ({ children }) => (
-            <div className="my-2.5 overflow-x-auto rounded-xl border border-[var(--border)]">
+            <div className="my-2.5 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)]">
               <table className="w-full text-left text-xs border-collapse">{children}</table>
             </div>
           ),
