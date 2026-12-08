@@ -93,3 +93,71 @@ Execution Order: **9a (Memory Backup & Recovery)** → **Group 4 (Ops ↔ Pet In
 - **Blocked on server access (by design)**: Live push to private GitHub backup repo and live box-side restore drill on `47.238.179.17` are intentionally not performed here because deployment and post-push verification are handled separately per instructions.
 - **`public-memory.md` existing draft**: Not located on the local Windows workspace (lives on the HK ECS box). Handled cleanly by dynamically reading `memories/public-memory.md` (or `memories/persona/public-memory.md`) at runtime and never overwriting an existing file on disk.
 - **Explicitly deferred (out of scope per workorder)**: P0 8a (L3 classifier oversensitivity in `ops-hand`), P0 8b (long-task delivery pipeline), Group 7 (task scheduling), Group 5 (image channel), Group 6/10h (dual UI), auto-publishing, Koukou P3 retest checklist, and Tencent Cloud keeper box (`43.132.218.134`).
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第二批）
+
+Workorder: `C:\Users\30149\koukou-workorder-ui-2026-12-09.md`  
+Baseline: `d5c4a19`  
+Scope: **纯前端批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`packages/shared`、`apps/brain`、`ops-hand` 均未改动。
+
+---
+
+## 1. 逐项做了什么 / 没做什么及原因
+
+### 1) 双主题分家（地基）
+- **做了什么**：
+  - 在 `apps/ui/src/App.tsx` 应用根节点与 `document.documentElement` 同步挂载 `data-theme="pet" | "ops"`（并同步 `<meta name="theme-color">`：`#FAF6F0` / `#0B0F14`）。
+  - 在 `apps/ui/src/index.css` 集中定义两套主题 CSS 变量：
+    - `pet`（宠物面）：奶油暖色系（`#faf6f0` / `#ffffff`）、大圆角变量（`--radius-card: 1rem`、`--radius-pill: 9999px`、`--radius-bubble: 1.5rem`）、品牌无衬线字体（`--font-ui`）、珊瑚红强调色（`--primary: #d4564a`）。
+    - `ops`（运维面）：深色终端/HUD 底色（`#0b0f14` / `#131b24`，`--canvas-glow: none` 保持纯色）、方角变量（`--radius-sm..3xl: 0px`、`--radius-card: 0px`、`--radius-control: 0px`、`--radius-pill: 2px`）、等宽字体（`--font-ui` / `--font-mono`）、略高信息密度（`--density-page-y` / `--density-card-pad`）、冷色青强调色（`--primary: #22d3ee`）。
+  - 统一清理 `App.tsx`、`PageHeader.tsx`、`ChatView.tsx`、`OpsView.tsx`、`ApprovalsView.tsx`、`VaultPetView.tsx`、`SettingsView.tsx`、`MarkdownBody.tsx` 中的硬编码 `bg-white`、固定圆角与暖色阴影，全部改为主题变量驱动；同一套按钮（`.btn-*`）、卡片（`.muse-card*`）、分段标签（`SegmentedTabs`）、输入框在双主题间仅存在变量差异，无重复组件实现。
+  - 主题随模式自动切换：进入「主机体检」(`ops`) 或聊天页「运维模式」切为 `ops`；回到聊天页「营业模式」或「抠抠营业台」(`vault/pet`) 自动切回 `pet`；`activeChatSessionId` 提升至 `App.tsx`，跨 Tab 往返不丢当前会话模式；手机端（~390px）会话抽屉改为浮层覆盖避免挤压聊天区。
+- **没做什么及原因**：无遗漏项（未新增手动强行覆盖主题开关，严格按工单由现有 pet/ops 模式状态驱动）。
+
+### 2) 聊天滚动行为
+- **做了什么**：
+  - 彻底移除 `ChatView.tsx` 中的 `scrollIntoView({ behavior: 'smooth' })`。
+  - **首帧瞬时锚定 + 异步撑高二次校正**：通过 `useLayoutEffect` 在会话首次渲染 / 切换完成的第一帧直接设 `el.scrollTop = el.scrollHeight`（`scrollToBottomInstant`），并结合 `ResizeObserver`（监听 `contentRef`）与捕获阶段 `load` 监听（捕获 Markdown 内图片异步加载）在 800ms 稳定窗口或贴底状态下静默无动画校正。
+  - **向上滚动 `before_id` 自动分页 + 锚点位置补偿**：监听 `handleMessageScroll`，`scrollTop <= 96px`（`LOAD_OLDER_THRESHOLD_PX`）时自动调用 `api.getSessionMessages(activeId, 30, oldest.id)`；加载前用 `captureFirstVisibleAnchor()` 记录第一条可见消息的 `data-msg-id` 与距视口顶部偏移量，在 `useLayoutEffect` 中按新旧位置差补偿 `container.scrollTop`（并带 `scrollHeight` 差值兜底），防止跳动；同时修复了 `reloadSessionData` 覆盖已翻阅历史的问题（改为 `mergeSessionMessages` 保留更早消息）。保留顶部「查看更早消息」按钮作兜底。
+  - **看历史不拽回 + 新消息药丸**：阅读历史时（`!isAtBottomRef.current`）有新消息或流式输出到达绝不改写 `scrollTop`，在输入框上方浮出「有新消息 ↓」小药丸，点击才瞬时回到底部；自己发送消息或点击续跑则立即瞬时回底。
+- **没做什么及原因**：无遗漏项。
+
+### 3) 头像状态机补全
+- **做了什么**：
+  - 在 `apps/ui/src/lib/petState.ts` 中将 `PetAvatarState` 扩展为 6 态：`idle` | `thinking` | `working` | `waiting_approval` | `alert` | `sleeping`，并导出可调空闲阈值常量 `SLEEP_IDLE_THRESHOLD_MS = 5 * 60 * 1000`（5 分钟）。
+  - 补全 **`thinking`**（收到用户发送消息 / `task.status` 为 `PENDING` 或 `RUNNING(step===0)` 且尚未收到首条 `chat.delta` 或 `chat.tool_call(started)` 的思考间隙，以及工具调用完成后整理结果阶段）与 **`sleeping`**（真实空闲计时超过阈值且无运行中任务、无待审批、无告警；心跳 `pong` 与被动 `ops.metrics` 不重置空闲计时，发消息或真实活动 WS 事件立刻唤醒）。
+  - 升级 `PetAvatar.tsx`：`badge` 变体为 6 态提供独立环色与表情/角标（`sleeping` 为闭眼弧线 + 柔和睡态底色 + 右上角 `Z` 标记，`thinking` 为虚线紫环 + 向上看眼神 + `...` 气泡，`working` 为主题强调环 + 活跃点，`waiting_approval` 为琥珀环 + `!`，`alert` 为红环 + 蹙眉 + `!`）；`hero` 变体补齐 6 态动效与状态角标（`Zzz` / `…` / `!`）。
+  - 在宠物面对话页（`ChatView.tsx` 当 `currentMode === 'pet'`）页头区新增常驻 Hero 位：展示 `<PetAvatar variant="hero" size="md" interactive state={petState} />` + 状态标签 + 取自真实状态的实时状态文案。
+- **没做什么及原因**：`thinking` / `happy` 二选一按工单优先级选择了 `thinking`（现有事件流可清晰区分发送消息到首条流式输出前的间隙），故未叠加 `happy` 态。
+
+### 4) 宠物面可换背景
+- **做了什么**：
+  - 在 `apps/ui/src/lib/petBackgrounds.ts` 与 `apps/ui/src/index.css` 内置 5 款背景：`default`（默认无背景奶油底）、`peach-cloud`（蜜桃晨雾）、`warm-dots`（焦糖波点）、`linen-grid`（暖米方格）、`honey-sunset`（蜂蜜晚霞），均与奶油暖色系协调。
+  - 在 `SettingsView.tsx` 新增「宠物主题」分组（`section === 'appearance'`，支持深链 `/settings?section=appearance`），提供缩略图选择、实时气泡对比度预览，点击立即生效并写入 `localStorage`（`my_agent_pet_bg_id`），刷新保持。
+  - 在宠物面聊天页（`ChatView`）与宠物页（`VaultPetView` 的 `抠抠营业台`）采用**非滚动父容器底层 `absolute inset-0 z-0` 铺底 + 柔和遮罩 `.pet-bg-scrim` + 上层 `z-10 overflow-y-auto` 滚动层**结构：长列表滚动背景零错位、消息气泡与时间戳对比度清晰；切至运维面时组件门控 + `[data-theme='ops'] .pet-bg-layer { display: none !important; }` 双重保证背景消失、永远纯色。
+- **没做什么及原因**：按工单范围明确不做背景插件系统、不做用户上传自定义图片。
+
+---
+
+## 2. 自测证据（Grep / Build / Lint / Typecheck）
+
+- **Grep 自证 1（聊天初始锚定路径无 `behavior: 'smooth'` / `scrollIntoView`）**：
+  - 命令：`Select-String -Path "apps/ui/src/*.ts","apps/ui/src/*.tsx","apps/ui/src/components/*.tsx","apps/ui/src/lib/*.ts" -Pattern "behavior.*smooth|scrollIntoView"`
+  - 结果：**0 匹配**。
+- **Grep 自证 2（无按 pet/ops 模式复制的两份组件实现）**：
+  - `apps/ui/src/components/` 仅保留 9 个单一职责文件：`ApprovalsView.tsx`、`ChatView.tsx`、`LoginGate.tsx`、`MarkdownBody.tsx`、`OpsView.tsx`、`PageHeader.tsx`、`PetAvatar.tsx`、`SettingsView.tsx`、`VaultPetView.tsx`。
+  - 命令：`Select-String -Path "apps/ui/src/components/*.tsx" -Pattern "function (Ops|Pet)(Button|Card|Input|Header|Chat|Badge|Pill)"` → **0 匹配**。
+- **Grep 自证 3（历史加载锚点位置补偿与 `before_id` 自动分页定位）**：
+  - `ChatView.tsx:44`：`LOAD_OLDER_THRESHOLD_PX = 96`
+  - `ChatView.tsx:255-275`：`captureFirstVisibleAnchor()` 捕获首条可见 `[data-msg-id]` 元素与视口顶距
+  - `ChatView.tsx:454-472`：`useLayoutEffect` 中按 `anchorEl.getBoundingClientRect().top` 差值补偿 `container.scrollTop`
+  - `ChatView.tsx:525-535`：`ResizeObserver` + 捕获阶段 `load` 监听做无动画二次校正
+  - `ChatView.tsx:544-558`：`api.getSessionMessages(activeId, 30, oldest.id)` 向上滚动自动分页
+  - `ChatView.tsx:1169-1182`：浮动「有新消息 ↓」小药丸
+- **构建 / Lint / 类型检查**：
+  - `pnpm build` — **PASS**（`@my-agent/shared`、`@my-agent/brain`、`@my-agent/ui` 全部通过；Vite 产包 `dist/assets/index-*.css` 52.97 kB / `dist/assets/index-*.js` 563.52 kB，232ms）。
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`) — **PASS**（`Found 0 warnings and 0 errors. Finished in 101ms on 18 files with 116 rules`）。
+  - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）。

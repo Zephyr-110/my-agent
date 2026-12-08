@@ -39,8 +39,8 @@ export interface SegmentedTabItem<K extends string> {
 }
 
 /**
- * Unified high-contrast SegmentedTabs:
- * Dark cocoa active pill (#241B15) with crisp white text for unmistakable selection state.
+ * Unified high-contrast SegmentedTabs driven purely by theme variables:
+ * Pet theme -> warm dark cocoa pill; Ops theme -> sharp square cyan HUD tab.
  */
 export function SegmentedTabs<K extends string>({
   items,
@@ -54,7 +54,7 @@ export function SegmentedTabs<K extends string>({
   size?: 'sm' | 'md';
 }) {
   return (
-    <div className="inline-flex flex-wrap items-center rounded-full bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5">
+    <div className="inline-flex flex-wrap items-center rounded-[var(--radius-pill)] bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5 max-w-full">
       {items.map((item) => {
         const active = item.key === activeKey;
         return (
@@ -62,11 +62,11 @@ export function SegmentedTabs<K extends string>({
             key={item.key}
             type="button"
             onClick={() => onChange(item.key)}
-            className={`rounded-full inline-flex items-center gap-1.5 transition cursor-pointer ${
-              size === 'sm' ? 'px-3 py-1 text-xs' : 'px-4 py-1.5 text-[13px]'
+            className={`rounded-[var(--radius-pill)] inline-flex items-center gap-1.5 transition cursor-pointer ${
+              size === 'sm' ? 'px-3 py-1 text-xs' : 'px-3.5 py-1.5 text-[13px]'
             } ${
               active
-                ? 'bg-[var(--text-primary)] text-white font-semibold shadow-sm'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
             }`}
           >
@@ -74,10 +74,10 @@ export function SegmentedTabs<K extends string>({
             <span>{item.label}</span>
             {item.badge !== undefined && item.badge !== null && (
               <span
-                className={`font-mono text-[11px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                className={`font-mono text-[11px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] ${
                   active
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white/80 text-[var(--text-secondary)]'
+                    ? 'bg-[var(--bg-active-pill-badge)] text-[var(--text-active-pill)]'
+                    : 'bg-[var(--bg-inactive-pill-badge)] text-[var(--text-secondary)]'
                 }`}
               >
                 {item.badge}

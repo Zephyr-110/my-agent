@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   Laptop,
   Moon,
+  Palette,
   Plug,
   Route,
   Save,
@@ -24,14 +26,22 @@ import type {
   LlmRoleRouteDto,
 } from '@my-agent/shared';
 import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
+import {
+  getPetBackgroundPreset,
+  PET_BACKGROUNDS,
+  type PetBackgroundId,
+} from '../lib/petBackgrounds';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 
-export type SettingsSection = 'providers' | 'routes' | 'security';
+export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
 
 interface SettingsViewProps {
   activeSection?: SettingsSection;
   onSectionChange?: (section: SettingsSection) => void;
+  petBgId?: PetBackgroundId;
+  onPetBgChange?: (id: PetBackgroundId) => void;
+  isPetTheme?: boolean;
 }
 
 const ROLES: Array<{
@@ -161,7 +171,13 @@ function formatRelativeTime(ts: number): string {
   return `最后活跃 ${new Date(ts).toLocaleDateString()}`;
 }
 
-export function SettingsView({ activeSection, onSectionChange }: SettingsViewProps) {
+export function SettingsView({
+  activeSection,
+  onSectionChange,
+  petBgId = 'default',
+  onPetBgChange,
+  isPetTheme = true,
+}: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
     activeSection ?? 'providers'
   );
@@ -447,12 +463,14 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
     ({ role }) => routeDrafts[role].providerId && routeDrafts[role].modelId.trim()
   ).length;
 
+  const selectedBgPreset = getPetBackgroundPreset(petBgId);
+
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
+    <div className="h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
       <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="设置"
-          description="配置大模型服务商、角色模型分工与设备登录安全"
+          description="配置大模型服务商、角色模型分工、宠物主题背景与设备登录安全"
           tabs={
             <SegmentedTabs
               activeKey={section}
@@ -469,6 +487,11 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                   label: '角色路由',
                   badge: loading ? '…' : `${routes.length}/4`,
                   icon: <Route className="h-3.5 w-3.5" />,
+                },
+                {
+                  key: 'appearance',
+                  label: '宠物主题',
+                  icon: <Palette className="h-3.5 w-3.5" />,
                 },
                 {
                   key: 'security',
@@ -492,7 +515,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
               <button
                 type="button"
                 onClick={() => setSection('routes')}
-                className="btn-secondary inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs cursor-pointer"
+                className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs cursor-pointer"
               >
                 去分配模型
                 <ArrowRight className="h-3 w-3" />
@@ -560,9 +583,9 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                         key={preset.id}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        className={`px-3 py-1 rounded-full text-xs border transition cursor-pointer ${
+                        className={`px-3 py-1 rounded-[var(--radius-pill)] text-xs border transition cursor-pointer ${
                           provId === preset.id
-                            ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-white font-semibold'
+                            ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
                             : 'bg-[var(--bg-soft)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                         }`}
                       >
@@ -582,7 +605,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                       onChange={(e) => setProvId(e.target.value)}
                       placeholder="例如 deepseek 或 my_relay"
                       required
-                      className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                      className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     />
                   </div>
 
@@ -597,7 +620,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                         setAutoProtocolHint(false);
                         setTestResult(null);
                       }}
-                      className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                      className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     >
                       <option value="openai-compatible">OpenAI 兼容协议</option>
                       <option value="anthropic">Anthropic 协议</option>
@@ -620,7 +643,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                     value={baseURL}
                     onChange={(e) => handleBaseUrlChange(e.target.value)}
                     placeholder="https://api.deepseek.com/v1"
-                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
 
@@ -636,7 +659,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                       setTestResult(null);
                     }}
                     placeholder="sk-…"
-                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
 
@@ -662,7 +685,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                     type="button"
                     disabled={testingConn}
                     onClick={() => void handleTestConnection()}
-                    className="btn-secondary h-10 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    className="btn-secondary h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plug className="h-3.5 w-3.5" />
                     {testingConn ? '正在测试…' : '测试连接'}
@@ -671,7 +694,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                   <button
                     type="submit"
                     disabled={savingProvider || !provId.trim()}
-                    className="btn-primary h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    className="btn-primary h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {savingProvider ? '保存中…' : '保存凭证'}
@@ -728,14 +751,14 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                           setApiKey('');
                           setTestResult(null);
                         }}
-                        className="w-full text-left rounded-xl bg-[var(--bg-soft)] hover:bg-white border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 transition cursor-pointer"
+                        className="w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 transition cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-[var(--text-primary)] font-mono">
                             {p.id}
                           </span>
                           <span
-                            className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded-[var(--radius-pill)] ${
                               p.has_key
                                 ? 'bg-[var(--success-soft)] text-[var(--success)]'
                                 : 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -765,7 +788,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
         {/* Section 2: 4 Role Routes — Human-First Titles + Single "全部保存" Button */}
         {section === 'routes' && (
           <div className="space-y-4">
-            <div className="muse-card rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="muse-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-[var(--text-secondary)]">
                 为不同场景分配模型（至少配置「主对话与运维排障」即可开始聊天，其余未配角色会自动复用主对话模型）
               </div>
@@ -773,7 +796,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                 type="button"
                 disabled={savingRoutes || configuredDraftCount === 0}
                 onClick={() => void handleSaveAllRoutes()}
-                className="btn-primary h-9 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+                className="btn-primary h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Save className="h-3.5 w-3.5" />
                 {savingRoutes ? '保存中…' : '全部保存'}
@@ -787,9 +810,9 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                   setRouteDrafts((prev) => ({ ...prev, [role]: { ...prev[role], ...patch } }));
 
                 return (
-                  <div key={role} className="muse-card rounded-2xl p-5 space-y-3.5">
+                  <div key={role} className="muse-card p-5 space-y-3.5">
                     <div className="flex items-start gap-3">
-                      <span className="h-9 w-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--primary)] flex items-center justify-center shrink-0">
+                      <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--primary)] flex items-center justify-center shrink-0">
                         <Icon className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
@@ -813,7 +836,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                         <select
                           value={d.providerId}
                           onChange={(e) => update({ providerId: e.target.value })}
-                          className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                          className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         >
                           <option value="">请选择服务商</option>
                           {providers.map((p) => (
@@ -831,7 +854,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                           value={d.modelId}
                           onChange={(e) => update({ modelId: e.target.value })}
                           placeholder="如 deepseek-chat"
-                          className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                          className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         />
                       </div>
                     </div>
@@ -840,7 +863,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                       <select
                         value={d.fallbackProviderId}
                         onChange={(e) => update({ fallbackProviderId: e.target.value })}
-                        className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                        className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       >
                         <option value="">备用服务商（可选）</option>
                         {providers.map((p) => (
@@ -853,7 +876,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                         value={d.fallbackModelId}
                         onChange={(e) => update({ fallbackModelId: e.target.value })}
                         placeholder="备用模型（可选）"
-                        className="h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                        className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       />
                     </div>
 
@@ -873,10 +896,111 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
           </div>
         )}
 
-        {/* Section 3: Passkeys & Humanized Device Sessions */}
+        {/* Section 3: Pet Theme & Switchable Backgrounds (Pet Persona Only) */}
+        {section === 'appearance' && (
+          <div className="space-y-4">
+            <div className="muse-card p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Palette className="h-4 w-4 text-[var(--primary)]" />
+                    宠物面内容区背景
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                    仅在宠物面（营业模式聊天页与「抠抠营业台」）内容区底层生效，刷新后自动记住；运维面永远保持纯色深底不受影响。
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                  当前：{selectedBgPreset.name}
+                </span>
+              </div>
+
+              {!isPetTheme && (
+                <div className="rounded-[var(--radius-control)] bg-[var(--primary-soft)] border border-[var(--primary-border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+                  当前正处于运维深色面；背景已保存，切回宠物面对话页或「抠抠营业台」后立即呈现。下方可直接实时预览效果。
+                </div>
+              )}
+
+              {/* Built-in Pet Background Presets Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {PET_BACKGROUNDS.map((bg) => {
+                  const active = petBgId === bg.id;
+                  return (
+                    <button
+                      key={bg.id}
+                      type="button"
+                      onClick={() => onPetBgChange?.(bg.id)}
+                      aria-pressed={active}
+                      className={`text-left rounded-[var(--radius-card)] border p-2.5 transition cursor-pointer flex flex-col gap-2 ${
+                        active
+                          ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
+                          : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
+                      }`}
+                    >
+                      {/* Miniature Live Swatch with Mini Chat Bubbles */}
+                      <div
+                        className={`relative h-20 w-full rounded-[var(--radius-control)] border border-[#E8DDD0] overflow-hidden ${bg.className}`}
+                      >
+                        {bg.id !== 'default' && (
+                          <div className="pet-bg-scrim absolute inset-0 pointer-events-none" />
+                        )}
+                        <div className="relative z-10 h-full p-2 flex flex-col justify-between">
+                          <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
+                          <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+                        </div>
+                        {active && (
+                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#D4564A] text-white flex items-center justify-center shadow-sm">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 px-0.5">
+                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                          {bg.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                          {bg.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Instant Live Readability Preview Strip */}
+              <div className="space-y-1.5 pt-1">
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                  实时气泡对比度预览（宠物面）
+                </div>
+                <div
+                  className={`relative rounded-[var(--radius-card)] border border-[#E8DDD0] overflow-hidden p-4 ${selectedBgPreset.className}`}
+                >
+                  {selectedBgPreset.id !== 'default' && (
+                    <div className="pet-bg-scrim absolute inset-0 pointer-events-none" />
+                  )}
+                  <div className="relative z-10 space-y-2.5 max-w-md mx-auto">
+                    <div className="flex justify-end">
+                      <div className="rounded-3xl rounded-br-lg bg-[#FBEAE7] border border-[#F1CCC6] px-3.5 py-2 text-xs text-[#241B15]">
+                        抠抠，帮我把今天的新功能写条小红书风动态~
+                      </div>
+                    </div>
+                    <div className="flex justify-start">
+                      <div className="rounded-3xl rounded-tl-lg bg-white border border-[#E8DDD0] shadow-xs px-3.5 py-2 text-xs text-[#241B15]">
+                        收到！先看一眼公开记忆红线，马上给你安排得明明白白 ✨
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Section 4: Passkeys & Humanized Device Sessions */}
         {section === 'security' && (
           <div className="space-y-4">
-            <div className="muse-card rounded-2xl p-5 space-y-3.5">
+            <div className="muse-card p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
@@ -892,13 +1016,13 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                     value={passkeyLabel}
                     onChange={(e) => setPasskeyLabel(e.target.value)}
                     placeholder="设备名称"
-                    className="h-9 w-36 rounded-full bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                    className="h-9 w-36 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                   <button
                     type="button"
                     disabled={!isPasskeySupported()}
                     onClick={() => void handleEnrollPasskey()}
-                    className="btn-primary h-9 px-4 rounded-full text-xs cursor-pointer"
+                    className="btn-primary h-9 px-4 text-xs cursor-pointer"
                   >
                     添加 Passkey
                   </button>
@@ -906,7 +1030,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
               </div>
 
               {passkeys.length > 0 && (
-                <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
                   {passkeys.map((pk) => {
                     const confirming = confirmPasskeyId === pk.credential_id;
                     return (
@@ -928,14 +1052,14 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                             <button
                               type="button"
                               onClick={() => void handleDeletePasskey(pk.credential_id)}
-                              className="btn-danger h-7 px-3 rounded-full text-[11px] cursor-pointer"
+                              className="btn-danger h-7 px-3 text-[11px] cursor-pointer"
                             >
                               确认吊销
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmPasskeyId(null)}
-                              className="btn-secondary h-7 px-2.5 rounded-full text-[11px] cursor-pointer"
+                              className="btn-secondary h-7 px-2.5 text-[11px] cursor-pointer"
                             >
                               取消
                             </button>
@@ -944,7 +1068,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                           <button
                             type="button"
                             onClick={() => setConfirmPasskeyId(pk.credential_id)}
-                            className="btn-danger-outline h-7 px-3 rounded-full text-[11px] cursor-pointer"
+                            className="btn-danger-outline h-7 px-3 text-[11px] cursor-pointer"
                           >
                             吊销凭据
                           </button>
@@ -956,7 +1080,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
               )}
             </div>
 
-            <div className="muse-card rounded-2xl p-5 space-y-3.5">
+            <div className="muse-card p-5 space-y-3.5">
               <div>
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Laptop className="h-4 w-4 text-[var(--success)]" />
@@ -968,7 +1092,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
               </div>
 
               {authSessions.length > 0 && (
-                <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
                   {authSessions.map((s) => {
                     const parsed = parseDeviceLabel(s.label);
                     const DeviceIcon = parsed.isMobile ? Smartphone : Laptop;
@@ -979,7 +1103,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                       <div key={s.id} className="px-4 py-3.5 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
-                            <span className="h-9 w-9 rounded-xl bg-white border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 mt-0.5">
+                            <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 mt-0.5">
                               <DeviceIcon className="h-4 w-4" />
                             </span>
                             <div className="min-w-0">
@@ -988,7 +1112,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                                   {parsed.title}
                                 </span>
                                 {s.is_current && (
-                                  <span className="px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[11px] font-semibold">
+                                  <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--success-soft)] text-[var(--success)] text-[11px] font-semibold">
                                     当前设备
                                   </span>
                                 )}
@@ -1026,14 +1150,14 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                                 <button
                                   type="button"
                                   onClick={() => void handleRevokeSession(s.id)}
-                                  className="btn-danger h-8 px-3.5 rounded-full text-xs cursor-pointer"
+                                  className="btn-danger h-8 px-3.5 text-xs cursor-pointer"
                                 >
                                   确认退出
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmRevokeId(null)}
-                                  className="btn-secondary h-8 px-3 rounded-full text-xs cursor-pointer"
+                                  className="btn-secondary h-8 px-3 text-xs cursor-pointer"
                                 >
                                   取消
                                 </button>
@@ -1042,7 +1166,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                               <button
                                 type="button"
                                 onClick={() => setConfirmRevokeId(s.id)}
-                                className="btn-danger-outline h-8 px-3.5 rounded-full text-xs cursor-pointer"
+                                className="btn-danger-outline h-8 px-3.5 text-xs cursor-pointer"
                               >
                                 {s.is_current ? '退出本机' : '退出该设备'}
                               </button>
@@ -1051,7 +1175,7 @@ export function SettingsView({ activeSection, onSectionChange }: SettingsViewPro
                         </div>
 
                         {uaOpen && (
-                          <div className="ml-12 rounded-xl bg-white border border-[var(--border)] px-3 py-2 text-[11px] font-mono text-[var(--text-secondary)] break-all">
+                          <div className="ml-12 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-[11px] font-mono text-[var(--text-secondary)] break-all">
                             {s.label}
                           </div>
                         )}

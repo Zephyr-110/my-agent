@@ -1,12 +1,33 @@
 @import "tailwindcss";
 
-:root {
+/* ============================================================================
+ * Dual-Persona Theme Tokens:
+ * - [data-theme="pet"] (default): Warm cream palette, generous rounded corners, brand sans
+ * - [data-theme="ops"]: Dark terminal/HUD palette, sharp square corners (~0px), monospace data & cool cyan accent
+ * ============================================================================ */
+
+:root,
+[data-theme='pet'] {
   /* Surfaces */
   --bg-canvas: #faf6f0;
   --bg-sidebar: #f4ece2;
   --bg-card: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: rgba(255, 255, 255, 0.72);
+  --bg-bar: rgba(255, 255, 255, 0.68);
+  --bg-header: rgba(250, 246, 240, 0.88);
   --bg-soft: #f7f1e8;
   --bg-hover: #efe5d8;
+  --bg-input: #f7f1e8;
+  --bg-input-focus: #ffffff;
+  --bg-overlay: rgba(36, 27, 21, 0.35);
+  --bg-user-bubble: #fbeae7;
+  --border-user-bubble: #f1ccc6;
+  --bg-active-pill: #241b15;
+  --text-active-pill: #ffffff;
+  --bg-active-pill-badge: rgba(255, 255, 255, 0.2);
+  --bg-inactive-pill-badge: rgba(255, 255, 255, 0.82);
+
   --border: #e8ddd0;
   --border-strong: #d6c6b4;
 
@@ -15,27 +36,63 @@
   --text-secondary: #5a4d44;
   --text-muted: #7b6d63;
 
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-data: var(--font-mono);
+
+  /* Radii — generous friendly pet curves */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+  --radius-card: 1rem;
+  --radius-card-lg: 1.5rem;
+  --radius-control: 0.75rem;
+  --radius-pill: 9999px;
+  --radius-bubble: 1.5rem;
+  --radius-bubble-tail: 0.5rem;
+  --radius-composer: 1.375rem;
+
+  /* Information density */
+  --density-page-y: 1.5rem;
+  --density-card-pad: 1.25rem;
+
   /* Single Primary Action Color (Deep Coral Red) */
   --primary: #d4564a;
   --primary-hover: #bd4539;
+  --primary-fg: #ffffff;
   --primary-soft: #fceeed;
   --primary-border: #f3c8c3;
+  --primary-shadow: 0 4px 12px rgba(212, 86, 74, 0.24);
 
   /* Strictly Reserved Semantic Colors */
   --success: #2a8556;
   --success-hover: #216e46;
+  --success-fg: #ffffff;
   --success-soft: #e8f6ee;
   --success-border: #b8e2cb;
 
   --danger: #c83e39;
   --danger-hover: #ae312c;
+  --danger-fg: #ffffff;
   --danger-soft: #fdecec;
   --danger-border: #f4c1bf;
 
-  /* Warning ONLY for L2 / attention cues — never brand, category, or save buttons */
+  /* Warning ONLY for L2 / attention cues */
   --warning: #a86a0c;
   --warning-soft: #fef4e0;
   --warning-border: #efd39c;
+
+  /* Avatar thinking & sleeping accent tokens */
+  --thinking: #6d5bd0;
+  --thinking-soft: #f0edfc;
+  --thinking-border: #cfc6f5;
+  --sleeping: #8d8177;
+  --sleeping-soft: #efeae4;
+  --sleeping-border: #d7cec5;
 
   /* Neutral Pill Tokens */
   --neutral-bg: #efe7de;
@@ -48,10 +105,127 @@
   --terminal-text: #faf6f0;
   --terminal-muted: #a6978d;
 
-  /* Shadows */
+  /* Shadows & Chrome */
   --shadow-card: 0 4px 20px rgba(84, 58, 38, 0.06);
   --shadow-soft: 0 2px 10px rgba(84, 58, 38, 0.045);
+  --scrollbar-thumb: #d8c8b6;
+  --scrollbar-thumb-hover: #c5b19b;
+  --skeleton-a: #efe7de;
+  --skeleton-b: #f7f1e8;
+  --canvas-glow: radial-gradient(
+    ellipse 70% 36% at 50% -12%,
+    rgba(246, 219, 210, 0.42),
+    transparent 72%
+  );
   color-scheme: light;
+}
+
+[data-theme='ops'] {
+  /* Surfaces — Dark Terminal / HUD */
+  --bg-canvas: #0b0f14;
+  --bg-sidebar: #0f151d;
+  --bg-card: #131b24;
+  --bg-surface: #18222e;
+  --bg-surface-hover: #1e2a38;
+  --bg-bar: rgba(15, 21, 29, 0.94);
+  --bg-header: rgba(11, 15, 20, 0.94);
+  --bg-soft: #101720;
+  --bg-hover: #1c2735;
+  --bg-input: #0e141c;
+  --bg-input-focus: #151f2b;
+  --bg-overlay: rgba(4, 7, 11, 0.72);
+  --bg-user-bubble: #0e2630;
+  --border-user-bubble: #1e4f61;
+  --bg-active-pill: #22d3ee;
+  --text-active-pill: #051318;
+  --bg-active-pill-badge: rgba(5, 19, 24, 0.2);
+  --bg-inactive-pill-badge: rgba(255, 255, 255, 0.08);
+
+  --border: #1f2b38;
+  --border-strong: #2f4054;
+
+  /* Typography — Crisp high-contrast HUD */
+  --text-primary: #e6edf3;
+  --text-secondary: #9fb0c3;
+  --text-muted: #708398;
+
+  --font-ui: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'PingFang SC',
+    'Microsoft YaHei', monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-data: var(--font-mono);
+
+  /* Radii — Sharp square corners (≈ 0) */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-card: 0px;
+  --radius-card-lg: 0px;
+  --radius-control: 0px;
+  --radius-pill: 2px;
+  --radius-bubble: 2px;
+  --radius-bubble-tail: 0px;
+  --radius-composer: 2px;
+
+  /* Higher HUD information density */
+  --density-page-y: 1.125rem;
+  --density-card-pad: 1rem;
+
+  /* Cool Cyan Primary Accent (clearly distinct from Pet Coral Red) */
+  --primary: #22d3ee;
+  --primary-hover: #06b6d4;
+  --primary-fg: #051318;
+  --primary-soft: rgba(34, 211, 238, 0.13);
+  --primary-border: rgba(34, 211, 238, 0.36);
+  --primary-shadow: 0 0 0 1px rgba(34, 211, 238, 0.28);
+
+  /* Semantic Colors tuned for dark surfaces */
+  --success: #34d399;
+  --success-hover: #10b981;
+  --success-fg: #041b11;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --success-border: rgba(52, 211, 153, 0.35);
+
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-fg: #1f0606;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.38);
+
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.13);
+  --warning-border: rgba(251, 191, 36, 0.36);
+
+  /* Avatar thinking & sleeping accent tokens */
+  --thinking: #818cf8;
+  --thinking-soft: rgba(129, 140, 248, 0.14);
+  --thinking-border: rgba(129, 140, 248, 0.36);
+  --sleeping: #64748b;
+  --sleeping-soft: rgba(100, 116, 139, 0.16);
+  --sleeping-border: rgba(100, 116, 139, 0.38);
+
+  /* Neutral Pill Tokens */
+  --neutral-bg: #1a2430;
+  --neutral-text: #a9bacd;
+
+  /* Embedded Mini-Terminal */
+  --terminal-bg: #070a0e;
+  --terminal-header: #0d131b;
+  --terminal-border: #233040;
+  --terminal-text: #d8e6f2;
+  --terminal-muted: #6e8094;
+
+  /* Crisp HUD Elevation — solid pure dark canvas (no background glow/image) */
+  --shadow-card: 0 1px 0 rgba(34, 211, 238, 0.08), 0 4px 16px rgba(0, 0, 0, 0.42);
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.34);
+  --scrollbar-thumb: #2b3a4c;
+  --scrollbar-thumb-hover: #3b4f67;
+  --skeleton-a: #151e29;
+  --skeleton-b: #1e2a38;
+  --canvas-glow: none;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -61,8 +235,7 @@
     height: 100%;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
-      sans-serif;
+    font-family: var(--font-ui);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -77,7 +250,7 @@
   code,
   pre,
   .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 
@@ -94,11 +267,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #d8c8b6;
-    border-radius: 9999px;
+    background: var(--scrollbar-thumb);
+    border-radius: var(--radius-pill);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #c5b19b;
+    background: var(--scrollbar-thumb-hover);
   }
 }
 
@@ -108,11 +281,7 @@
 
 .muse-canvas-glow {
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(
-    ellipse 70% 36% at 50% -12%,
-    rgba(246, 219, 210, 0.42),
-    transparent 72%
-  );
+  background-image: var(--canvas-glow);
 }
 
 .muse-login-bg {
@@ -124,20 +293,24 @@
 .muse-card {
   background-color: var(--bg-card);
   border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
 .muse-card-soft {
   background-color: var(--bg-card);
   border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-soft);
 }
 
-/* Unified Button Grammar — single primary style, unified 40% disabled state */
+/* Unified Button Grammar — theme-variable driven (same component across Pet & Ops) */
 .btn-primary {
   background-color: var(--primary);
-  color: #ffffff;
+  color: var(--primary-fg);
+  border-radius: var(--radius-pill);
   font-weight: 600;
+  box-shadow: var(--primary-shadow);
   transition: background-color 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
 }
 .btn-primary:hover:not(:disabled) {
@@ -149,14 +322,15 @@
 }
 
 .btn-secondary {
-  background-color: #ffffff;
+  background-color: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
   font-weight: 500;
   transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
 }
 .btn-secondary:hover:not(:disabled) {
-  background-color: var(--bg-soft);
+  background-color: var(--bg-hover);
 }
 .btn-secondary:disabled {
   opacity: 0.4;
@@ -165,7 +339,8 @@
 
 .btn-approve {
   background-color: var(--success);
-  color: #ffffff;
+  color: var(--success-fg);
+  border-radius: var(--radius-pill);
   font-weight: 600;
   transition: background-color 150ms ease, opacity 150ms ease;
 }
@@ -179,7 +354,8 @@
 
 .btn-danger {
   background-color: var(--danger);
-  color: #ffffff;
+  color: var(--danger-fg);
+  border-radius: var(--radius-pill);
   font-weight: 600;
   transition: background-color 150ms ease, opacity 150ms ease;
 }
@@ -192,9 +368,10 @@
 }
 
 .btn-danger-outline {
-  background-color: #ffffff;
+  background-color: var(--bg-surface);
   color: var(--danger);
   border: 1px solid var(--danger-border);
+  border-radius: var(--radius-pill);
   font-weight: 600;
   transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
 }
@@ -218,12 +395,78 @@
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #efe7de 25%, #f7f1e8 50%, #efe7de 75%);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-a) 25%,
+    var(--skeleton-b) 50%,
+    var(--skeleton-a) 75%
+  );
   background-size: 200% 100%;
   animation: coco-shimmer 1.4s ease-in-out infinite;
 }
 
-/* Coco Hero Mascot Physics */
+/* ============================================================================
+ * Pet-Only Switchable Content Backgrounds (never applied in Ops theme)
+ * ============================================================================ */
+
+[data-theme='ops'] .pet-bg-layer {
+  display: none !important;
+}
+
+.pet-bg-default {
+  background-color: #faf6f0;
+  background-image: radial-gradient(
+    ellipse 70% 36% at 50% -12%,
+    rgba(246, 219, 210, 0.36),
+    transparent 72%
+  );
+}
+
+.pet-bg-peach-cloud {
+  background-color: #fbf4ec;
+  background-image:
+    radial-gradient(ellipse 68% 48% at 15% 12%, rgba(250, 207, 189, 0.52), transparent 68%),
+    radial-gradient(ellipse 60% 52% at 88% 82%, rgba(246, 219, 193, 0.56), transparent 70%),
+    linear-gradient(155deg, #fff8f1 0%, #faefe4 52%, #f8ece5 100%);
+}
+
+.pet-bg-warm-dots {
+  background-color: #fbf6ee;
+  background-image:
+    radial-gradient(rgba(212, 134, 114, 0.2) 1.5px, transparent 1.5px),
+    radial-gradient(rgba(214, 178, 138, 0.22) 1.5px, transparent 1.5px);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
+}
+
+.pet-bg-linen-grid {
+  background-color: #fbf7f1;
+  background-image:
+    linear-gradient(to right, rgba(196, 170, 146, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(196, 170, 146, 0.16) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.pet-bg-honey-sunset {
+  background-color: #faf3ec;
+  background-image:
+    radial-gradient(circle at 82% 16%, rgba(248, 200, 186, 0.45), transparent 44%),
+    radial-gradient(circle at 18% 84%, rgba(242, 214, 176, 0.48), transparent 48%),
+    linear-gradient(135deg, #fdf5ec 0%, #f9ede5 48%, #f5edf2 100%);
+}
+
+.pet-bg-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 246, 240, 0.22) 0%,
+    rgba(250, 246, 240, 0.34) 100%
+  );
+}
+
+/* ============================================================================
+ * Coco Hero Mascot Physics (all 6 avatar states)
+ * ============================================================================ */
+
 @keyframes coco-idle-breathe {
   0%,
   100% {
@@ -240,6 +483,16 @@
   }
 }
 
+@keyframes coco-thinking-tilt {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(3.5deg) scale(1.015);
+  }
+}
+
 @keyframes coco-working-hop {
   0%,
   100% {
@@ -247,6 +500,16 @@
   }
   42% {
     transform: translateY(-6px) scaleX(0.96) scaleY(1.05);
+  }
+}
+
+@keyframes coco-waiting-bob {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.03);
   }
 }
 
@@ -263,6 +526,35 @@
   }
   75% {
     transform: translateX(-2px);
+  }
+}
+
+@keyframes coco-sleeping-breathe {
+  0%,
+  100% {
+    transform: translateY(1px) scaleX(1.02) scaleY(0.97);
+    filter: saturate(0.84) brightness(0.95);
+  }
+  50% {
+    transform: translateY(2.5px) scaleX(1.04) scaleY(0.94);
+    filter: saturate(0.8) brightness(0.92);
+  }
+}
+
+@keyframes coco-zzz-float {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 4px) scale(0.8);
+  }
+  30% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(5px, -8px) scale(1.08);
   }
 }
 
@@ -304,12 +596,28 @@
   animation: coco-idle-breathe 4.4s ease-in-out infinite;
 }
 
+.coco-thinking {
+  animation: coco-thinking-tilt 2.2s ease-in-out infinite;
+}
+
 .coco-working {
   animation: coco-working-hop 0.85s ease-in-out infinite;
 }
 
+.coco-waiting {
+  animation: coco-waiting-bob 1.5s ease-in-out infinite;
+}
+
 .coco-alert {
   animation: coco-alert-shake 0.45s ease-in-out infinite;
+}
+
+.coco-sleeping {
+  animation: coco-sleeping-breathe 5.2s ease-in-out infinite;
+}
+
+.coco-zzz {
+  animation: coco-zzz-float 2.6s ease-in-out infinite;
 }
 
 .coco-jelly {

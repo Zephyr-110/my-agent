@@ -64,7 +64,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   };
 
   return (
-    <div className="my-2.5 rounded-2xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+    <div className="my-2.5 rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
       <div className="px-3.5 py-1.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
@@ -78,7 +78,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="h-6 px-2.5 rounded-full bg-white/10 hover:bg-white/15 text-[11px] font-medium text-[var(--terminal-text)] inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+          className="h-6 px-2.5 rounded-[var(--radius-pill)] bg-white/10 hover:bg-white/15 text-[11px] font-medium text-[var(--terminal-text)] inline-flex items-center gap-1 transition cursor-pointer shrink-0"
         >
           {copied ? (
             <>
@@ -159,7 +159,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
                 <button
                   type="button"
                   onClick={() => onNavigate(href)}
-                  className="inline-flex items-center gap-0.5 mx-0.5 px-2.5 py-0.5 rounded-full bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary)] hover:text-white border border-[var(--primary-border)] text-[13px] font-semibold transition cursor-pointer align-baseline"
+                  className="inline-flex items-center gap-0.5 mx-0.5 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary)] hover:text-[var(--primary-fg)] border border-[var(--primary-border)] text-[13px] font-semibold transition cursor-pointer align-baseline"
                 >
                   <span>{children}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />

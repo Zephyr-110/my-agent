@@ -164,7 +164,7 @@ export function ApprovalsView({
             <button
               type="button"
               onClick={() => setManualReload((n) => n + 1)}
-              className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               刷新
@@ -190,17 +190,17 @@ export function ApprovalsView({
 
         {loading ? (
           <div className="space-y-3.5" aria-label="正在加载审批列表">
-            <div className="muse-card rounded-2xl p-5 space-y-3">
-              <div className="skeleton h-5 w-48 rounded-full" />
-              <div className="skeleton h-16 w-full rounded-xl" />
+            <div className="muse-card p-5 space-y-3">
+              <div className="skeleton h-5 w-48 rounded-[var(--radius-pill)]" />
+              <div className="skeleton h-16 w-full rounded-[var(--radius-control)]" />
               <div className="flex gap-2">
-                <div className="skeleton h-9 w-24 rounded-full" />
-                <div className="skeleton h-9 w-20 rounded-full" />
+                <div className="skeleton h-9 w-24 rounded-[var(--radius-pill)]" />
+                <div className="skeleton h-9 w-20 rounded-[var(--radius-pill)]" />
               </div>
             </div>
           </div>
         ) : visibleItems.length === 0 ? (
-          <div className="muse-card rounded-3xl px-6 py-12 flex flex-col items-center text-center">
+          <div className="muse-card px-6 py-12 flex flex-col items-center text-center">
             <PetAvatar variant="hero" size="lg" interactive state="idle" />
             <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
               {filter === 'PENDING' ? '当前没有待审批操作' : '还没有历史审批记录'}
@@ -274,12 +274,12 @@ export function ApprovalsView({
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           {isL3 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-xs font-semibold">
                               <ShieldAlert className="h-3.5 w-3.5" />
                               高风险（L3）
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold">
                               <AlertTriangle className="h-3.5 w-3.5" />
                               外发确认（L2）
                             </span>
@@ -299,14 +299,14 @@ export function ApprovalsView({
                         </p>
                       </div>
 
-                      <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0 ${statusMeta.tone}`}>
+                      <span className={`text-xs px-2.5 py-0.5 rounded-[var(--radius-pill)] font-medium shrink-0 ${statusMeta.tone}`}>
                         {statusMeta.text}
                       </span>
                     </div>
 
                     {/* Command or Social Post Content */}
                     {isSocial ? (
-                      <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3">
+                      <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
                             <PetAvatar variant="badge" size="sm" />
@@ -319,13 +319,13 @@ export function ApprovalsView({
                               </div>
                             </div>
                           </div>
-                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
                             {(isEditing ? editText : preview).length} 字
                           </span>
                         </div>
 
                         {typeof item.payload.source_mention === 'string' && (
-                          <div className="rounded-xl bg-white border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
                             <span className="text-[var(--text-muted)]">回复原评论：</span>
                             {item.payload.source_mention}
                           </div>
@@ -369,7 +369,7 @@ export function ApprovalsView({
                             rows={4}
                             value={editText}
                             onChange={(e) => setEditText(e.target.value)}
-                            className="w-full rounded-xl bg-white border border-[var(--primary)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
+                            className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--primary)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
                           />
                         ) : (
                           <p className="text-[14px] leading-[1.7] text-[var(--text-primary)] whitespace-pre-wrap">
@@ -382,10 +382,10 @@ export function ApprovalsView({
                         rows={3}
                         value={editText}
                         onChange={(e) => setEditText(e.target.value)}
-                        className="w-full rounded-xl bg-[var(--terminal-bg)] border border-[var(--primary)] p-3.5 font-mono text-xs text-[var(--terminal-text)] focus:outline-none"
+                        className="w-full rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--primary)] p-3.5 font-mono text-xs text-[var(--terminal-text)] focus:outline-none"
                       />
                     ) : (
-                      <div className="rounded-2xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+                      <div className="rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
                         <div className="px-3.5 py-2 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-1.5">
                           <span className="h-2 w-2 rounded-full bg-[#D4564A]/80" />
                           <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80" />
@@ -417,7 +417,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => void handleDecide(item, 'approve')}
-                                className="btn-approve h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                                className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                               >
                                 {isSocial ? (
                                   <Send className="h-3.5 w-3.5" />
@@ -430,7 +430,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => void handleDecide(item, 'reject')}
-                                className="btn-danger h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                                className="btn-danger h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                               >
                                 <X className="h-4 w-4" />
                                 拒绝
@@ -439,7 +439,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => startEdit(item)}
-                                className="btn-secondary h-10 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                                className="btn-secondary h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                                 {isSocial ? '改字' : '修改命令'}
@@ -451,7 +451,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => void handleDecide(item, 'edit_and_approve')}
-                                className="btn-approve h-10 px-5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                                className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Check className="h-4 w-4" />
                                 {isSocial ? '保存修改并发布' : '保存修改并执行'}
@@ -459,7 +459,7 @@ export function ApprovalsView({
                               <button
                                 type="button"
                                 onClick={() => setEditingId(null)}
-                                className="btn-secondary h-10 px-4 rounded-full text-xs cursor-pointer"
+                                className="btn-secondary h-10 px-4 text-xs cursor-pointer"
                               >
                                 取消
                               </button>

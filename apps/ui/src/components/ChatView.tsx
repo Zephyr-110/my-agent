@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowUp,
   Check,
   ChevronDown,
@@ -18,6 +19,8 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
+import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
+import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import type { WsSubscribeFn } from '../lib/ws';
 import { MarkdownBody } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
@@ -31,16 +34,47 @@ interface ToolCallItem {
   approval_id?: string;
 }
 
+interface ScrollAnchorSnapshot {
+  msgId: string;
+  offsetTopFromViewport: number;
+  prevScrollHeight: number;
+  prevScrollTop: number;
+}
+
+const LOAD_OLDER_THRESHOLD_PX = 96;
+const BOTTOM_STICKY_THRESHOLD_PX = 80;
+const INITIAL_SETTLE_WINDOW_MS = 800;
+
 interface ChatViewProps {
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: (approvalId?: string) => void;
   onNavigatePath: (path: string) => void;
   onApprovalDecided: () => void;
+  activeSessionId?: string;
+  onActiveSessionIdChange?: (sessionId: string) => void;
+  onChatModeChange?: (mode: 'main' | 'pet') => void;
+  petState: PetAvatarState;
+  petStatusText: string;
+  onUserMessageSent?: (taskId?: string) => void;
+  onActiveTaskDetected?: (task: TaskDto | null) => void;
+  petBgId?: PetBackgroundId;
+  isPetTheme?: boolean;
 }
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function mergeSessionMessages(existing: MessageDto[], latest: MessageDto[]): MessageDto[] {
+  if (existing.length === 0) return latest;
+  if (latest.length === 0) return existing;
+  const latestMap = new Map(latest.map((m) => [m.id, m]));
+  const oldestLatestTs = latest[0]!.created_at;
+  const preservedOlder = existing.filter(
+    (m) => !latestMap.has(m.id) && m.created_at <= oldestLatestTs
+  );
+  return [...preservedOlder, ...latest];
 }
 
 function CollapsibleToolPill({
@@ -76,7 +110,7 @@ function CollapsibleToolPill({
           : '异常';
 
   return (
-    <div className="rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border)] overflow-hidden max-w-full">
+    <div className="rounded-[var(--radius-card)] bg-[var(--bg-sidebar)] border border-[var(--border)] overflow-hidden max-w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -91,7 +125,7 @@ function CollapsibleToolPill({
           {tool}
         </span>
         <span
-          className={`text-[10.5px] font-medium px-1.5 py-0.2 rounded-full shrink-0 ${statusTone}`}
+          className={`text-[10.5px] font-medium px-1.5 py-0.2 rounded-[var(--radius-pill)] shrink-0 ${statusTone}`}
         >
           {statusLabel}
         </span>
@@ -107,7 +141,7 @@ function CollapsibleToolPill({
 
       {open && (
         <div className="p-2 pt-0">
-          <div className="rounded-xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+          <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
             <div className="px-3 py-1.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-[#D4564A]/80" />
               <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80" />
@@ -130,16 +164,16 @@ function ChatHistorySkeleton() {
   return (
     <div className="space-y-4 py-4" aria-label="正在加载对话历史">
       <div className="flex justify-end">
-        <div className="skeleton h-10 w-56 rounded-3xl rounded-br-lg" />
+        <div className="skeleton h-10 w-56 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
       </div>
       <div className="flex items-start gap-2.5">
         <div className="skeleton h-7 w-7 rounded-full shrink-0 mt-1" />
         <div className="space-y-2 flex-1 max-w-md">
-          <div className="skeleton h-20 w-full rounded-3xl rounded-tl-lg" />
+          <div className="skeleton h-20 w-full rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)]" />
         </div>
       </div>
       <div className="flex justify-end">
-        <div className="skeleton h-9 w-40 rounded-3xl rounded-br-lg" />
+        <div className="skeleton h-9 w-40 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
       </div>
     </div>
   );
@@ -150,16 +184,39 @@ export function ChatView({
   onJumpApprovals,
   onNavigatePath,
   onApprovalDecided,
+  activeSessionId,
+  onActiveSessionIdChange,
+  onChatModeChange,
+  petState,
+  petStatusText,
+  onUserMessageSent,
+  onActiveTaskDetected,
+  petBgId = 'default',
+  isPetTheme = true,
 }: ChatViewProps) {
   const [sessions, setSessions] = useState<SessionDto[]>([]);
-  const [activeId, setActiveId] = useState<string>('');
+  const [internalActiveId, setInternalActiveId] = useState<string>(activeSessionId ?? '');
+  const activeId = activeSessionId || internalActiveId;
+  const setActiveId = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setInternalActiveId((prev) => {
+        const resolved = typeof next === 'function' ? next(activeSessionId || prev) : next;
+        onActiveSessionIdChange?.(resolved);
+        return resolved;
+      });
+    },
+    [activeSessionId, onActiveSessionIdChange]
+  );
+
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [sessionApprovals, setSessionApprovals] = useState<ApprovalDto[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [hasUnreadNew, setHasUnreadNew] = useState(false);
   const [streamDraft, setStreamDraft] = useState('');
   const [liveTools, setLiveTools] = useState<ToolCallItem[]>([]);
   const [liveShell, setLiveShell] = useState<{ command: string; output: string } | null>(null);
@@ -168,9 +225,56 @@ export function ChatView({
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
+
   const toastTimerRef = useRef<number | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Instant-anchoring & history-preservation refs (zero smooth animation)
+  const pendingInitialAnchorRef = useRef(true);
+  const anchorSettleUntilRef = useRef(0);
+  const isAtBottomRef = useRef(true);
+  const userScrolledAwayRef = useRef(false);
+  const forceScrollBottomRef = useRef(false);
+  const loadingOlderRef = useRef(false);
+  const prependingAnchorRef = useRef<ScrollAnchorSnapshot | null>(null);
+  const prevTailSigRef = useRef<string>('');
+
+  const scrollToBottomInstant = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const checkIsNearBottom = useCallback((el: HTMLElement): boolean => {
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    return dist <= BOTTOM_STICKY_THRESHOLD_PX;
+  }, []);
+
+  const captureFirstVisibleAnchor = useCallback((): ScrollAnchorSnapshot | null => {
+    const container = scrollContainerRef.current;
+    if (!container) return null;
+    const containerRect = container.getBoundingClientRect();
+    const nodes = container.querySelectorAll<HTMLElement>('[data-msg-id]');
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > containerRect.top + 1) {
+        return {
+          msgId: node.dataset.msgId ?? '',
+          offsetTopFromViewport: rect.top - containerRect.top,
+          prevScrollHeight: container.scrollHeight,
+          prevScrollTop: container.scrollTop,
+        };
+      }
+    }
+    return {
+      msgId: '',
+      offsetTopFromViewport: 0,
+      prevScrollHeight: container.scrollHeight,
+      prevScrollTop: container.scrollTop,
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -184,17 +288,24 @@ export function ChatView({
     toastTimerRef.current = window.setTimeout(() => setModeToast(null), 2400);
   };
 
-  const reloadSessionData = useCallback(async (sid: string) => {
-    if (!sid) return;
-    const data = await api.getSessionMessages(sid, 30);
-    setMessages(data.messages);
-    setTasks(data.tasks);
-    setSessionApprovals(data.approvals);
-    setHasMore(data.messages.length >= 30);
-    setStreamDraft('');
-    setLiveTools([]);
-    setLiveShell(null);
-  }, []);
+  const reloadSessionData = useCallback(
+    async (sid: string, options: { replace?: boolean } = {}) => {
+      if (!sid) return;
+      const data = await api.getSessionMessages(sid, 30);
+      if (options.replace) {
+        setMessages(data.messages);
+        setHasMore(data.messages.length >= 30);
+      } else {
+        setMessages((prev) => mergeSessionMessages(prev, data.messages));
+      }
+      setTasks(data.tasks);
+      setSessionApprovals(data.approvals);
+      setStreamDraft('');
+      setLiveTools([]);
+      setLiveShell(null);
+    },
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -204,7 +315,9 @@ export function ChatView({
         if (cancelled) return;
         setSessions(list);
         if (list.length > 0) {
-          setActiveId((prev) => prev || list[0]!.id);
+          setActiveId((prev) =>
+            prev && list.some((s) => s.id === prev) ? prev : list[0]!.id
+          );
         } else {
           setLoadingMessages(false);
         }
@@ -218,14 +331,25 @@ export function ChatView({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [setActiveId]);
 
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
+    pendingInitialAnchorRef.current = true;
+    userScrolledAwayRef.current = false;
+    isAtBottomRef.current = true;
+    prependingAnchorRef.current = null;
+    loadingOlderRef.current = false;
+    prevTailSigRef.current = '';
+
     Promise.resolve()
       .then(() => {
-        if (!cancelled) setLoadingMessages(true);
+        if (!cancelled) {
+          setLoadingMessages(true);
+          setHasUnreadNew(false);
+          setLoadingOlder(false);
+        }
         return api.getSessionMessages(activeId, 30);
       })
       .then((data) => {
@@ -246,6 +370,23 @@ export function ChatView({
       cancelled = true;
     };
   }, [activeId]);
+
+  const activeSession = sessions.find((s) => s.id === activeId);
+  const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
+  const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING') ?? null;
+  const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
+  const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
+
+  // Notify App.tsx whenever active session mode resolves/changes
+  useEffect(() => {
+    if (!activeSession) return;
+    onChatModeChange?.(activeSession.kind === 'pet' ? 'pet' : 'main');
+  }, [activeSession, onChatModeChange]);
+
+  // Report live running task back to App.tsx avatar state machine
+  useEffect(() => {
+    onActiveTaskDetected?.(runningTask);
+  }, [runningTask, onActiveTaskDetected]);
 
   useEffect(() => {
     return subscribeWs((event) => {
@@ -295,28 +436,162 @@ export function ChatView({
     });
   }, [activeId, reloadSessionData, subscribeWs]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streamDraft, liveTools, sessionApprovals]);
+  const isLoading = loadingInitial || loadingMessages;
 
-  const activeSession = sessions.find((s) => s.id === activeId);
-  const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
-  const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING');
-  const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
-  const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
+  // Synchronous pre-paint layout effect:
+  // 1) Initial / session-switch instant bottom anchoring (first frame, zero animation)
+  // 2) Prepending older history -> exact scrollTop compensation on first visible message anchor
+  // 3) Incoming new message/stream -> stay anchored if at bottom/self-sent, else show "有新消息 ↓" pill
+  useLayoutEffect(() => {
+    if (isLoading) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const latestMsgId = messages.length > 0 ? messages[messages.length - 1]!.id : '';
+    const tailSig = `${latestMsgId}|${streamDraft.length}|${liveTools.length}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
+
+    // Case 1: Restore anchor position after prepending older messages (no jump!)
+    if (prependingAnchorRef.current) {
+      const anchor = prependingAnchorRef.current;
+      prependingAnchorRef.current = null;
+      const anchorEl = anchor.msgId
+        ? container.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(anchor.msgId)}"]`)
+        : null;
+      if (anchorEl) {
+        const containerRect = container.getBoundingClientRect();
+        const newRect = anchorEl.getBoundingClientRect();
+        const delta = newRect.top - containerRect.top - anchor.offsetTopFromViewport;
+        container.scrollTop += delta;
+      } else {
+        const heightDelta = container.scrollHeight - anchor.prevScrollHeight;
+        container.scrollTop = anchor.prevScrollTop + heightDelta;
+      }
+      isAtBottomRef.current = checkIsNearBottom(container);
+      prevTailSigRef.current = tailSig;
+      return;
+    }
+
+    // Case 2: First frame after entering / switching session -> instantaneous anchor to bottom
+    if (pendingInitialAnchorRef.current) {
+      pendingInitialAnchorRef.current = false;
+      scrollToBottomInstant();
+      isAtBottomRef.current = true;
+      userScrolledAwayRef.current = false;
+      anchorSettleUntilRef.current = Date.now() + INITIAL_SETTLE_WINDOW_MS;
+      prevTailSigRef.current = tailSig;
+      return;
+    }
+
+    // Case 3: New content arrived at tail
+    const tailChanged = tailSig !== prevTailSigRef.current;
+    prevTailSigRef.current = tailSig;
+    if (!tailChanged) return;
+
+    if (forceScrollBottomRef.current || isAtBottomRef.current) {
+      forceScrollBottomRef.current = false;
+      scrollToBottomInstant();
+      isAtBottomRef.current = true;
+      setHasUnreadNew(false);
+    } else {
+      // User is reading history: NEVER yank viewport back to bottom
+      setHasUnreadNew(true);
+    }
+  }, [
+    isLoading,
+    messages,
+    streamDraft,
+    liveTools,
+    liveShell,
+    pendingInlineApprovals.length,
+    checkIsNearBottom,
+    scrollToBottomInstant,
+  ]);
+
+  // Secondary non-animated correction when images or markdown blocks expand asynchronously
+  useEffect(() => {
+    const contentEl = contentRef.current;
+    const containerEl = scrollContainerRef.current;
+    if (!contentEl || !containerEl) return;
+
+    const maybeReanchorSilent = () => {
+      if (prependingAnchorRef.current || loadingOlderRef.current) return;
+      const withinSettleWindow =
+        Date.now() <= anchorSettleUntilRef.current && !userScrolledAwayRef.current;
+      if (isAtBottomRef.current || withinSettleWindow) {
+        scrollToBottomInstant();
+      }
+    };
+
+    const ro = new ResizeObserver(() => {
+      maybeReanchorSilent();
+    });
+    ro.observe(contentEl);
+
+    // Capture-phase load listener catches <img> load events inside markdown bubbles
+    containerEl.addEventListener('load', maybeReanchorSilent, true);
+    return () => {
+      ro.disconnect();
+      containerEl.removeEventListener('load', maybeReanchorSilent, true);
+    };
+  }, [scrollToBottomInstant]);
+
+  const handleLoadOlder = useCallback(async () => {
+    if (!activeId || messages.length === 0 || loadingOlderRef.current || !hasMore) return;
+    const oldest = messages[0]!;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const data = await api.getSessionMessages(activeId, 30, oldest.id);
+      setHasMore(data.messages.length >= 30);
+      if (data.messages.length > 0) {
+        // Capture first visible message anchor immediately prior to prepend
+        prependingAnchorRef.current = captureFirstVisibleAnchor();
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const freshOlder = data.messages.filter((m) => !existingIds.has(m.id));
+          return freshOlder.length > 0 ? [...freshOlder, ...prev] : prev;
+        });
+      }
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [activeId, captureFirstVisibleAnchor, hasMore, messages]);
+
+  const handleMessageScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const nearBottom = checkIsNearBottom(el);
+    isAtBottomRef.current = nearBottom;
+    if (nearBottom) {
+      userScrolledAwayRef.current = false;
+      if (hasUnreadNew) setHasUnreadNew(false);
+    } else {
+      userScrolledAwayRef.current = true;
+    }
+
+    // Primary upward-scroll pagination trigger near top
+    if (
+      el.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
+      hasMore &&
+      !loadingOlderRef.current &&
+      !isLoading &&
+      messages.length > 0
+    ) {
+      void handleLoadOlder();
+    }
+  }, [checkIsNearBottom, handleLoadOlder, hasMore, hasUnreadNew, isLoading, messages.length]);
+
+  const handleJumpToLatest = () => {
+    userScrolledAwayRef.current = false;
+    isAtBottomRef.current = true;
+    setHasUnreadNew(false);
+    scrollToBottomInstant();
+  };
 
   const mainSession = sessions.find((s) => s.kind === 'main');
   const petSession = sessions.find((s) => s.kind === 'pet');
-
-  const handleLoadOlder = async () => {
-    if (!activeId || messages.length === 0) return;
-    const oldest = messages[0]!;
-    const data = await api.getSessionMessages(activeId, 30, oldest.id);
-    setHasMore(data.messages.length >= 30);
-    if (data.messages.length > 0) {
-      setMessages((prev) => [...data.messages, ...prev]);
-    }
-  };
 
   const handleSend = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
@@ -326,8 +601,18 @@ export function ChatView({
     setStreamDraft('');
     setLiveTools([]);
     setLiveShell(null);
+
+    // Self-sent messages always snap to bottom instantaneously & wake avatar into thinking
+    forceScrollBottomRef.current = true;
+    isAtBottomRef.current = true;
+    userScrolledAwayRef.current = false;
+    setHasUnreadNew(false);
+    onUserMessageSent?.();
+    scrollToBottomInstant();
+
     try {
-      await api.sendMessage(activeId, text);
+      const sent = await api.sendMessage(activeId, text);
+      onUserMessageSent?.(sent.task_id);
       await reloadSessionData(activeId);
     } finally {
       setSending(false);
@@ -381,6 +666,11 @@ export function ChatView({
     setStreamDraft('');
     setLiveTools([]);
     setLiveShell(null);
+    forceScrollBottomRef.current = true;
+    isAtBottomRef.current = true;
+    userScrolledAwayRef.current = false;
+    setHasUnreadNew(false);
+    onUserMessageSent?.(taskId);
     try {
       await api.continueTask(taskId, 30);
       await reloadSessionData(activeId);
@@ -394,7 +684,21 @@ export function ChatView({
     textareaRef.current?.focus();
   };
 
-  const isLoading = loadingInitial || loadingMessages;
+  const petBgPreset = getPetBackgroundPreset(petBgId);
+  const showPetBackground = isPetTheme && currentMode === 'pet' && petBgId !== 'default';
+
+  const petHeroBadgeTone =
+    petState === 'alert'
+      ? 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]'
+      : petState === 'waiting_approval'
+        ? 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]'
+        : petState === 'working'
+          ? 'bg-[var(--primary-soft)] text-[var(--primary)] border-[var(--primary-border)]'
+          : petState === 'thinking'
+            ? 'bg-[var(--thinking-soft)] text-[var(--thinking)] border-[var(--thinking-border)]'
+            : petState === 'sleeping'
+              ? 'bg-[var(--sleeping-soft)] text-[var(--sleeping)] border-[var(--sleeping-border)]'
+              : 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]';
 
   return (
     <div className="h-full flex overflow-hidden relative">
@@ -402,85 +706,91 @@ export function ChatView({
       {modeToast && (
         <div
           role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[var(--text-primary)] text-white px-4 py-1.5 text-xs font-medium shadow-lg"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
         >
           {modeToast}
         </div>
       )}
 
-      {/* Collapsible Session List Drawer */}
+      {/* Collapsible Session List Drawer (overlay on mobile to protect 390px viewport) */}
       {showSessionsDrawer && (
-        <aside className="w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex flex-col">
-          <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void handleCreateSession('main')}
-                className="btn-secondary h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                运维
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCreateSession('pet')}
-                className="btn-secondary h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                营业
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
-            {sessions.map((s) => {
-              const active = s.id === activeId;
-              return (
+        <>
+          <div
+            className="md:hidden fixed inset-0 z-20 bg-[var(--bg-overlay)]"
+            onClick={() => setShowSessionsDrawer(false)}
+          />
+          <aside className="fixed md:static inset-y-0 left-0 z-30 w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex flex-col shadow-xl md:shadow-none">
+            <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
+              <div className="flex items-center gap-1">
                 <button
-                  key={s.id}
                   type="button"
-                  onClick={() => {
-                    setActiveId(s.id);
-                    setShowSessionsDrawer(false);
-                  }}
-                  className={`w-full text-left px-3 py-2 rounded-xl border transition cursor-pointer ${
-                    active
-                      ? 'bg-white border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                      : 'border-transparent hover:bg-white/60 text-[var(--text-secondary)]'
-                  }`}
+                  onClick={() => void handleCreateSession('main')}
+                  className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs truncate">{s.title}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                      {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
-                    </span>
-                  </div>
+                  <Plus className="h-3 w-3" />
+                  运维
                 </button>
-              );
-            })}
-          </div>
-        </aside>
+                <button
+                  type="button"
+                  onClick={() => void handleCreateSession('pet')}
+                  className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  营业
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+              {sessions.map((s) => {
+                const active = s.id === activeId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveId(s.id);
+                      setShowSessionsDrawer(false);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-[var(--radius-control)] border transition cursor-pointer ${
+                      active
+                        ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                        : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs truncate">{s.title}</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        </>
       )}
 
       {/* Main Chat Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Mode Bar + All Sessions Trigger */}
-        <div className="px-4 md:px-6 py-2.5 border-b border-[var(--border)]/80 bg-white/55 backdrop-blur-sm flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
+        <div className="px-3.5 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setShowSessionsDrawer((v) => !v)}
-              className={`h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition cursor-pointer ${
+              className={`h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border transition cursor-pointer ${
                 showSessionsDrawer
-                  ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-white'
-                  : 'bg-white border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-soft)]'
+                  ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <History className="h-3.5 w-3.5" />
               <span>全部会话</span>
               <span
                 className={`font-mono text-[10.5px] tabular-nums ${
-                  showSessionsDrawer ? 'text-white/80' : 'text-[var(--text-muted)]'
+                  showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
                 }`}
               >
                 {loadingInitial ? '…' : sessions.length}
@@ -516,7 +826,7 @@ export function ChatView({
             <button
               type="button"
               onClick={() => void handleAbort(runningTask.id)}
-              className="btn-danger-outline h-8 px-3 rounded-full text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-danger-outline h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Square className="h-2.5 w-2.5 fill-current" />
               中止任务 ({runningTask.step_count}/{runningTask.max_steps})
@@ -524,348 +834,411 @@ export function ChatView({
           )}
         </div>
 
-        {/* Message Stream — anchored cleanly right above the composer (no giant empty middle void!) */}
-        <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4 flex flex-col">
-          <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-end space-y-4">
-            {hasMore && !isLoading && (
-              <div className="flex justify-center pb-1">
-                <button
-                  type="button"
-                  onClick={() => void handleLoadOlder()}
-                  className="btn-secondary inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs cursor-pointer"
-                >
-                  <ChevronUp className="h-3.5 w-3.5" />
-                  查看更早消息
-                </button>
-              </div>
-            )}
-
-            {isLoading && <ChatHistorySkeleton />}
-
-            {!isLoading && messages.length === 0 && !streamDraft && (
-              <div className="my-auto py-8 flex flex-col items-center text-center">
-                <PetAvatar variant="hero" size="lg" interactive state="idle" />
-                <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
-                  {currentMode === 'pet'
-                    ? '营业模式已就绪，今天想写什么动态？'
-                    : '抠抠已就绪，随时听你差遣'}
-                </h2>
-                <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
-                  {currentMode === 'pet'
-                    ? '当前处于隔离营业模式，只读人设与接单名片，绝不碰主机配置。'
-                    : '可以直接聊天排障，或点击下面快捷示例快速体验。'}
+        {/* Permanent Hero Mascot Strip on Pet Persona Chat Header */}
+        {currentMode === 'pet' && (
+          <div className="px-3.5 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
+            <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
+              <PetAvatar variant="hero" size="md" interactive state={petState} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[13.5px] font-bold text-[var(--text-primary)] shrink-0">
+                    抠抠 · Coco
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-[var(--radius-pill)] border text-[10.5px] font-semibold shrink-0 ${petHeroBadgeTone}`}
+                  >
+                    {PET_STATE_LABELS[petState]}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                  {petStatusText}
                 </p>
-                <div className="flex flex-wrap justify-center gap-2 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => void handleSend('/shell echo ok')}
-                    className="btn-secondary px-4 py-2 rounded-full text-xs cursor-pointer"
-                  >
-                    试试本机终端
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleSend(
-                        '/shell echo "/etc/ssh/sshd_config" | Out-Null; echo "L3_APPROVED"'
-                      )
-                    }
-                    className="btn-secondary px-4 py-2 rounded-full text-xs cursor-pointer"
-                  >
-                    触发 L3 审批卡片
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSend('帮我去发个广子吐槽我一下')}
-                    className="btn-secondary px-4 py-2 rounded-full text-xs cursor-pointer"
-                  >
-                    写一条吐槽软广
-                  </button>
-                </div>
               </div>
-            )}
+            </div>
+          </div>
+        )}
 
-            {!isLoading &&
-              messages.map((m) => {
-                const isUser = m.role === 'user';
-                const subagentMatch =
-                  !isUser && m.content.match(/^\[后台任务\s+([^\s]+)\s+\(([^)]+)\)\]\s*([\s\S]*)$/);
-                const persistedTools = Array.isArray(m.tool_calls)
-                  ? (m.tool_calls as ToolCallItem[])
-                  : [];
+        {/* Content Pane: Static Pet Background Backdrop + Scrolling Message Stream + Composer */}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+          {showPetBackground && (
+            <div
+              aria-hidden="true"
+              className={`pet-bg-layer pointer-events-none absolute inset-0 z-0 ${petBgPreset.className}`}
+            >
+              <div className="pet-bg-scrim absolute inset-0" />
+            </div>
+          )}
 
-                if (subagentMatch) {
-                  const [, taskId, status, body] = subagentMatch;
-                  return (
-                    <div key={m.id} className="flex items-start gap-2.5">
-                      <PetAvatar variant="badge" size="xs" className="mt-1" />
-                      <div className="flex-1 max-w-[85%] muse-card-soft rounded-2xl border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            后台分身回报
-                          </span>
-                          <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                            {status} · {taskId} · {formatTime(m.created_at)}
-                          </span>
-                        </div>
-                        <MarkdownBody
-                          content={body ?? ''}
-                          onNavigate={onNavigatePath}
-                          className="text-[13.5px]"
-                        />
-                      </div>
+          {/* Message Stream Container (relative wrapper for floating "有新消息 ↓" pill) */}
+          <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+            <div
+              ref={scrollContainerRef}
+              onScroll={handleMessageScroll}
+              className="flex-1 overflow-y-auto px-3.5 md:px-6 py-4 flex flex-col"
+            >
+              <div
+                ref={contentRef}
+                className="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-end space-y-4"
+              >
+                {hasMore && !isLoading && (
+                  <div className="flex justify-center pb-1">
+                    <button
+                      type="button"
+                      disabled={loadingOlder}
+                      onClick={() => void handleLoadOlder()}
+                      className="btn-secondary inline-flex items-center gap-1 px-3.5 py-1.5 text-xs cursor-pointer"
+                    >
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      {loadingOlder ? '正在加载更早消息…' : '查看更早消息'}
+                    </button>
+                  </div>
+                )}
+
+                {isLoading && <ChatHistorySkeleton />}
+
+                {!isLoading && messages.length === 0 && !streamDraft && (
+                  <div className="my-auto py-8 flex flex-col items-center text-center">
+                    <PetAvatar variant="hero" size="lg" interactive state={petState} />
+                    <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
+                      {currentMode === 'pet'
+                        ? '营业模式已就绪，今天想写什么动态？'
+                        : '抠抠已就绪，随时听你差遣'}
+                    </h2>
+                    <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
+                      {currentMode === 'pet'
+                        ? '当前处于隔离营业模式，只读人设与接单名片，绝不碰主机配置。'
+                        : '可以直接聊天排障，或点击下面快捷示例快速体验。'}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2 mt-5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSend('/shell echo ok')}
+                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
+                      >
+                        试试本机终端
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSend(
+                            '/shell echo "/etc/ssh/sshd_config" | Out-Null; echo "L3_APPROVED"'
+                          )
+                        }
+                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
+                      >
+                        触发 L3 审批卡片
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSend('帮我去发个广子吐槽我一下')}
+                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
+                      >
+                        写一条吐槽软广
+                      </button>
                     </div>
-                  );
-                }
+                  </div>
+                )}
 
-                if (isUser) {
-                  return (
-                    <div key={m.id} className="flex flex-col items-end gap-1">
-                      <div className="max-w-[82%] rounded-3xl rounded-br-lg bg-[#FBEAE7] border border-[#F1CCC6] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap">
-                        {m.content}
-                      </div>
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] px-1.5">
-                        {formatTime(m.created_at)}
-                      </span>
-                    </div>
-                  );
-                }
+                {!isLoading &&
+                  messages.map((m) => {
+                    const isUser = m.role === 'user';
+                    const subagentMatch =
+                      !isUser &&
+                      m.content.match(/^\[后台任务\s+([^\s]+)\s+\(([^)]+)\)\]\s*([\s\S]*)$/);
+                    const persistedTools = Array.isArray(m.tool_calls)
+                      ? (m.tool_calls as ToolCallItem[])
+                      : [];
 
-                return (
-                  <div key={m.id} className="flex items-start gap-2.5">
-                    <PetAvatar variant="badge" size="xs" className="mt-1" />
-                    <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
-                      {persistedTools.length > 0 && (
-                        <div className="w-full max-w-[88%] space-y-1.5">
-                          {persistedTools.map((t, idx) => (
-                            <CollapsibleToolPill
-                              key={`${m.id}-tool-${idx}`}
-                              tool={t.tool}
-                              status={t.status}
-                              summary={t.summary}
-                              detail={
-                                t.input
-                                  ? `${JSON.stringify(t.input, null, 2)}\n\n→ ${t.summary}`
-                                  : t.summary
-                              }
+                    if (subagentMatch) {
+                      const [, taskId, status, body] = subagentMatch;
+                      return (
+                        <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
+                          <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
+                          <div className="flex-1 max-w-[85%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                后台分身回报
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                {status} · {taskId} · {formatTime(m.created_at)}
+                              </span>
+                            </div>
+                            <MarkdownBody
+                              content={body ?? ''}
+                              onNavigate={onNavigatePath}
+                              className="text-[13.5px]"
                             />
-                          ))}
+                          </div>
                         </div>
-                      )}
+                      );
+                    }
 
-                      <div className="max-w-[88%] muse-card-soft rounded-3xl rounded-tl-lg px-4 py-3">
-                        <div className="flex items-center gap-2 mb-1 text-[11.5px] text-[var(--text-muted)]">
-                          <span className="font-semibold text-[var(--text-secondary)]">抠抠</span>
-                          <span>·</span>
-                          <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
-                        </div>
-                        <MarkdownBody content={m.content} onNavigate={onNavigatePath} />
-                      </div>
-
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] px-1.5">
-                        {formatTime(m.created_at)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-
-            {/* Inline Pending Approval Cards */}
-            {!isLoading &&
-              pendingInlineApprovals.map((apr) => {
-                const isL3 = apr.risk_level === 'L3';
-                const preview =
-                  typeof apr.payload.command === 'string'
-                    ? apr.payload.command
-                    : typeof apr.payload.text === 'string'
-                      ? apr.payload.text
-                      : JSON.stringify(apr.payload, null, 2);
-
-                return (
-                  <div
-                    key={apr.id}
-                    className="ml-9 max-w-[88%] muse-card rounded-2xl overflow-hidden"
-                  >
-                    <div
-                      className={`h-1 w-full ${
-                        isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
-                      }`}
-                    />
-                    <div className="p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                          <AlertTriangle
-                            className={`h-4 w-4 ${
-                              isL3 ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
-                            }`}
-                          />
-                          <span>{apr.title}</span>
-                          <span
-                            className={`text-[11px] font-mono px-2 py-0.5 rounded-full ${
-                              isL3
-                                ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                : 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                            }`}
-                          >
-                            {isL3 ? 'L3 高危' : 'L2 外发'}
+                    if (isUser) {
+                      return (
+                        <div
+                          key={m.id}
+                          data-msg-id={m.id}
+                          className="flex flex-col items-end gap-1"
+                        >
+                          <div className="max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] border border-[var(--border-user-bubble)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                            {m.content}
+                          </div>
+                          <span className="text-[11px] font-mono text-[var(--text-secondary)] px-1.5">
+                            {formatTime(m.created_at)}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onJumpApprovals(apr.id)}
-                          className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
-                        >
-                          去审批页编辑
-                        </button>
-                      </div>
+                      );
+                    }
 
-                      {isL3 ? (
-                        <div className="rounded-xl bg-[var(--terminal-bg)] border border-[var(--terminal-border)] px-3.5 py-2.5 font-mono text-xs text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto">
-                          $ {preview}
-                        </div>
-                      ) : (
-                        <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
-                          {preview}
-                        </div>
-                      )}
+                    return (
+                      <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
+                        <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
+                        <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
+                          {persistedTools.length > 0 && (
+                            <div className="w-full max-w-[88%] space-y-1.5">
+                              {persistedTools.map((t, idx) => (
+                                <CollapsibleToolPill
+                                  key={`${m.id}-tool-${idx}`}
+                                  tool={t.tool}
+                                  status={t.status}
+                                  summary={t.summary}
+                                  detail={
+                                    t.input
+                                      ? `${JSON.stringify(t.input, null, 2)}\n\n→ ${t.summary}`
+                                      : t.summary
+                                  }
+                                />
+                              ))}
+                            </div>
+                          )}
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={decidingId === apr.id}
-                          onClick={() => void handleInlineDecision(apr.id, 'approve')}
-                          className="btn-approve h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          通过
-                        </button>
-                        <button
-                          type="button"
-                          disabled={decidingId === apr.id}
-                          onClick={() => void handleInlineDecision(apr.id, 'reject')}
-                          className="btn-danger h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          拒绝
-                        </button>
+                          <div className="max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
+                            <div className="flex items-center gap-2 mb-1 text-[11.5px] text-[var(--text-muted)]">
+                              <span className="font-semibold text-[var(--text-secondary)]">
+                                抠抠
+                              </span>
+                              <span>·</span>
+                              <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                            </div>
+                            <MarkdownBody content={m.content} onNavigate={onNavigatePath} />
+                          </div>
+
+                          <span className="text-[11px] font-mono text-[var(--text-secondary)] px-1.5">
+                            {formatTime(m.created_at)}
+                          </span>
+                        </div>
                       </div>
+                    );
+                  })}
+
+                {/* Inline Pending Approval Cards */}
+                {!isLoading &&
+                  pendingInlineApprovals.map((apr) => {
+                    const isL3 = apr.risk_level === 'L3';
+                    const preview =
+                      typeof apr.payload.command === 'string'
+                        ? apr.payload.command
+                        : typeof apr.payload.text === 'string'
+                          ? apr.payload.text
+                          : JSON.stringify(apr.payload, null, 2);
+
+                    return (
+                      <div key={apr.id} className="ml-9 max-w-[88%] muse-card overflow-hidden">
+                        <div
+                          className={`h-1 w-full ${
+                            isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
+                          }`}
+                        />
+                        <div className="p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] flex-wrap">
+                              <AlertTriangle
+                                className={`h-4 w-4 ${
+                                  isL3 ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
+                                }`}
+                              />
+                              <span>{apr.title}</span>
+                              <span
+                                className={`text-[11px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] ${
+                                  isL3
+                                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                                    : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                                }`}
+                              >
+                                {isL3 ? 'L3 高危' : 'L2 外发'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onJumpApprovals(apr.id)}
+                              className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0"
+                            >
+                              去审批页编辑
+                            </button>
+                          </div>
+
+                          {isL3 ? (
+                            <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] px-3.5 py-2.5 font-mono text-xs text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto">
+                              $ {preview}
+                            </div>
+                          ) : (
+                            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                              {preview}
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={decidingId === apr.id}
+                              onClick={() => void handleInlineDecision(apr.id, 'approve')}
+                              className="btn-approve h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              通过
+                            </button>
+                            <button
+                              type="button"
+                              disabled={decidingId === apr.id}
+                              onClick={() => void handleInlineDecision(apr.id, 'reject')}
+                              className="btn-danger h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              拒绝
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                {/* Live Collapsible Tool Pills & Streaming Shell */}
+                {(liveTools.length > 0 || liveShell) && (
+                  <div className="ml-9 max-w-[88%] space-y-1.5">
+                    {liveTools.map((t, idx) => (
+                      <CollapsibleToolPill
+                        key={`live-tool-${idx}`}
+                        tool={t.tool}
+                        status={t.status}
+                        summary={t.summary}
+                      />
+                    ))}
+                    {liveShell && (
+                      <CollapsibleToolPill
+                        tool="exec_shell"
+                        status="completed"
+                        summary={`$ ${liveShell.command}`}
+                        detail={liveShell.output}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Live Streaming Reply */}
+                {streamDraft && (
+                  <div className="flex items-start gap-2.5">
+                    <PetAvatar variant="badge" state="working" size="xs" className="mt-1" />
+                    <div className="max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                      <MarkdownBody content={streamDraft} onNavigate={onNavigatePath} />
+                      <span className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1 animate-pulse rounded-[var(--radius-pill)]" />
                     </div>
                   </div>
-                );
-              })}
+                )}
 
-            {/* Live Collapsible Tool Pills & Streaming Shell */}
-            {(liveTools.length > 0 || liveShell) && (
-              <div className="ml-9 max-w-[88%] space-y-1.5">
-                {liveTools.map((t, idx) => (
-                  <CollapsibleToolPill
-                    key={`live-tool-${idx}`}
-                    tool={t.tool}
-                    status={t.status}
-                    summary={t.summary}
-                  />
-                ))}
-                {liveShell && (
-                  <CollapsibleToolPill
-                    tool="exec_shell"
-                    status="completed"
-                    summary={`$ ${liveShell.command}`}
-                    detail={liveShell.output}
-                  />
+                {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
+                {!isLoading && waitingContinueTask && !runningTask && (
+                  <div className="ml-9 flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={continuingId === waitingContinueTask.id}
+                      onClick={() => void handleContinueTask(waitingContinueTask.id)}
+                      className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
+                    </button>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      已完成本阶段 {waitingContinueTask.step_count} / {waitingContinueTask.max_steps}{' '}
+                      轮，点击或回复「继续」即可续跑
+                    </span>
+                  </div>
                 )}
               </div>
-            )}
+            </div>
 
-            {/* Live Streaming Reply */}
-            {streamDraft && (
-              <div className="flex items-start gap-2.5">
-                <PetAvatar variant="badge" state="working" size="xs" className="mt-1" />
-                <div className="max-w-[88%] muse-card-soft rounded-3xl rounded-tl-lg px-4 py-3 border-[var(--primary-border)]">
-                  <MarkdownBody content={streamDraft} onNavigate={onNavigatePath} />
-                  <span className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1 animate-pulse rounded-full" />
-                </div>
-              </div>
-            )}
-
-            {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
-            {!isLoading && waitingContinueTask && !runningTask && (
-              <div className="ml-9 flex flex-wrap items-center gap-2.5 pt-1">
+            {/* Floating "有新消息 ↓" Pill when user is reading history */}
+            {hasUnreadNew && (
+              <div className="pointer-events-none absolute bottom-3 left-0 right-0 z-20 flex justify-center px-4">
                 <button
                   type="button"
-                  disabled={continuingId === waitingContinueTask.id}
-                  onClick={() => void handleContinueTask(waitingContinueTask.id)}
-                  className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shadow-[0_4px_12px_rgba(212,86,74,0.22)] cursor-pointer"
+                  onClick={handleJumpToLatest}
+                  className="pointer-events-auto btn-primary h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
+                  <span>有新消息</span>
+                  <ArrowDown className="h-3.5 w-3.5" />
                 </button>
-                <span className="text-xs text-[var(--text-secondary)]">
-                  已完成本阶段 {waitingContinueTask.step_count} / {waitingContinueTask.max_steps} 轮，点击或回复「继续」即可续跑
-                </span>
               </div>
             )}
-
-            <div ref={bottomRef} />
           </div>
-        </div>
 
-        {/* Docked Rounded Composer */}
-        <div className="px-4 md:px-6 pb-4 pt-2 shrink-0">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSend();
-            }}
-            className="max-w-3xl mx-auto muse-card rounded-[22px] focus-within:border-[var(--primary)] transition"
-          >
-            <textarea
-              ref={textareaRef}
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSend();
-                }
+          {/* Docked Composer (never occluded by floating pill or background) */}
+          <div className="relative z-10 px-3.5 md:px-6 pb-3.5 pt-2 shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSend();
               }}
-              placeholder={
-                currentMode === 'pet'
-                  ? '问抠抠点什么：写社媒文案、吐槽软广或回复评论都行'
-                  : '问抠抠点什么：查主机、写文案、回评论都行'
-              }
-              className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed"
-            />
+              className="max-w-3xl mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition"
+            >
+              <textarea
+                ref={textareaRef}
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder={
+                  currentMode === 'pet'
+                    ? '问抠抠点什么：写社媒文案、吐槽软广或回复评论都行'
+                    : '问抠抠点什么：查主机、写文案、回评论都行'
+                }
+                className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed"
+              />
 
-            <div className="px-3.5 pb-3 pt-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {currentMode === 'main' && (
-                  <button
-                    type="button"
-                    onClick={insertShellPrefix}
-                    className="btn-secondary h-7 px-2.5 rounded-full text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
-                    /shell 命令
-                  </button>
-                )}
-                <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline">
-                  Enter 发送 · Shift+Enter 换行
-                </span>
+              <div className="px-3.5 pb-3 pt-1 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {currentMode === 'main' && (
+                    <button
+                      type="button"
+                      onClick={insertShellPrefix}
+                      className="btn-secondary h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
+                      /shell 命令
+                    </button>
+                  )}
+                  <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline truncate">
+                    Enter 发送 · Shift+Enter 换行
+                  </span>
+                </div>
+
+                {/* Solid Primary Send Button */}
+                <button
+                  type="submit"
+                  disabled={!input.trim() || sending}
+                  aria-label="发送"
+                  className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <span>发送</span>
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
               </div>
-
-              {/* Solid Primary Send Button — always unmistakable */}
-              <button
-                type="submit"
-                disabled={!input.trim() || sending}
-                aria-label="发送"
-                className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shadow-[0_4px_12px_rgba(212,86,74,0.25)] cursor-pointer"
-              >
-                <span>发送</span>
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       </div>
     </div>

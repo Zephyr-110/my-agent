@@ -26,11 +26,18 @@ import type {
   VaultFileEntry,
 } from '@my-agent/shared';
 import { api, type SocialAdapterStatusDto } from '../lib/api';
+import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 
+export type VaultSubTab = 'vault' | 'skills' | 'pet';
+
 interface VaultPetViewProps {
   onApprovalCreated: () => void;
+  activeSubTab?: VaultSubTab;
+  onSubTabChange?: (tab: VaultSubTab) => void;
+  petBgId?: PetBackgroundId;
+  isPetTheme?: boolean;
 }
 
 interface FriendlyDocMeta {
@@ -139,27 +146,38 @@ const FEATURED_CARDS = [
   {
     path: 'memories/PET_SOUL.md',
     icon: Heart,
-    iconBg: 'bg-[#FCEEEF] text-[#C84A58]',
+    iconBg: 'bg-[var(--primary-soft)] text-[var(--primary)]',
   },
   {
     path: 'memories/USER.md',
     icon: User,
-    iconBg: 'bg-[#EEF3FC] text-[#3F63A8]',
+    iconBg: 'bg-[var(--neutral-bg)] text-[var(--text-primary)]',
   },
   {
     path: 'memories/profile/freelance-card.md',
     icon: Briefcase,
-    iconBg: 'bg-[#EDF7F1] text-[#2A8556]',
+    iconBg: 'bg-[var(--success-soft)] text-[var(--success)]',
   },
   {
     path: 'memories/HEARTBEAT.md',
     icon: BellRing,
-    iconBg: 'bg-[#F5F0FA] text-[#6B4BA8]',
+    iconBg: 'bg-[var(--warning-soft)] text-[var(--warning)]',
   },
 ];
 
-export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
-  const [subTab, setSubTab] = useState<'vault' | 'skills' | 'pet'>('vault');
+export function VaultPetView({
+  onApprovalCreated,
+  activeSubTab,
+  onSubTabChange,
+  petBgId = 'default',
+  isPetTheme = true,
+}: VaultPetViewProps) {
+  const [internalSubTab, setInternalSubTab] = useState<VaultSubTab>(activeSubTab ?? 'vault');
+  const subTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (next: VaultSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
   const [files, setFiles] = useState<VaultFileEntry[]>([]);
   const [skills, setSkills] = useState<SkillMeta[]>([]);
   const [loading, setLoading] = useState(true);
@@ -363,9 +381,22 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
   const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
   const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
 
+  const petBgPreset = getPetBackgroundPreset(petBgId);
+  const showPetBackground = isPetTheme && subTab === 'pet' && petBgId !== 'default';
+
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
-      <div className="max-w-4xl mx-auto space-y-5">
+    <div className="relative h-full overflow-hidden">
+      {showPetBackground && (
+        <div
+          aria-hidden="true"
+          className={`pet-bg-layer pointer-events-none absolute inset-0 z-0 ${petBgPreset.className}`}
+        >
+          <div className="pet-bg-scrim absolute inset-0" />
+        </div>
+      )}
+
+      <div className="relative z-10 h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
+        <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆与技能"
           description="查看与编辑抠抠的长期记忆档案、技能指令开关以及社媒日常内容"
@@ -373,7 +404,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             <button
               type="button"
               onClick={() => setNewModalOpen(true)}
-              className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               新增记忆
@@ -419,9 +450,9 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             {loading ? (
               <div className="grid sm:grid-cols-2 gap-3.5">
                 {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="muse-card rounded-2xl p-5 space-y-2.5">
-                    <div className="skeleton h-5 w-36 rounded-full" />
-                    <div className="skeleton h-4 w-56 rounded-full" />
+                  <div key={i} className="muse-card p-5 space-y-2.5">
+                    <div className="skeleton h-5 w-36 rounded-[var(--radius-pill)]" />
+                    <div className="skeleton h-4 w-56 rounded-[var(--radius-pill)]" />
                   </div>
                 ))}
               </div>
@@ -449,7 +480,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                               <span className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
                                 {meta.title}
                               </span>
-                              <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[10.5px] font-medium shrink-0">
+                              <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[10.5px] font-medium shrink-0">
                                 {meta.tag}
                               </span>
                             </div>
@@ -480,7 +511,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索记忆标题、说明或分类…"
-                className="w-full h-10 rounded-full bg-white border border-[var(--border-strong)] pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)] transition"
+                className="w-full h-10 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-strong)] pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)] transition"
               />
             </div>
 
@@ -493,11 +524,11 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                 </span>
               </div>
 
-              <div className="muse-card rounded-2xl p-3 grid sm:grid-cols-2 gap-2">
+              <div className="muse-card p-3 grid sm:grid-cols-2 gap-2">
                 {loading ? (
                   <>
-                    <div className="skeleton h-14 rounded-xl" />
-                    <div className="skeleton h-14 rounded-xl" />
+                    <div className="skeleton h-14 rounded-[var(--radius-control)]" />
+                    <div className="skeleton h-14 rounded-[var(--radius-control)]" />
                   </>
                 ) : filteredMemoryFiles.length === 0 ? (
                   <div className="sm:col-span-2 py-8 text-center text-xs text-[var(--text-secondary)]">
@@ -511,7 +542,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="rounded-xl bg-[var(--bg-soft)]/70 hover:bg-white hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                        className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <FileText className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -524,7 +555,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                             </div>
                           </div>
                         </div>
-                        <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        <span className="text-[10.5px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           {meta.tag}
                         </span>
                       </button>
@@ -544,7 +575,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   </span>
                 </div>
 
-                <div className="muse-card rounded-2xl p-3 grid sm:grid-cols-2 gap-2">
+                <div className="muse-card p-3 grid sm:grid-cols-2 gap-2">
                   {filteredSkillFiles.map((f) => {
                     const meta = describeVaultFile(f.path);
                     return (
@@ -552,7 +583,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="rounded-xl bg-[var(--bg-soft)]/70 hover:bg-white hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
+                        className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Wand2 className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -565,7 +596,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                             </div>
                           </div>
                         </div>
-                        <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        <span className="text-[10.5px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           查看
                         </span>
                       </button>
@@ -596,7 +627,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                       <span className="text-[15px] font-bold text-[var(--text-primary)]">
                         {describeVaultFile(s.path).title}
                       </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
+                      <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
                         {s.mode === 'pet_social' ? '营业模式' : s.mode}
                       </span>
                       <span className="text-[11px] font-mono text-[var(--text-muted)]">
@@ -610,7 +641,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     <button
                       type="button"
                       onClick={() => void openDocument(s.path)}
-                      className="btn-secondary h-8 px-3.5 rounded-full text-xs inline-flex items-center gap-1 cursor-pointer"
+                      className="btn-secondary h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       查看指令
@@ -621,14 +652,14 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                       role="switch"
                       aria-checked={s.enabled}
                       onClick={() => void handleToggleSkill(s)}
-                      className={`relative h-7 w-12 shrink-0 rounded-full border transition cursor-pointer ${
+                      className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition cursor-pointer ${
                         s.enabled
                           ? 'bg-[var(--primary)] border-[var(--primary)]'
                           : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
                       }`}
                     >
                       <span
-                        className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                        className={`block h-5 w-5 rounded-[var(--radius-pill)] bg-white shadow-sm transition-transform ${
                           s.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
                         }`}
                       />
@@ -645,7 +676,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
           <div className="space-y-5">
             {adapterStatus && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)]">
                   <span
                     className={`h-2 w-2 rounded-full ${
                       adapterStatus.x.configured ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
@@ -653,7 +684,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   />
                   X 平台：{adapterStatus.x.configured ? '已配置' : '模拟草稿模式'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[var(--border)] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)]">
                   <span
                     className={`h-2 w-2 rounded-full ${
                       adapterStatus.douyin.configured
@@ -667,7 +698,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              <div className="muse-card rounded-2xl p-5 space-y-3">
+              <div className="muse-card p-5 space-y-3">
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Sparkles className="h-4 w-4 text-[var(--primary)]" />
                   起草抠抠日常
@@ -686,18 +717,18 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   value={hint}
                   onChange={(e) => setHint(e.target.value)}
                   placeholder="可选主题（留空自动抽素材）"
-                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <button
                   type="button"
                   onClick={() => void handleTriggerDaily()}
-                  className="btn-primary h-9 px-4 rounded-full text-xs cursor-pointer"
+                  className="btn-primary h-9 px-4 text-xs cursor-pointer"
                 >
                   生成草稿并送审
                 </button>
               </div>
 
-              <form onSubmit={handleDraftReply} className="muse-card rounded-2xl p-5 space-y-2.5">
+              <form onSubmit={handleDraftReply} className="muse-card p-5 space-y-2.5">
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <MessageCircle className="h-4 w-4 text-[var(--primary)]" />
                   外网评论安全回复
@@ -707,25 +738,25 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   value={mentionAuthor}
                   onChange={(e) => setMentionAuthor(e.target.value)}
                   placeholder="评论者昵称"
-                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <input
                   type="text"
                   value={mentionText}
                   onChange={(e) => setMentionText(e.target.value)}
                   placeholder="粘贴外网评论内容（物理隔离主机权限）"
-                  className="w-full h-9 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  className="w-full h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
                 <button
                   type="submit"
                   disabled={!mentionText.trim()}
-                  className="btn-primary h-9 px-4 rounded-full text-xs cursor-pointer"
+                  className="btn-primary h-9 px-4 text-xs cursor-pointer"
                 >
                   生成回复草稿
                 </button>
               </form>
 
-              <div className="muse-card rounded-2xl p-5 flex flex-col justify-between gap-3">
+              <div className="muse-card p-5 flex flex-col justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Moon className="h-4 w-4 text-[var(--text-secondary)]" />
@@ -738,7 +769,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                 <button
                   type="button"
                   onClick={() => void handleTriggerDream()}
-                  className="btn-secondary self-start h-9 px-4 rounded-full text-xs cursor-pointer"
+                  className="btn-secondary self-start h-9 px-4 text-xs cursor-pointer"
                 >
                   立即整理一次
                 </button>
@@ -782,7 +813,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     posts.map((p) => (
                       <div key={p.id} className="p-4 text-xs space-y-1.5">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
+                          <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
                             {p.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
                             {p.post_type === 'promo'
                               ? '吐槽软广'
@@ -803,16 +834,17 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* Slide-over Document Drawer (Frontmatter stripped into clean 1-line metadata bar in preview) */}
       {drawerPath && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#241B15]/30 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[var(--bg-overlay)] backdrop-blur-[2px]"
           onClick={() => setDrawerPath(null)}
         >
           <div
-            className="w-full max-w-2xl h-full bg-white border-l border-[var(--border)] shadow-2xl flex flex-col"
+            className="w-full max-w-2xl h-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3 shrink-0">
@@ -822,7 +854,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     {activeDocMeta?.title}
                   </h3>
                   {activeDocMeta && (
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[11px] font-medium shrink-0">
+                    <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[11px] font-medium shrink-0">
                       {activeDocMeta.tag}
                     </span>
                   )}
@@ -850,7 +882,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     type="button"
                     onClick={() => void handleSave()}
                     disabled={saving}
-                    className="btn-primary h-8 px-3.5 rounded-full text-xs inline-flex items-center gap-1 cursor-pointer"
+                    className="btn-primary h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {saving ? '保存中…' : '保存'}
@@ -861,7 +893,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   type="button"
                   onClick={() => setDrawerPath(null)}
                   aria-label="关闭"
-                  className="h-8 w-8 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center transition cursor-pointer"
+                  className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center transition cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -913,9 +945,9 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
             <div className="flex-1 min-h-0 overflow-y-auto">
               {loadingDoc ? (
                 <div className="p-6 space-y-3">
-                  <div className="skeleton h-6 w-48 rounded-full" />
-                  <div className="skeleton h-4 w-full rounded-full" />
-                  <div className="skeleton h-4 w-5/6 rounded-full" />
+                  <div className="skeleton h-6 w-48 rounded-[var(--radius-pill)]" />
+                  <div className="skeleton h-4 w-full rounded-[var(--radius-pill)]" />
+                  <div className="skeleton h-4 w-5/6 rounded-[var(--radius-pill)]" />
                 </div>
               ) : drawerMode === 'preview' ? (
                 <div className="px-6 py-5">
@@ -926,7 +958,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   spellCheck={false}
-                  className="w-full h-full bg-white px-6 py-5 font-mono text-[13px] text-[var(--text-primary)] leading-[1.8] focus:outline-none resize-none"
+                  className="w-full h-full bg-[var(--bg-card)] px-6 py-5 font-mono text-[13px] text-[var(--text-primary)] leading-[1.8] focus:outline-none resize-none"
                 />
               )}
             </div>
@@ -937,20 +969,20 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
       {/* Create New Memory Modal */}
       {newModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241B15]/35 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4"
           onClick={() => setNewModalOpen(false)}
         >
           <form
             onSubmit={handleCreateMemory}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md muse-card rounded-3xl p-6 space-y-4"
+            className="w-full max-w-md muse-card p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[var(--text-primary)]">新增记忆档案</h3>
               <button
                 type="button"
                 onClick={() => setNewModalOpen(false)}
-                className="h-8 w-8 rounded-full hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+                className="h-8 w-8 rounded-[var(--radius-pill)] hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -969,7 +1001,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   }}
                   placeholder="例如：数据库备份习惯"
                   required
-                  className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
               </div>
 
@@ -983,7 +1015,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     onChange={(e) =>
                       setNewFolder(e.target.value as 'projects' | 'ops' | 'persona' | 'daily')
                     }
-                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   >
                     <option value="projects">项目笔记</option>
                     <option value="ops">运维记录</option>
@@ -1000,7 +1032,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                     onChange={(e) => setNewSlug(e.target.value)}
                     placeholder="db-backup"
                     required
-                    className="w-full h-10 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
               </div>
@@ -1014,7 +1046,7 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
                   placeholder="写下希望抠抠长期记住的内容…"
-                  className="w-full rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                  className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
               </div>
             </div>
@@ -1023,14 +1055,14 @@ export function VaultPetView({ onApprovalCreated }: VaultPetViewProps) {
               <button
                 type="button"
                 onClick={() => setNewModalOpen(false)}
-                className="btn-secondary h-9 px-4 rounded-full text-xs cursor-pointer"
+                className="btn-secondary h-9 px-4 text-xs cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={creating || !newSlug.trim()}
-                className="btn-primary h-9 px-5 rounded-full text-xs cursor-pointer"
+                className="btn-primary h-9 px-5 text-xs cursor-pointer"
               >
                 {creating ? '创建中…' : '创建并打开'}
               </button>

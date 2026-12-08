@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -8,18 +8,31 @@ import {
   MessageCircle,
   Sliders,
 } from 'lucide-react';
-import type { WsServerEvent } from '@my-agent/shared';
+import type { TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
 import { LoginGate } from './components/LoginGate';
 import { OpsView } from './components/OpsView';
-import { PetAvatar, type PetAvatarState } from './components/PetAvatar';
+import { PetAvatar } from './components/PetAvatar';
 import { type SettingsSection, SettingsView } from './components/SettingsView';
-import { VaultPetView } from './components/VaultPetView';
+import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
+import {
+  getStoredPetBackgroundId,
+  type PetBackgroundId,
+  setStoredPetBackgroundId,
+} from './lib/petBackgrounds';
+import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import { useAgentWebSocket } from './lib/ws';
 
 export type TabKey = 'chat' | 'approvals' | 'vault' | 'ops' | 'settings';
+export type AppTheme = 'pet' | 'ops';
+
+interface LiveActivityState {
+  kind: 'idle' | 'thinking' | 'working' | 'alert';
+  text: string;
+  activeTaskId: string | null;
+}
 
 function parseDeepLink(rawPath = window.location.pathname + window.location.search): {
   tab: TabKey;
@@ -38,7 +51,9 @@ function parseDeepLink(rawPath = window.location.pathname + window.location.sear
   if (pathname?.startsWith('/settings')) {
     const sec = params.get('section');
     const settingsSection: SettingsSection | undefined =
-      sec === 'providers' || sec === 'routes' || sec === 'security' ? sec : undefined;
+      sec === 'providers' || sec === 'routes' || sec === 'appearance' || sec === 'security'
+        ? sec
+        : undefined;
     return { tab: 'settings', approvalId: null, settingsSection };
   }
   return { tab: 'chat', approvalId: null };
@@ -83,12 +98,113 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.settingsSection ?? 'providers'
   );
+
+  // Dual persona mode state (single source of truth for data-theme="pet" | "ops")
+  const [activeChatSessionId, setActiveChatSessionId] = useState('');
+  const [chatMode, setChatMode] = useState<'main' | 'pet'>('pet');
+  const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>('vault');
+  const [lastPersonaTheme, setLastPersonaTheme] = useState<AppTheme>(
+    initialRoute.tab === 'ops' ? 'ops' : 'pet'
+  );
+
+  // Pet-only switchable background (persisted in localStorage)
+  const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
+
+  // Avatar state machine signals (driven strictly by real WS events, session tasks, approvals & idle clock)
   const [pendingCount, setPendingCount] = useState(0);
   const [approvalSignal, setApprovalSignal] = useState(0);
-  const [liveActivity, setLiveActivity] = useState<{
-    kind: 'idle' | 'working' | 'alert';
-    text: string;
-  }>({ kind: 'idle', text: '运行正常 · 随时待命' });
+  const [sessionHasRunningTask, setSessionHasRunningTask] = useState(false);
+  const [liveActivity, setLiveActivity] = useState<LiveActivityState>({
+    kind: 'idle',
+    text: '运行正常 · 随时待命',
+    activeTaskId: null,
+  });
+  const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
+  const [isSleeping, setIsSleeping] = useState(false);
+  const activeStreamTasksRef = useRef(new Set<string>());
+
+  const activeTheme: AppTheme =
+    tab === 'ops'
+      ? 'ops'
+      : tab === 'chat'
+        ? chatMode === 'pet'
+          ? 'pet'
+          : 'ops'
+        : tab === 'vault' && vaultSubTab === 'pet'
+          ? 'pet'
+          : lastPersonaTheme;
+
+  // Sync theme attribute on <html> and mobile status-bar theme-color
+  useEffect(() => {
+    const resolved: AppTheme = authed ? activeTheme : 'pet';
+    document.documentElement.dataset.theme = resolved;
+    const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.content = resolved === 'ops' ? '#0B0F14' : '#FAF6F0';
+    }
+  }, [authed, activeTheme]);
+
+  const markRealActivity = useCallback(() => {
+    setLastActivityAt(Date.now());
+    setIsSleeping(false);
+  }, []);
+
+  const handlePetBgChange = useCallback((nextId: PetBackgroundId) => {
+    setPetBgId(nextId);
+    setStoredPetBackgroundId(nextId);
+  }, []);
+
+  const handleChatModeChange = useCallback((nextMode: 'main' | 'pet') => {
+    setChatMode(nextMode);
+    setLastPersonaTheme(nextMode === 'pet' ? 'pet' : 'ops');
+  }, []);
+
+  const handleVaultSubTabChange = useCallback((nextSub: VaultSubTab) => {
+    setVaultSubTab(nextSub);
+    if (nextSub === 'pet') {
+      setLastPersonaTheme('pet');
+    }
+  }, []);
+
+  const handleUserMessageSent = useCallback(
+    (taskId?: string) => {
+      markRealActivity();
+      setLiveActivity((prev) => {
+        if (taskId && activeStreamTasksRef.current.has(taskId)) {
+          return prev;
+        }
+        return {
+          kind: 'thinking',
+          text: '抠抠正在思考…',
+          activeTaskId: taskId ?? prev.activeTaskId ?? '__pending__',
+        };
+      });
+    },
+    [markRealActivity]
+  );
+
+  const handleActiveTaskDetected = useCallback((runningTask: TaskDto | null) => {
+    setSessionHasRunningTask(Boolean(runningTask));
+    if (runningTask) {
+      setIsSleeping(false);
+      setLiveActivity((prev) => {
+        if (prev.kind === 'working' || prev.kind === 'alert') return prev;
+        const alreadyStreamed = activeStreamTasksRef.current.has(runningTask.id);
+        if (runningTask.status === 'PENDING' || (runningTask.step_count === 0 && !alreadyStreamed)) {
+          return {
+            kind: 'thinking',
+            text: '抠抠正在思考…',
+            activeTaskId: runningTask.id,
+          };
+        }
+        return {
+          kind: 'working',
+          text: '抠抠正在干活…',
+          activeTaskId: runningTask.id,
+        };
+      });
+    }
+  }, []);
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -113,7 +229,11 @@ export function App() {
     api
       .me()
       .then(() => {
-        if (!cancelled) setAuthed(true);
+        if (!cancelled) {
+          setAuthed(true);
+          setLastActivityAt(Date.now());
+          setIsSleeping(false);
+        }
       })
       .catch(() => {
         if (!cancelled) setAuthed(false);
@@ -140,37 +260,136 @@ export function App() {
     };
   }, [authed]);
 
+  // Real idle clock -> transitions into `sleeping` after SLEEP_IDLE_THRESHOLD_MS with zero activity/tasks/approvals
+  const canEnterSleep =
+    authed &&
+    liveActivity.kind === 'idle' &&
+    liveActivity.activeTaskId === null &&
+    !sessionHasRunningTask &&
+    pendingCount === 0;
+
+  useEffect(() => {
+    if (!canEnterSleep || isSleeping) return;
+    const elapsed = Date.now() - lastActivityAt;
+    const remaining = Math.max(0, SLEEP_IDLE_THRESHOLD_MS - elapsed);
+    const timer = window.setTimeout(() => {
+      setIsSleeping(true);
+    }, remaining);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [canEnterSleep, isSleeping, lastActivityAt]);
+
   const handleWsEvent = useCallback(
     (event: WsServerEvent) => {
+      // Ignore heartbeat pong & passive ops metrics for idle/sleeping clock
+      if (event.type === 'pong' || event.type === 'ops.metrics') {
+        return;
+      }
+
+      markRealActivity();
+
       if (event.type === 'approval.created') {
         setApprovalSignal((n) => n + 1);
         void refreshPendingCount();
+      } else if (event.type === 'chat.delta') {
+        activeStreamTasksRef.current.add(event.payload.task_id);
+        setLiveActivity({
+          kind: 'working',
+          text: '抠抠正在回复…',
+          activeTaskId: event.payload.task_id,
+        });
       } else if (event.type === 'chat.tool_call') {
         if (event.payload.status === 'started') {
-          setLiveActivity({ kind: 'working', text: formatToolActivity(event.payload.tool) });
-        } else if (event.payload.status === 'error') {
-          setLiveActivity({ kind: 'alert', text: `${event.payload.tool} 执行遇到异常` });
-        }
-      } else if (event.type === 'task.status') {
-        if (event.payload.status === 'RUNNING' || event.payload.status === 'PENDING') {
+          activeStreamTasksRef.current.add(event.payload.task_id);
           setLiveActivity({
             kind: 'working',
-            text: event.payload.summary ? `执行中 · ${event.payload.summary}` : '正在处理任务…',
+            text: formatToolActivity(event.payload.tool),
+            activeTaskId: event.payload.task_id,
           });
-        } else if (event.payload.status === 'FAILED') {
-          setLiveActivity({ kind: 'alert', text: '任务执行异常，请查看对话详情' });
-        } else if (event.payload.status === 'WAITING_CONTINUE') {
-          setLiveActivity({ kind: 'idle', text: '已达阶段轮次上限 · 等待点击继续' });
+        } else if (event.payload.status === 'completed') {
+          setLiveActivity({
+            kind: 'thinking',
+            text: '抠抠正在整理结果…',
+            activeTaskId: event.payload.task_id,
+          });
+        } else if (event.payload.status === 'waiting_approval') {
+          void refreshPendingCount();
+          setLiveActivity({
+            kind: 'idle',
+            text: '等待审批确认',
+            activeTaskId: null,
+          });
+        } else if (event.payload.status === 'error') {
+          setLiveActivity({
+            kind: 'alert',
+            text: `${event.payload.tool} 执行遇到异常`,
+            activeTaskId: null,
+          });
+        }
+      } else if (event.type === 'ops.shell_output') {
+        activeStreamTasksRef.current.add(event.payload.task_id);
+        setLiveActivity({
+          kind: 'working',
+          text: '正在执行主机命令…',
+          activeTaskId: event.payload.task_id,
+        });
+      } else if (event.type === 'task.status') {
+        const { task_id, status, step, summary } = event.payload;
+        if (status === 'PENDING') {
+          if (!activeStreamTasksRef.current.has(task_id)) {
+            setLiveActivity({
+              kind: 'thinking',
+              text: '抠抠正在思考…',
+              activeTaskId: task_id,
+            });
+          }
+        } else if (status === 'RUNNING') {
+          if (step === 0 && !activeStreamTasksRef.current.has(task_id)) {
+            setLiveActivity({
+              kind: 'thinking',
+              text: '抠抠正在思考…',
+              activeTaskId: task_id,
+            });
+          } else {
+            setLiveActivity({
+              kind: 'working',
+              text: summary ? `抠抠正在干活 · ${summary}` : '抠抠正在干活…',
+              activeTaskId: task_id,
+            });
+          }
+        } else if (status === 'FAILED') {
+          activeStreamTasksRef.current.delete(task_id);
+          setLiveActivity({
+            kind: 'alert',
+            text: '任务执行异常，请查看对话详情',
+            activeTaskId: null,
+          });
+        } else if (status === 'WAITING_CONTINUE') {
+          activeStreamTasksRef.current.delete(task_id);
+          setLiveActivity({
+            kind: 'idle',
+            text: '已达阶段轮次上限 · 等待点击继续',
+            activeTaskId: null,
+          });
         } else if (
-          event.payload.status === 'COMPLETED' ||
-          event.payload.status === 'ABORTED' ||
-          event.payload.status === 'WAITING_APPROVAL'
+          status === 'COMPLETED' ||
+          status === 'ABORTED' ||
+          status === 'WAITING_APPROVAL'
         ) {
-          setLiveActivity({ kind: 'idle', text: '运行正常 · 随时待命' });
+          activeStreamTasksRef.current.delete(task_id);
+          if (status === 'WAITING_APPROVAL') {
+            void refreshPendingCount();
+          }
+          setLiveActivity({
+            kind: 'idle',
+            text: '运行正常 · 随时待命',
+            activeTaskId: null,
+          });
         }
       }
     },
-    [refreshPendingCount]
+    [markRealActivity, refreshPendingCount]
   );
 
   const { connected, send, subscribe } = useAgentWebSocket(authed, handleWsEvent);
@@ -182,18 +401,24 @@ export function App() {
         ? 'waiting_approval'
         : liveActivity.kind === 'working'
           ? 'working'
-          : 'idle';
+          : liveActivity.kind === 'thinking'
+            ? 'thinking'
+            : isSleeping
+              ? 'sleeping'
+              : 'idle';
 
   const statusText =
-    liveActivity.kind === 'alert'
+    petState === 'alert'
       ? liveActivity.text
-      : pendingCount > 0
+      : petState === 'waiting_approval'
         ? `有 ${pendingCount} 项高危或外发操作待审批`
-        : liveActivity.kind === 'working'
+        : petState === 'working' || petState === 'thinking'
           ? liveActivity.text
-          : connected
-            ? '运行正常 · 随时待命'
-            : '正在重连服务端…';
+          : petState === 'sleeping'
+            ? '抠抠正在打盹，发条消息就能叫醒它…'
+            : connected
+              ? '运行正常 · 随时待命'
+              : '正在重连服务端…';
 
   const statusDotColor =
     petState === 'alert'
@@ -202,32 +427,52 @@ export function App() {
         ? 'bg-[var(--warning)]'
         : petState === 'working'
           ? 'bg-[var(--primary)] animate-pulse'
-          : connected
-            ? 'bg-[var(--success)]'
-            : 'bg-[var(--text-muted)]';
+          : petState === 'thinking'
+            ? 'bg-[var(--thinking)] animate-pulse'
+            : petState === 'sleeping'
+              ? 'bg-[var(--sleeping)]'
+              : connected
+                ? 'bg-[var(--success)]'
+                : 'bg-[var(--text-muted)]';
 
   const handleLogout = async () => {
     await api.logout();
     setAuthed(false);
   };
 
-  const navigateTab = useCallback((next: TabKey) => {
-    setFocusApprovalId(null);
-    setTab(next);
-  }, []);
+  const navigateTab = useCallback(
+    (next: TabKey) => {
+      setFocusApprovalId(null);
+      setTab(next);
+      if (next === 'ops') {
+        setLastPersonaTheme('ops');
+      } else if (next === 'chat') {
+        setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
+      } else if (next === 'vault' && vaultSubTab === 'pet') {
+        setLastPersonaTheme('pet');
+      }
+    },
+    [chatMode, vaultSubTab]
+  );
 
-  const handleInternalPath = useCallback((path: string) => {
-    const parsed = parseDeepLink(path);
-    setFocusApprovalId(parsed.approvalId);
-    if (parsed.settingsSection) {
-      setSettingsSection(parsed.settingsSection);
-    }
-    setTab(parsed.tab);
-  }, []);
+  const handleInternalPath = useCallback(
+    (path: string) => {
+      const parsed = parseDeepLink(path);
+      setFocusApprovalId(parsed.approvalId);
+      if (parsed.settingsSection) {
+        setSettingsSection(parsed.settingsSection);
+      }
+      navigateTab(parsed.tab);
+    },
+    [navigateTab]
+  );
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center gap-4 text-sm text-[var(--text-secondary)]">
+      <div
+        data-theme="pet"
+        className="min-h-screen muse-login-bg flex flex-col items-center justify-center gap-4 text-sm text-[var(--text-secondary)]"
+      >
         <PetAvatar variant="hero" size="lg" state="working" />
         <span>正在唤醒抠抠…</span>
       </div>
@@ -235,7 +480,15 @@ export function App() {
   }
 
   if (!authed) {
-    return <LoginGate onAuthenticated={() => setAuthed(true)} />;
+    return (
+      <LoginGate
+        onAuthenticated={() => {
+          setAuthed(true);
+          setLastActivityAt(Date.now());
+          setIsSleeping(false);
+        }}
+      />
+    );
   }
 
   // Flat 5-item primary navigation — zero hidden submenus
@@ -254,17 +507,22 @@ export function App() {
   ];
 
   return (
-    <div className="h-screen w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden">
-      {/* Desktop Flat Sidebar (All 5 top-level destinations visible in 1 click) */}
+    <div
+      data-theme={activeTheme}
+      className="h-screen w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
+    >
+      {/* Desktop Flat Sidebar (single component skinned by CSS variables) */}
       <aside className="hidden md:flex w-[224px] shrink-0 flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
-        <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]/70">
+        <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
           <PetAvatar variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[16px] font-bold text-[var(--text-primary)] leading-tight">
                 抠抠
               </span>
-              <span className="text-xs font-mono text-[var(--text-muted)]">Coco</span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">
+                {activeTheme === 'ops' ? 'OPS' : 'Coco'}
+              </span>
             </div>
             <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
               <span
@@ -286,10 +544,10 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => navigateTab(item.key)}
-                className={`w-full h-10 flex items-center justify-between px-3.5 rounded-2xl text-[13.5px] transition cursor-pointer ${
+                className={`w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] transition cursor-pointer ${
                   active
-                    ? 'bg-white text-[var(--text-primary)] font-semibold border border-[var(--border-strong)]/60 shadow-[0_2px_10px_rgba(84,58,38,0.06)]'
-                    : 'text-[var(--text-secondary)] hover:bg-white/60 hover:text-[var(--text-primary)] border border-transparent'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-[var(--shadow-soft)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -299,7 +557,7 @@ export function App() {
                   {item.label}
                 </span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[var(--danger)] text-white text-[11px] font-mono font-bold flex items-center justify-center">
+                  <span className="min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[11px] font-mono font-bold flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}
@@ -312,7 +570,7 @@ export function App() {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="w-full h-9 flex items-center gap-2.5 px-3.5 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-white/70 hover:text-[var(--text-primary)] transition cursor-pointer"
+            className="w-full h-9 flex items-center gap-2.5 px-3.5 rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] transition cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5 text-[var(--text-muted)]" />
             退出登录
@@ -323,23 +581,31 @@ export function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Clean Status Bar: Status dot + text on left; Bell ONLY shown when pendingCount > 0 */}
-        <header className="h-13 shrink-0 px-4 md:px-6 border-b border-[var(--border)] bg-[var(--bg-canvas)]/85 backdrop-blur-md flex items-center justify-between gap-3">
+        <header className="h-13 shrink-0 px-3.5 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => {
               if (pendingCount > 0) navigateTab('approvals');
               else if (liveActivity.kind === 'alert') {
-                setLiveActivity({ kind: 'idle', text: '运行正常 · 随时待命' });
+                setLiveActivity({
+                  kind: 'idle',
+                  text: '运行正常 · 随时待命',
+                  activeTaskId: null,
+                });
               } else {
                 navigateTab('ops');
               }
             }}
-            className={`inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-medium transition cursor-pointer max-w-[75%] ${
+            className={`inline-flex items-center gap-2 h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium transition cursor-pointer max-w-[75%] ${
               petState === 'alert'
                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                 : petState === 'waiting_approval'
                   ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
-                  : 'bg-white border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  : petState === 'thinking'
+                    ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
+                    : petState === 'sleeping'
+                      ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
             <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
@@ -351,7 +617,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => navigateTab('approvals')}
-                className="btn-danger h-8 px-3 rounded-full text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="btn-danger h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>待审批</span>
@@ -365,6 +631,15 @@ export function App() {
           {tab === 'chat' && (
             <ChatView
               subscribeWs={subscribe}
+              activeSessionId={activeChatSessionId}
+              onActiveSessionIdChange={setActiveChatSessionId}
+              onChatModeChange={handleChatModeChange}
+              petState={petState}
+              petStatusText={statusText}
+              onUserMessageSent={handleUserMessageSent}
+              onActiveTaskDetected={handleActiveTaskDetected}
+              petBgId={petBgId}
+              isPetTheme={activeTheme === 'pet'}
               onJumpApprovals={(approvalId) => {
                 setFocusApprovalId(approvalId ?? null);
                 setTab('approvals');
@@ -392,6 +667,10 @@ export function App() {
           )}
           {tab === 'vault' && (
             <VaultPetView
+              activeSubTab={vaultSubTab}
+              onSubTabChange={handleVaultSubTabChange}
+              petBgId={petBgId}
+              isPetTheme={activeTheme === 'pet'}
               onApprovalCreated={() => {
                 setApprovalSignal((n) => n + 1);
                 void refreshPendingCount();
@@ -402,6 +681,9 @@ export function App() {
             <SettingsView
               activeSection={settingsSection}
               onSectionChange={setSettingsSection}
+              petBgId={petBgId}
+              onPetBgChange={handlePetBgChange}
+              isPetTheme={activeTheme === 'pet'}
             />
           )}
         </main>
@@ -409,10 +691,10 @@ export function App() {
 
       {/* Mobile / Capacitor Flat 5-Tab Bottom Bar */}
       <nav
-        className="md:hidden shrink-0 px-3 pt-2 bg-transparent"
+        className="md:hidden shrink-0 px-3 pt-2 bg-[var(--bg-canvas)]"
         style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="muse-card rounded-full grid grid-cols-5 px-1 py-1.5">
+        <div className="muse-card rounded-[var(--radius-pill)] grid grid-cols-5 px-1 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -421,7 +703,7 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => navigateTab(item.key)}
-                className={`relative flex flex-col items-center justify-center py-1 rounded-full text-[10px] transition ${
+                className={`relative flex flex-col items-center justify-center py-1 rounded-[var(--radius-pill)] text-[10px] transition ${
                   active
                     ? 'bg-[var(--primary-soft)] text-[var(--primary)] font-semibold'
                     : 'text-[var(--text-secondary)]'
@@ -430,7 +712,7 @@ export function App() {
                 <Icon className="h-[18px] w-[18px] mb-0.5" />
                 <span>{item.shortLabel}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute top-0 right-2 h-4 min-w-4 px-1 rounded-full bg-[var(--danger)] text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                  <span className="absolute top-0 right-2 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}

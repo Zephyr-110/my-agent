@@ -83,7 +83,10 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
     window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
   return (
-    <div className="min-h-screen muse-login-bg flex flex-col items-center justify-center px-5 py-10">
+    <div
+      data-theme="pet"
+      className="min-h-screen muse-login-bg flex flex-col items-center justify-center px-5 py-10"
+    >
       <div className="w-full max-w-[404px] muse-card rounded-3xl px-7 py-8 sm:px-9 sm:py-10 flex flex-col items-center">
         <PetAvatar
           variant="hero"

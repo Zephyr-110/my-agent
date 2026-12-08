@@ -88,7 +88,7 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
         </span>
 
         <span
-          className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0 ${
+          className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-semibold shrink-0 ${
             ok
               ? 'bg-[var(--success-soft)] text-[var(--success)]'
               : 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -374,13 +374,13 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
 
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-8 py-6">
-      <div className="max-w-4xl mx-auto space-y-5">
+    <div className="h-full overflow-y-auto px-4 md:px-8 py-[var(--density-page-y)]">
+      <div className="max-w-4xl mx-auto space-y-4">
         <PageHeader
           title="主机体检"
           description="实时监测服务器健康状态、配置快照与命令执行审计（每 30 秒自动刷新）"
           actions={
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
                 <Clock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                 {lastUpdated ? `最后更新 ${formatClockTime(lastUpdated)}` : '正在获取…'}
@@ -389,7 +389,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 type="button"
                 disabled={refreshing}
                 onClick={() => void fetchSnapshot(false)}
-                className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 刷新
@@ -400,10 +400,10 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
 
         {/* Top Health Conclusion Banner */}
         {loading ? (
-          <div className="skeleton h-16 w-full rounded-2xl" />
+          <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
         ) : metrics ? (
           <div
-            className={`rounded-2xl border px-5 py-4 flex flex-wrap items-center justify-between gap-3 ${
+            className={`rounded-[var(--radius-card)] border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
               hasAlert
                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
                 : 'bg-[var(--success-soft)] border-[var(--success-border)]'
@@ -437,22 +437,22 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
 
         {/* 4 Unified Neutral-Label KPI Cards */}
         {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="muse-card rounded-2xl p-4 space-y-3">
-                <div className="skeleton h-4 w-20 rounded-full" />
-                <div className="skeleton h-7 w-16 rounded-lg" />
-                <div className="skeleton h-2 w-full rounded-full" />
-                <div className="skeleton h-3.5 w-28 rounded-full" />
+              <div key={i} className="muse-card p-4 space-y-3">
+                <div className="skeleton h-4 w-20 rounded-[var(--radius-pill)]" />
+                <div className="skeleton h-7 w-16 rounded-[var(--radius-control)]" />
+                <div className="skeleton h-2 w-full rounded-[var(--radius-pill)]" />
+                <div className="skeleton h-3.5 w-28 rounded-[var(--radius-pill)]" />
               </div>
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {kpiCards.map((k) => (
               <div
                 key={k.label}
-                className={`muse-card rounded-2xl p-4 space-y-2.5 ${
+                className={`muse-card p-4 space-y-2.5 ${
                   k.alert ? 'border-[var(--danger)]' : ''
                 }`}
               >
@@ -466,9 +466,9 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 >
                   {k.value}
                 </div>
-                <div className="h-2 w-full rounded-full bg-[var(--neutral-bg)] overflow-hidden">
+                <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-300 ${progressTone(k.pct)}`}
+                    className={`h-full rounded-[var(--radius-pill)] transition-all duration-300 ${progressTone(k.pct)}`}
                     style={{ width: `${k.pct}%` }}
                   />
                 </div>
@@ -481,7 +481,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
         )}
 
         {/* Memory & SQLite Backup Status Card (9a) */}
-        <div className="muse-card rounded-2xl p-5 space-y-3">
+        <div className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] flex-wrap">
@@ -489,7 +489,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 <span>记忆与数据库备份</span>
                 {backupStatus && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                    className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${
                       backupStatus.last_status === 'failed'
                         ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                         : backupStatus.last_status === 'ok' && !backupStatus.stale_alert
@@ -522,12 +522,12 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {backupStatus?.last_manifest && (
                 <button
                   type="button"
                   onClick={() => setShowManifest((v) => !v)}
-                  className="btn-secondary h-9 px-3.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" />
                   {showManifest ? '收起清单' : '内容清单与自证'}
@@ -537,7 +537,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 type="button"
                 disabled={runningBackup}
                 onClick={() => void handleRunBackup()}
-                className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${runningBackup ? 'animate-spin' : ''}`} />
                 {runningBackup ? '正在备份…' : '立即备份'}
@@ -601,7 +601,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <div className="text-[var(--text-secondary)]">
                 <strong>已备份文件清单（{backupStatus.last_manifest.files.length} 项）：</strong>
               </div>
-              <div className="max-h-44 overflow-y-auto rounded-lg bg-white border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
+              <div className="max-h-44 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
                 {backupStatus.last_manifest.files.map((f) => (
                   <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
                     <span className="truncate text-[var(--text-primary)]">{f.path}</span>
@@ -616,7 +616,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
         </div>
 
         {/* Group 4: Ops <-> Pet Governance Channel (Sanitization Gate + Draft Review Desk) */}
-        <div className="muse-card rounded-2xl p-5 space-y-4">
+        <div className="muse-card p-[var(--density-card-pad)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -627,7 +627,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 遵循 <code className="font-mono">public-memory.md</code> 边界，不开直连；运维侧先过审点评，公开发布仍需主人终审（不自动发布）
               </p>
             </div>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+            <span className="text-xs font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
               待运维点评 {petDrafts.filter((d) => d.review_status === 'PENDING_OPS_REVIEW').length} /{' '}
               {petDrafts.length}
             </span>
@@ -636,7 +636,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
           {/* Ops -> Pet: Daily Note through Sanitization Gate */}
           <form
             onSubmit={handleSubmitDailyNote}
-            className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2.5"
+            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2.5"
           >
             <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
               <FileEdit className="h-3.5 w-3.5 text-[var(--primary)]" />
@@ -648,13 +648,13 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 value={dailyNoteText}
                 onChange={(e) => setDailyNoteText(e.target.value)}
                 placeholder="记录主人今天发生的事（如：重构完博客喝了杯冰美式；私密内容会被关口自动拦截）"
-                className="flex-1 h-9 rounded-xl bg-white border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
+                className="flex-1 h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
               />
               <select
                 value={dailySensitivity}
                 onChange={(e) => setDailySensitivity(e.target.value as 'auto' | 'private')}
                 aria-label="记事敏感级别"
-                className="h-9 rounded-xl bg-white border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
+                className="h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
               >
                 <option value="auto">自动脱敏过关口</option>
                 <option value="private">仅运维私密（拦截）</option>
@@ -662,7 +662,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="submit"
                 disabled={submittingNote || !dailyNoteText.trim()}
-                className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="btn-primary h-9 px-4 text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
                 {submittingNote ? '处理中…' : '记下'}
@@ -721,7 +721,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full bg-white border border-[var(--border)] font-medium text-[var(--text-primary)]">
+                        <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] font-medium text-[var(--text-primary)]">
                           {draft.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
                           {draft.post_type === 'promo'
                             ? '吐槽软广'
@@ -729,11 +729,11 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                               ? '评论回复'
                               : '日常日记'}
                         </span>
-                        <span className={`px-2 py-0.5 rounded-full font-medium ${statusBadge.cls}`}>
+                        <span className={`px-2 py-0.5 rounded-[var(--radius-pill)] font-medium ${statusBadge.cls}`}>
                           {statusBadge.text}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-full font-mono text-[11px] ${
+                          className={`px-2 py-0.5 rounded-[var(--radius-pill)] font-mono text-[11px] ${
                             probeClean
                               ? 'bg-[var(--success-soft)] text-[var(--success)]'
                               : 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -749,12 +749,12 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                       </span>
                     </div>
 
-                    <p className="rounded-lg bg-white border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                    <p className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
                       {draft.content}
                     </p>
 
                     {draft.ops_comment && (
-                      <div className="rounded-lg bg-white/80 border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                      <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
                         <strong className="text-[var(--text-primary)]">
                           运维点评（{draft.reviewer}）：
                         </strong>
@@ -775,14 +775,14 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                         placeholder={
                           isPending ? '写下运维点评（脱敏、口吻、红线把关意见）…' : '补充或更新运维点评…'
                         }
-                        className="flex-1 h-8 rounded-lg bg-white border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
+                        className="flex-1 h-8 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
                       />
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
                           onClick={() => void handleAiReviewPetDraft(draft.post_id)}
-                          className="btn-secondary h-8 px-3 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          className="btn-secondary h-8 px-3 text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Sparkles className="h-3 w-3" />
                           AI 冷静点评
@@ -791,7 +791,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
                           onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_APPROVED')}
-                          className="btn-approve h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                          className="btn-approve h-8 px-3 text-[11px] cursor-pointer"
                         >
                           初审通过
                         </button>
@@ -801,7 +801,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                           onClick={() =>
                             void handleReviewPetDraft(draft.post_id, 'OPS_NEEDS_REVISION')
                           }
-                          className="btn-secondary h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                          className="btn-secondary h-8 px-3 text-[11px] cursor-pointer"
                         >
                           打回修改
                         </button>
@@ -809,7 +809,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                           type="button"
                           disabled={reviewBusyId === draft.post_id}
                           onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_REJECTED')}
-                          className="btn-danger-outline h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                          className="btn-danger-outline h-8 px-3 text-[11px] cursor-pointer"
                         >
                           拦截
                         </button>
@@ -823,7 +823,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
         </div>
 
         {/* /etc Snapshot Rollback — Dropdown + Warning Button + Confirmation Modal */}
-        <div className="muse-card rounded-2xl p-5 space-y-3">
+        <div className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -840,7 +840,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 value={selectedCommit}
                 onChange={(e) => setSelectedCommit(e.target.value)}
                 aria-label="选择配置快照版本"
-                className="h-9 min-w-[230px] max-w-full rounded-xl bg-[var(--bg-soft)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-white focus:border-[var(--primary)]"
+                className="h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
               >
                 {etcCommits.length === 0 ? (
                   <option value="HEAD~1">上一版本（HEAD~1）</option>
@@ -856,7 +856,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(true)}
-                className="btn-danger-outline h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-danger-outline h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 申请回滚配置
@@ -865,7 +865,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
           </div>
 
           {notice && (
-            <div className="rounded-xl bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">
+            <div className="rounded-[var(--radius-control)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">
               <span>{notice}</span>
               <button
                 type="button"
@@ -887,11 +887,11 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
             </span>
           </div>
 
-          <div className="muse-card rounded-2xl overflow-hidden">
+          <div className="muse-card overflow-hidden">
             {loading ? (
               <div className="p-4 space-y-2.5">
-                <div className="skeleton h-9 w-full rounded-xl" />
-                <div className="skeleton h-9 w-full rounded-xl" />
+                <div className="skeleton h-9 w-full rounded-[var(--radius-control)]" />
+                <div className="skeleton h-9 w-full rounded-[var(--radius-control)]" />
               </div>
             ) : logs.length === 0 ? (
               <div className="py-12 text-center text-xs text-[var(--text-secondary)]">
@@ -907,16 +907,16 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       {/* Rollback Impact Confirmation Modal */}
       {confirmRollbackOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241B15]/35 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4"
           onClick={() => setConfirmRollbackOpen(false)}
         >
           <div
-            className="w-full max-w-md muse-card rounded-3xl p-6 space-y-4"
+            className="w-full max-w-md muse-card p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="h-9 w-9 rounded-full bg-[var(--danger-soft)] text-[var(--danger)] flex items-center justify-center shrink-0">
+                <span className="h-9 w-9 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] text-[var(--danger)] flex items-center justify-center shrink-0">
                   <AlertTriangle className="h-5 w-5" />
                 </span>
                 <div>
@@ -931,13 +931,13 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(false)}
-                className="h-8 w-8 rounded-full hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
+                className="h-8 w-8 rounded-[var(--radius-pill)] hover:bg-[var(--bg-soft)] flex items-center justify-center text-[var(--text-muted)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="rounded-2xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
+            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
               <div className="text-[var(--text-secondary)]">
                 目标快照：
                 <span className="font-semibold text-[var(--text-primary)] ml-1">
@@ -955,7 +955,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(false)}
-                className="btn-secondary h-9 px-4 rounded-full text-xs cursor-pointer"
+                className="btn-secondary h-9 px-4 text-xs cursor-pointer"
               >
                 取消
               </button>
@@ -963,7 +963,7 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
                 type="button"
                 disabled={submittingRollback}
                 onClick={() => void handleConfirmRollback()}
-                className="btn-danger h-9 px-5 rounded-full text-xs cursor-pointer"
+                className="btn-danger h-9 px-5 text-xs cursor-pointer"
               >
                 {submittingRollback ? '正在提交…' : '确认提交回滚审批'}
               </button>
