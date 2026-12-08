@@ -1,0 +1,843 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import {
+  UPLOAD_DISK_MAX_USED_PCT,
+  UPLOAD_MAX_BACKGROUND_BYTES,
+  UPLOAD_MAX_CUSTOM_BACKGROUNDS,
+  UPLOAD_MAX_FILE_BYTES,
+  UPLOAD_MAX_IMAGE_BYTES,
+  UPLOAD_MAX_VIDEO_BYTES,
+  type UploadDto,
+  type UploadKind,
+  type UploadPurpose,
+} from '@my-agent/shared';
+import type { BrainConfig } from '../config.js';
+import type { AgentDatabase } from '../memory/db.js';
+import { makeId } from '../utils/id.js';
+
+export class UploadError extends Error {
+  constructor(
+    public readonly status: 400 | 404 | 413 | 415 | 416 | 507,
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'UploadError';
+  }
+}
+
+const FORBIDDEN_EXTENSIONS = new Set([
+  '.exe',
+  '.dll',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.bat',
+  '.cmd',
+  '.ps1',
+  '.msi',
+  '.apk',
+  '.dmg',
+  '.pkg',
+  '.deb',
+  '.rpm',
+  '.appimage',
+  '.so',
+  '.dylib',
+  '.com',
+  '.scr',
+  '.vbs',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.jsx',
+  '.tsx',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.svg',
+  '.svgz',
+  '.php',
+  '.phtml',
+  '.py',
+  '.rb',
+  '.pl',
+  '.jar',
+  '.war',
+  '.jsp',
+  '.asp',
+  '.aspx',
+  '.hta',
+  '.lnk',
+  '.reg',
+]);
+
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.apng': 'image/apng',
+};
+
+const VIDEO_EXTENSIONS: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+};
+
+const FILE_EXTENSIONS: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.yaml': 'application/yaml; charset=utf-8',
+  '.yml': 'application/yaml; charset=utf-8',
+  '.log': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.zip': 'application/zip',
+  '.tar': 'application/x-tar',
+  '.gz': 'application/gzip',
+  '.tgz': 'application/gzip',
+  '.7z': 'application/x-7z-compressed',
+};
+
+const TEXT_FILE_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.log', '.xml']);
+
+const HEADER_SNIFF_LIMIT = 65_536; // 64 KB cap for magic-byte + animation sniffing
+
+function sanitizeOriginalFilename(raw: string): string {
+  const base = path.basename(raw.replace(/\\/g, '/')).replace(/[\r\n\0]/g, '').trim();
+  if (!base) return 'upload.bin';
+  return base.slice(0, 180);
+}
+
+function sanitizeSegment(raw: string): string {
+  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return clean || 'general';
+}
+
+function classifyByExtension(
+  filename: string,
+  purpose: UploadPurpose
+): { ext: string; kind: UploadKind; fallbackMime: string; maxBytes: number } {
+  const ext = path.extname(filename).toLowerCase();
+  if (!ext) {
+    throw new UploadError(400, 'BAD_REQUEST', '文件名缺少扩展名，无法校验文件类型。');
+  }
+  if (FORBIDDEN_EXTENSIONS.has(ext)) {
+    throw new UploadError(
+      415,
+      'FORBIDDEN_FILE_TYPE',
+      `出于安全策略，禁止上传 ${ext} 类型文件（不允许 SVG、HTML、脚本与可执行程序）。`
+    );
+  }
+  if (ext in IMAGE_EXTENSIONS) {
+    return {
+      ext,
+      kind: 'image',
+      fallbackMime: IMAGE_EXTENSIONS[ext]!,
+      maxBytes: purpose === 'pet_background' ? UPLOAD_MAX_BACKGROUND_BYTES : UPLOAD_MAX_IMAGE_BYTES,
+    };
+  }
+  if (purpose === 'pet_background') {
+    throw new UploadError(
+      415,
+      'UNSUPPORTED_BACKGROUND_TYPE',
+      '自定义宠物背景仅支持静态图或动图（jpg / png / webp / gif / apng，禁止 svg）。'
+    );
+  }
+  if (ext in VIDEO_EXTENSIONS) {
+    return {
+      ext,
+      kind: 'video',
+      fallbackMime: VIDEO_EXTENSIONS[ext]!,
+      maxBytes: UPLOAD_MAX_VIDEO_BYTES,
+    };
+  }
+  if (ext in FILE_EXTENSIONS) {
+    return {
+      ext,
+      kind: 'file',
+      fallbackMime: FILE_EXTENSIONS[ext]!,
+      maxBytes: UPLOAD_MAX_FILE_BYTES,
+    };
+  }
+  throw new UploadError(
+    415,
+    'UNSUPPORTED_FILE_TYPE',
+    `不支持的文件后缀 ${ext}。仅支持常见图片（jpg/png/webp/gif/apng）、视频（mp4/webm/mov）及文档/日志/压缩包。`
+  );
+}
+
+function hasExecutableMagic(buf: Buffer): boolean {
+  if (buf.length < 2) return false;
+  // PE/MZ (Windows exe/dll)
+  if (buf[0] === 0x4d && buf[1] === 0x5a) return true;
+  // ELF (Linux binary)
+  if (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) {
+    return true;
+  }
+  // Mach-O
+  if (
+    buf.length >= 4 &&
+    ((buf[0] === 0xfe && buf[1] === 0xed && buf[2] === 0xfa && (buf[3] === 0xce || buf[3] === 0xcf)) ||
+      (buf[0] === 0xcf && buf[1] === 0xfa && buf[2] === 0xed && buf[3] === 0xfe) ||
+      (buf[0] === 0xce && buf[1] === 0xfa && buf[2] === 0xed && buf[3] === 0xfe))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeSvgOrHtml(buf: Buffer): boolean {
+  const head = buf.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+  return (
+    head.startsWith('<svg') ||
+    head.startsWith('<!doctype html') ||
+    head.startsWith('<html') ||
+    head.startsWith('<script') ||
+    (head.startsWith('<?xml') && head.includes('<svg'))
+  );
+}
+
+function verifyMagicAndSniff(
+  head: Buffer,
+  ext: string,
+  kind: UploadKind,
+  fallbackMime: string
+): { mimeType: string; isAnimated: boolean } {
+  if (head.length === 0) {
+    throw new UploadError(400, 'EMPTY_FILE', '不能上传空文件。');
+  }
+
+  if (kind === 'image') {
+    if (looksLikeSvgOrHtml(head)) {
+      throw new UploadError(415, 'FORBIDDEN_FILE_TYPE', '检测到伪装的 SVG/HTML 内容，已拒绝上传。');
+    }
+    // JPEG: FF D8 FF
+    if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+      return { mimeType: 'image/jpeg', isAnimated: false };
+    }
+    // PNG / APNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      head.length >= 8 &&
+      head[0] === 0x89 &&
+      head[1] === 0x50 &&
+      head[2] === 0x4e &&
+      head[3] === 0x47 &&
+      head[4] === 0x0d &&
+      head[5] === 0x0a &&
+      head[6] === 0x1a &&
+      head[7] === 0x0a
+    ) {
+      const hasAcTL = head.includes(Buffer.from('acTL', 'ascii'));
+      return {
+        mimeType: hasAcTL || ext === '.apng' ? 'image/apng' : 'image/png',
+        isAnimated: hasAcTL || ext === '.apng',
+      };
+    }
+    // GIF: GIF87a / GIF89a
+    const gifSig = head.subarray(0, 6).toString('ascii');
+    if (gifSig === 'GIF87a' || gifSig === 'GIF89a') {
+      return { mimeType: 'image/gif', isAnimated: true };
+    }
+    // WebP: RIFF....WEBP
+    if (
+      head.length >= 12 &&
+      head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      head.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      const vp8xIdx = head.indexOf(Buffer.from('VP8X', 'ascii'));
+      const hasAnimFlag = vp8xIdx >= 0 && vp8xIdx + 8 < head.length && (head[vp8xIdx + 8]! & 0x02) !== 0;
+      const hasAnimChunk = head.includes(Buffer.from('ANIM', 'ascii'));
+      return { mimeType: 'image/webp', isAnimated: hasAnimFlag || hasAnimChunk };
+    }
+    throw new UploadError(
+      415,
+      'INVALID_MAGIC_BYTES',
+      '文件内容与声明的图片格式不匹配（魔数校验未通过），仅支持真实 jpg/png/webp/gif/apng。'
+    );
+  }
+
+  if (kind === 'video') {
+    // WebM: EBML header 1A 45 DF A3
+    if (
+      head.length >= 4 &&
+      head[0] === 0x1a &&
+      head[1] === 0x45 &&
+      head[2] === 0xdf &&
+      head[3] === 0xa3
+    ) {
+      return { mimeType: 'video/webm', isAnimated: true };
+    }
+    // MP4 / MOV: ISO BMFF box (ftyp / moov / mdat / wide / free) at bytes 4..7
+    const boxType = head.length >= 8 ? head.subarray(4, 8).toString('ascii') : '';
+    if (
+      boxType === 'ftyp' ||
+      boxType === 'moov' ||
+      boxType === 'mdat' ||
+      boxType === 'wide' ||
+      boxType === 'free'
+    ) {
+      return {
+        mimeType: ext === '.mov' ? 'video/quicktime' : 'video/mp4',
+        isAnimated: true,
+      };
+    }
+    throw new UploadError(
+      415,
+      'INVALID_MAGIC_BYTES',
+      '文件内容与声明的视频格式不匹配（魔数校验未通过），仅支持真实 mp4/webm/mov。'
+    );
+  }
+
+  // Regular allowlisted files
+  if (hasExecutableMagic(head)) {
+    throw new UploadError(
+      415,
+      'FORBIDDEN_FILE_TYPE',
+      '检测到可执行二进制文件头（PE/ELF/Mach-O），已拒绝上传。'
+    );
+  }
+
+  if (ext === '.pdf') {
+    if (head.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', 'PDF 文件头魔数校验未通过。');
+    }
+    return { mimeType: 'application/pdf', isAnimated: false };
+  }
+
+  if (ext === '.zip' || ext === '.docx' || ext === '.xlsx' || ext === '.pptx') {
+    const isPk =
+      head.length >= 4 &&
+      head[0] === 0x50 &&
+      head[1] === 0x4b &&
+      (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
+    if (!isPk) {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', `${ext} 文件魔数校验未通过。`);
+    }
+    return { mimeType: fallbackMime, isAnimated: false };
+  }
+
+  if (ext === '.doc' || ext === '.xls' || ext === '.ppt') {
+    const isOle =
+      head.length >= 8 &&
+      head[0] === 0xd0 &&
+      head[1] === 0xcf &&
+      head[2] === 0x11 &&
+      head[3] === 0xe0;
+    const isPk = head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03;
+    if (!isOle && !isPk) {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', `${ext} 文档魔数校验未通过。`);
+    }
+    return { mimeType: fallbackMime, isAnimated: false };
+  }
+
+  if (ext === '.gz' || ext === '.tgz') {
+    if (head.length < 2 || head[0] !== 0x1f || head[1] !== 0x8b) {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', 'GZIP 压缩包魔数校验未通过。');
+    }
+    return { mimeType: 'application/gzip', isAnimated: false };
+  }
+
+  if (ext === '.7z') {
+    const sig7z = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+    if (head.length < 6 || !head.subarray(0, 6).equals(sig7z)) {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', '7z 压缩包魔数校验未通过。');
+    }
+    return { mimeType: 'application/x-7z-compressed', isAnimated: false };
+  }
+
+  if (ext === '.tar') {
+    if (head.length >= 263 && head.subarray(257, 262).toString('ascii') !== 'ustar') {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', 'TAR 归档魔数校验未通过。');
+    }
+    return { mimeType: 'application/x-tar', isAnimated: false };
+  }
+
+  if (TEXT_FILE_EXTS.has(ext)) {
+    // Reject binary files masquerading as plain text (check NUL byte in sniffed prefix)
+    if (head.includes(0x00)) {
+      throw new UploadError(415, 'INVALID_MAGIC_BYTES', `文本文件 ${ext} 包含非法二进制数据，已拒绝。`);
+    }
+    return { mimeType: fallbackMime, isAnimated: false };
+  }
+
+  return { mimeType: fallbackMime, isAnimated: false };
+}
+
+function writeChunkWithBackpressure(stream: fs.WriteStream, chunk: Buffer): Promise<void> {
+  if (chunk.length === 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onErr = (err: Error) => reject(err);
+    stream.once('error', onErr);
+    const ok = stream.write(chunk);
+    if (ok) {
+      stream.removeListener('error', onErr);
+      resolve();
+    } else {
+      stream.once('drain', () => {
+        stream.removeListener('error', onErr);
+        resolve();
+      });
+    }
+  });
+}
+
+function finishWriteStream(stream: fs.WriteStream): Promise<void> {
+  return new Promise((resolve, reject) => {
+    stream.once('error', reject);
+    stream.once('finish', () => resolve());
+    stream.end();
+  });
+}
+
+function extractMultipartBoundary(contentType: string): string | null {
+  const m = contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
+  return m?.[1] || m?.[2] || null;
+}
+
+function parseMultipartFilename(headerText: string): string | null {
+  const star = headerText.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      return star[1].trim().replace(/^"|"$/g, '');
+    }
+  }
+  const plain = headerText.match(/filename\s*=\s*"([^"]+)"/i) ?? headerText.match(/filename\s*=\s*([^;\r\n]+)/i);
+  return plain?.[1]?.trim() || null;
+}
+
+function formatSizeMb(bytes: number): string {
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10}MB`;
+}
+
+function encodeContentDisposition(disposition: 'inline' | 'attachment', filename: string): string {
+  const asciiFallback = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encoded = encodeURIComponent(filename);
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+
+export class UploadService {
+  constructor(
+    private readonly config: BrainConfig,
+    private readonly db: AgentDatabase
+  ) {
+    fs.mkdirSync(this.config.uploadsDir, { recursive: true });
+  }
+
+  /**
+   * Checks host root/uploads filesystem usage (> 85% rejects new uploads with clear reason).
+   */
+  checkDiskSpaceGuard(): void {
+    fs.mkdirSync(this.config.uploadsDir, { recursive: true });
+    try {
+      const stat = fs.statfsSync(this.config.uploadsDir);
+      if (stat.blocks > 0) {
+        const usedPct = ((stat.blocks - stat.bavail) / stat.blocks) * 100;
+        if (usedPct > UPLOAD_DISK_MAX_USED_PCT) {
+          throw new UploadError(
+            507,
+            'INSUFFICIENT_STORAGE',
+            `服务器磁盘占用已达 ${usedPct.toFixed(1)}%（超过 ${UPLOAD_DISK_MAX_USED_PCT}% 安全上限），已拒绝新上传，请先清理空间。`
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof UploadError) throw err;
+      // Ignore statfs unsupported environments cleanly
+    }
+  }
+
+  resolveAbsolutePath(relPath: string): string {
+    const root = path.resolve(this.config.uploadsDir);
+    const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const target = path.resolve(root, normalized);
+    if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+      throw new UploadError(400, 'BAD_REQUEST', 'Invalid upload storage path');
+    }
+    return target;
+  }
+
+  /**
+   * Streams incoming HTTP body directly to disk without buffering the full payload in RAM.
+   * Supports both raw binary streaming (UI primary via XHR) and streaming `multipart/form-data`.
+   */
+  async handleStreamingUpload(input: {
+    body: ReadableStream<Uint8Array> | null;
+    contentType: string;
+    contentLengthHeader?: string;
+    queryFilename?: string;
+    headerFilename?: string;
+    purpose: UploadPurpose;
+    sessionId?: string | null;
+  }): Promise<UploadDto> {
+    this.checkDiskSpaceGuard();
+
+    if (input.purpose === 'pet_background') {
+      const existingBgCount = this.db.countUploads('pet_background');
+      if (existingBgCount >= UPLOAD_MAX_CUSTOM_BACKGROUNDS) {
+        throw new UploadError(
+          400,
+          'MAX_BACKGROUNDS_REACHED',
+          `最多保留 ${UPLOAD_MAX_CUSTOM_BACKGROUNDS} 张自定义背景，请先删除旧背景后再上传。`
+        );
+      }
+    }
+
+    if (!input.body) {
+      throw new UploadError(400, 'BAD_REQUEST', '上传请求体为空。');
+    }
+
+    const totalUsedBefore = this.db.getTotalUploadBytes();
+    const remainingQuota = this.config.uploadMaxTotalBytes - totalUsedBefore;
+    if (remainingQuota <= 0) {
+      throw new UploadError(
+        413,
+        'QUOTA_EXCEEDED',
+        `上传总存储空间已达到 ${formatSizeMb(this.config.uploadMaxTotalBytes)} 上限，请清理旧文件后再试。`
+      );
+    }
+
+    const boundary = input.contentType.toLowerCase().includes('multipart/form-data')
+      ? extractMultipartBoundary(input.contentType)
+      : null;
+
+    let decodedHeaderName: string | undefined;
+    if (input.headerFilename) {
+      try {
+        decodedHeaderName = decodeURIComponent(input.headerFilename);
+      } catch {
+        decodedHeaderName = input.headerFilename;
+      }
+    }
+    const initialRawName = input.queryFilename || decodedHeaderName || '';
+
+    // Pre-check Content-Length if known and not multipart (or conservatively for multipart)
+    const declaredLen = input.contentLengthHeader ? Number(input.contentLengthHeader) : NaN;
+    let preClassified: ReturnType<typeof classifyByExtension> | null = null;
+    if (initialRawName) {
+      preClassified = classifyByExtension(sanitizeOriginalFilename(initialRawName), input.purpose);
+      if (Number.isFinite(declaredLen) && declaredLen > 0) {
+        const overhead = boundary ? 4096 : 0;
+        if (declaredLen - overhead > preClassified.maxBytes) {
+          throw new UploadError(
+            413,
+            'PAYLOAD_TOO_LARGE',
+            `文件过大：当前类型上限为 ${formatSizeMb(preClassified.maxBytes)}。`
+          );
+        }
+        if (declaredLen - overhead > remainingQuota) {
+          throw new UploadError(
+            413,
+            'QUOTA_EXCEEDED',
+            `超出上传总存储配额（上限 ${formatSizeMb(this.config.uploadMaxTotalBytes)}）。`
+          );
+        }
+      }
+    }
+
+    const uploadId = makeId('upl');
+    const tmpDir = path.join(this.config.uploadsDir, '.tmp');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const tmpPath = path.join(tmpDir, `${uploadId}.part`);
+    const ws = fs.createWriteStream(tmpPath, { flags: 'wx' });
+    const hasher = crypto.createHash('sha256');
+    const headChunks: Buffer[] = [];
+    let headLen = 0;
+    let writtenBytes = 0;
+    let resolvedFilename = initialRawName ? sanitizeOriginalFilename(initialRawName) : '';
+    let classified = preClassified;
+
+    const appendFileBytes = async (chunk: Buffer) => {
+      if (chunk.length === 0) return;
+      if (!classified) {
+        throw new UploadError(400, 'BAD_REQUEST', '无法识别上传文件名。');
+      }
+      writtenBytes += chunk.length;
+      if (writtenBytes > classified.maxBytes) {
+        throw new UploadError(
+          413,
+          'PAYLOAD_TOO_LARGE',
+          `文件体积超过上限（${formatSizeMb(classified.maxBytes)}），已中止接收。`
+        );
+      }
+      if (writtenBytes > remainingQuota) {
+        throw new UploadError(
+          413,
+          'QUOTA_EXCEEDED',
+          `超出上传总存储配额（上限 ${formatSizeMb(this.config.uploadMaxTotalBytes)}），已中止接收。`
+        );
+      }
+      hasher.update(chunk);
+      if (headLen < HEADER_SNIFF_LIMIT) {
+        const slice = chunk.subarray(0, HEADER_SNIFF_LIMIT - headLen);
+        headChunks.push(Buffer.from(slice));
+        headLen += slice.length;
+      }
+      await writeChunkWithBackpressure(ws, chunk);
+    };
+
+    const reader = input.body.getReader();
+    try {
+      if (!boundary) {
+        if (!resolvedFilename || !classified) {
+          throw new UploadError(400, 'BAD_REQUEST', '缺少文件名参数（filename / X-File-Name）。');
+        }
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            await appendFileBytes(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+        }
+      } else {
+        // Streaming multipart/form-data single-file extractor (constant memory <= ~128KB)
+        const closingMarker = Buffer.from(`\r\n--${boundary}`, 'ascii');
+        const headerSep = Buffer.from('\r\n\r\n', 'ascii');
+        const tailKeep = closingMarker.length + 4;
+        let state: 'headers' | 'body' | 'done' = 'headers';
+        let carry: Buffer = Buffer.alloc(0);
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0 || state === 'done') continue;
+          const incoming = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+          carry = carry.length > 0 ? Buffer.concat([carry, incoming]) : incoming;
+
+          if (state === 'headers') {
+            if (carry.length > 64 * 1024) {
+              throw new UploadError(400, 'BAD_REQUEST', 'Multipart 头部过大或格式无效。');
+            }
+            // Scan parts until we find one with filename=
+            while (state === 'headers') {
+              const sepIdx = carry.indexOf(headerSep);
+              if (sepIdx < 0) break;
+              const hdrText = carry.subarray(0, sepIdx).toString('utf8');
+              const partFilename = parseMultipartFilename(hdrText);
+              const afterHdr = carry.subarray(sepIdx + 4);
+              if (partFilename) {
+                resolvedFilename = sanitizeOriginalFilename(partFilename);
+                classified = classifyByExtension(resolvedFilename, input.purpose);
+                carry = afterHdr;
+                state = 'body';
+                break;
+              }
+              // Non-file form field: advance past its closing boundary
+              const nextB = afterHdr.indexOf(closingMarker);
+              if (nextB < 0) break;
+              carry = afterHdr.subarray(nextB + 2);
+            }
+          }
+
+          if (state === 'body' && carry.length > 0) {
+            const endIdx = carry.indexOf(closingMarker);
+            if (endIdx >= 0) {
+              if (endIdx > 0) {
+                await appendFileBytes(carry.subarray(0, endIdx));
+              }
+              carry = Buffer.alloc(0);
+              state = 'done';
+            } else if (carry.length > tailKeep) {
+              const flushLen = carry.length - tailKeep;
+              await appendFileBytes(carry.subarray(0, flushLen));
+              carry = carry.subarray(flushLen);
+            }
+          }
+        }
+
+        if (state === 'body' && carry.length > 0) {
+          const endIdx = carry.indexOf(closingMarker);
+          if (endIdx >= 0) {
+            if (endIdx > 0) await appendFileBytes(carry.subarray(0, endIdx));
+          } else {
+            await appendFileBytes(carry);
+          }
+        }
+        if (state === 'headers' || !classified) {
+          throw new UploadError(400, 'BAD_REQUEST', '未在表单中找到有效文件字段。');
+        }
+      }
+
+      await finishWriteStream(ws);
+
+      const headBuf = Buffer.concat(headChunks);
+      const { mimeType, isAnimated } = verifyMagicAndSniff(
+        headBuf,
+        classified.ext,
+        classified.kind,
+        classified.fallbackMime
+      );
+
+      const sha256 = hasher.digest('hex');
+      const today = new Date().toISOString().slice(0, 10);
+      const relPath =
+        input.purpose === 'pet_background'
+          ? `backgrounds/${uploadId}${classified.ext}`
+          : `chat/${today}/${sanitizeSegment(input.sessionId || 'general')}/${uploadId}${classified.ext}`;
+
+      const finalAbs = this.resolveAbsolutePath(relPath);
+      fs.mkdirSync(path.dirname(finalAbs), { recursive: true });
+      fs.renameSync(tmpPath, finalAbs);
+
+      return this.db.createUpload({
+        id: uploadId,
+        purpose: input.purpose,
+        kind: classified.kind,
+        sessionId: input.sessionId ?? null,
+        name: resolvedFilename,
+        mimeType,
+        sizeBytes: writtenBytes,
+        relPath,
+        sha256,
+        isAnimated,
+      });
+    } catch (err) {
+      ws.destroy();
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore cleanup errors
+      }
+      throw err;
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Streams an uploaded file back with private immutable caching, nosniff,
+   * forced attachment disposition for regular files, and full HTTP Range/206 support.
+   */
+  serveUploadResponse(
+    id: string,
+    rangeHeader: string | undefined,
+    forceDownload = false
+  ): Response {
+    const record = this.db.getUpload(id);
+    if (!record) {
+      return new Response(
+        JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: 'Upload not found' } }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const absPath = this.resolveAbsolutePath(record.path);
+    if (!fs.existsSync(absPath)) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'NOT_FOUND', message: 'Upload file missing on disk' },
+        }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const stat = fs.statSync(absPath);
+    const total = stat.size;
+    const disposition = record.kind === 'file' || forceDownload ? 'attachment' : 'inline';
+    const baseHeaders = new Headers({
+      'Content-Type': record.mime_type,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Accept-Ranges': 'bytes',
+      'Content-Disposition': encodeContentDisposition(disposition, record.name),
+    });
+
+    if (rangeHeader && rangeHeader.trim().toLowerCase().startsWith('bytes=')) {
+      const spec = rangeHeader.trim().slice(6).split(',')[0]!.trim();
+      const [startStr, endStr] = spec.split('-');
+      let start: number;
+      let end: number;
+
+      if (startStr === '' && endStr) {
+        // Suffix range: bytes=-500
+        const suffix = Number(endStr);
+        if (!Number.isFinite(suffix) || suffix <= 0) {
+          baseHeaders.set('Content-Range', `bytes */${total}`);
+          return new Response(null, { status: 416, headers: baseHeaders });
+        }
+        start = Math.max(0, total - Math.floor(suffix));
+        end = total - 1;
+      } else {
+        start = Number(startStr);
+        end = endStr ? Number(endStr) : total - 1;
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= total ||
+          end < start
+        ) {
+          baseHeaders.set('Content-Range', `bytes */${total}`);
+          return new Response(null, { status: 416, headers: baseHeaders });
+        }
+        start = Math.floor(start);
+        end = Math.min(total - 1, Math.floor(end));
+      }
+
+      const chunkSize = end - start + 1;
+      baseHeaders.set('Content-Range', `bytes ${start}-${end}/${total}`);
+      baseHeaders.set('Content-Length', String(chunkSize));
+      const nodeStream = fs.createReadStream(absPath, { start, end });
+      return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+        status: 206,
+        headers: baseHeaders,
+      });
+    }
+
+    baseHeaders.set('Content-Length', String(total));
+    const nodeStream = fs.createReadStream(absPath);
+    return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+      status: 200,
+      headers: baseHeaders,
+    });
+  }
+
+  deleteUpload(id: string): boolean {
+    const record = this.db.getUpload(id);
+    if (!record) return false;
+    try {
+      const absPath = this.resolveAbsolutePath(record.path);
+      if (fs.existsSync(absPath)) fs.unlinkSync(absPath);
+    } catch {
+      // keep going to clean DB metadata even if file was already removed
+    }
+    return this.db.deleteUpload(id);
+  }
+
+  /**
+   * Reads a stored image into a Buffer for current-turn LLM multimodal input only.
+   */
+  readImageBufferForModel(id: string): { buffer: Uint8Array; mimeType: string; name: string } | null {
+    const record = this.db.getUpload(id);
+    if (!record || record.kind !== 'image') return null;
+    if (record.size_bytes > UPLOAD_MAX_IMAGE_BYTES) return null;
+    const absPath = this.resolveAbsolutePath(record.path);
+    if (!fs.existsSync(absPath)) return null;
+    return {
+      buffer: fs.readFileSync(absPath),
+      mimeType: record.mime_type === 'image/apng' ? 'image/png' : record.mime_type,
+      name: record.name,
+    };
+  }
+}

@@ -3,6 +3,7 @@ import type {
   ApprovalDecision,
   ApprovalDto,
   ApprovalStatus,
+  Attachment,
   BackupManifest,
   BackupStatusDto,
   EtckeeperCommit,
@@ -23,7 +24,10 @@ import type {
   SocialPostDto,
   SysMetricsData,
   TaskDto,
+  UploadDto,
+  UploadPurpose,
   VaultFileEntry,
+  VisionMode,
 } from '@my-agent/shared';
 
 export interface PasskeyCredentialMeta {
@@ -232,12 +236,87 @@ export const api = {
 
   sendMessage(
     sessionId: string,
-    content: string
+    content: string,
+    attachments: Attachment[] = []
   ): Promise<{ message_id: string; task_id: string }> {
     return request(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content, attachments: [] }),
+      body: JSON.stringify({ content, attachments }),
     });
+  },
+
+  uploadFile(
+    file: File,
+    options: {
+      purpose: UploadPurpose;
+      sessionId?: string;
+      onProgress?: (pct: number) => void;
+    }
+  ): Promise<UploadDto> {
+    return new Promise((resolve, reject) => {
+      const qs = new URLSearchParams({
+        purpose: options.purpose,
+        filename: file.name,
+      });
+      if (options.sessionId) qs.set('session_id', options.sessionId);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', buildApiUrl(`/api/uploads?${qs.toString()}`), true);
+      xhr.withCredentials = true;
+
+      const token = getStoredToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+          options.onProgress?.(pct);
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error('网络中断，文件上传失败'));
+      };
+
+      xhr.onabort = () => {
+        reject(new Error('上传已取消'));
+      };
+
+      xhr.onload = () => {
+        let json: ApiResponse<UploadDto> | null = null;
+        try {
+          json = JSON.parse(xhr.responseText) as ApiResponse<UploadDto>;
+        } catch {
+          json = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && json && json.ok) {
+          options.onProgress?.(100);
+          resolve(json.data);
+          return;
+        }
+        const msg =
+          json && !json.ok
+            ? json.error.message || `${json.error.code}`
+            : `上传失败（HTTP ${xhr.status}）`;
+        reject(new Error(msg));
+      };
+
+      xhr.send(file);
+    });
+  },
+
+  listUploads(purpose?: UploadPurpose, limit = 50): Promise<UploadDto[]> {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (purpose) qs.set('purpose', purpose);
+    return request(`/api/uploads?${qs.toString()}`);
+  },
+
+  deleteUpload(id: string): Promise<{ deleted: boolean }> {
+    return request(`/api/uploads/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   abortTask(taskId: string): Promise<TaskDto> {
@@ -454,6 +533,7 @@ export const api = {
       temperature?: number | null;
       maxTokens?: number | null;
       providerOptions?: Record<string, unknown> | null;
+      visionMode?: VisionMode;
     }
   ): Promise<LlmRoleRouteDto> {
     return request(`/api/settings/models/routes/${role}`, {

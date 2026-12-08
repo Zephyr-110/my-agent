@@ -1491,4 +1491,209 @@ describe('@my-agent/brain core architecture', () => {
     expect(seenTools.main_ops).toContain('list_pet_drafts');
     expect(seenTools.main_ops).toContain('review_pet_draft');
   });
+
+  it('UI5-3: streaming uploads, magic-byte & quota guards, Range/206, pure-image messages, 3-layer vision & pet_snippets redline', async () => {
+    const auth = { Authorization: `Bearer ${masterToken}` };
+
+    // Valid 1x1 PNG bytes
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    // Minimal valid MP4 header (ftypisom) + payload bytes
+    const mp4Bytes = Buffer.concat([
+      Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      Buffer.from('ftypisom', 'ascii'),
+      Buffer.alloc(128, 0x42),
+    ]);
+    const txtBytes = Buffer.from('hello log line 1\nhello log line 2\n', 'utf8');
+
+    // 1. Reject forbidden types & spoofed magic bytes
+    const svgRes = await ctx.app.request('/api/uploads?purpose=chat&filename=evil.svg', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/svg+xml' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    });
+    expect(svgRes.status).toBe(415);
+
+    const exeRes = await ctx.app.request('/api/uploads?purpose=chat&filename=payload.exe', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/octet-stream' },
+      body: Buffer.from([0x4d, 0x5a, 0x90, 0x00]),
+    });
+    expect(exeRes.status).toBe(415);
+
+    const spoofPngRes = await ctx.app.request('/api/uploads?purpose=chat&filename=fake.png', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/png' },
+      body: '<svg><script>xss</script></svg>',
+    });
+    expect(spoofPngRes.status).toBe(415);
+
+    // 2. Upload valid PNG (raw stream), MP4 (multipart stream), and TXT file
+    const imgUpRes = await ctx.app.request('/api/uploads?purpose=chat&session_id=sess_main&filename=shot.png', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/png' },
+      body: pngBytes,
+    });
+    expect(imgUpRes.status).toBe(201);
+    const imgUp = ((await imgUpRes.json()) as { data: Record<string, unknown> }).data;
+    expect(imgUp.kind).toBe('image');
+    expect(imgUp.mime_type).toBe('image/png');
+    expect(imgUp.size_bytes).toBe(pngBytes.length);
+    expect(String(imgUp.path)).toMatch(/^chat\/\d{4}-\d{2}-\d{2}\/sess_main\/upl_/);
+
+    // Multipart streaming upload for MP4
+    const boundary = '----CocoTestBoundary98765';
+    const mp4Multipart = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n`,
+        'utf8'
+      ),
+      mp4Bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+    ]);
+    const vidUpRes = await ctx.app.request('/api/uploads?purpose=chat&session_id=sess_main', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+      body: mp4Multipart,
+    });
+    expect(vidUpRes.status).toBe(201);
+    const vidUp = ((await vidUpRes.json()) as { data: { id: string; size_bytes: number; kind: string } }).data;
+    expect(vidUp.kind).toBe('video');
+    expect(vidUp.size_bytes).toBe(mp4Bytes.length);
+
+    const fileUpRes = await ctx.app.request('/api/uploads?purpose=chat&filename=server.log', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'text/plain' },
+      body: txtBytes,
+    });
+    expect(fileUpRes.status).toBe(201);
+    const fileUp = ((await fileUpRes.json()) as { data: { id: string; kind: string } }).data;
+    expect(fileUp.kind).toBe('file');
+
+    // 3. Auth protection, private immutable cache, nosniff, attachment disposition, and HTTP Range/206
+    const unauthRead = await ctx.app.request(`/api/uploads/${imgUp.id}`);
+    expect(unauthRead.status).toBe(401);
+
+    const fileRead = await ctx.app.request(`/api/uploads/${fileUp.id}`, { headers: auth });
+    expect(fileRead.status).toBe(200);
+    expect(fileRead.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(fileRead.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(fileRead.headers.get('content-disposition')).toContain('attachment;');
+
+    const rangeRes = await ctx.app.request(`/api/uploads/${vidUp.id}`, {
+      headers: { ...auth, Range: 'bytes=0-15' },
+    });
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get('content-range')).toBe(`bytes 0-15/${mp4Bytes.length}`);
+    expect(rangeRes.headers.get('accept-ranges')).toBe('bytes');
+    const partialBuf = Buffer.from(await rangeRes.arrayBuffer());
+    expect(partialBuf.length).toBe(16);
+    expect(partialBuf.equals(mp4Bytes.subarray(0, 16))).toBe(true);
+
+    // 4. Text-only model (deepseek-chat) receiving image + text: NOT blocked, notifies & answers text, NEVER leaks to pet_snippets
+    ctx.llm.upsertProvider({
+      id: 'ds_test',
+      protocol: 'openai-compatible',
+      baseURL: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-test-deepseek-key-12345',
+    });
+    ctx.llm.upsertRoleRoute({
+      role: 'main_ops',
+      providerId: 'ds_test',
+      modelId: 'deepseek-chat',
+      visionMode: 'auto',
+    });
+
+    const snippetsBefore = ctx.db.listPetSnippets(undefined, 100).length;
+    const textOnlySession = ctx.db.createSession({ kind: 'main', title: '纯文本模型传图测试' });
+    let capturedTextOnlyCall: unknown = null;
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      capturedTextOnlyCall = input.messages;
+      return {
+        text: '文字部分已收到，nginx 502 通常表示上游服务未监听端口。',
+        toolCalls: [],
+        providerId: 'ds_test',
+        modelId: 'deepseek-chat',
+      };
+    };
+
+    const sendImgAndTextRes = await ctx.app.request(`/api/chat/sessions/${textOnlySession.id}/messages`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'nginx 报 502 是什么原因？',
+        attachments: [imgUp],
+      }),
+    });
+    expect(sendImgAndTextRes.status).toBe(202);
+    await new Promise((r) => setTimeout(r, 90));
+
+    const msgsRes = await ctx.app.request(`/api/chat/sessions/${textOnlySession.id}/messages`, {
+      headers: auth,
+    });
+    const msgsJson = (await msgsRes.json()) as {
+      data: { messages: Array<{ role: string; content: string; attachments: Array<{ id: string }> }> };
+    };
+    expect(msgsJson.data.messages[0]?.attachments[0]?.id).toBe(imgUp.id);
+    const assistantReply = msgsJson.data.messages.find((m) => m.role === 'assistant');
+    expect(assistantReply?.content).toContain('当前模型（deepseek-chat）看不了图片，本次图片已忽略');
+    expect(assistantReply?.content).toContain('nginx 502');
+    // Verify NO binary image part was passed to text-only model
+    expect(JSON.stringify(capturedTextOnlyCall)).not.toContain('"type":"image"');
+    // Pet privacy redline: user image turn must NOT create any pet_snippets!
+    expect(ctx.db.listPetSnippets(undefined, 100).length).toBe(snippetsBefore);
+
+    // 5. Vision-capable model (vision_mode: 'supported' override) receives pure-image message (content="")
+    //    with multimodal image bytes on current turn, and degrades previous image to [历史附件: ...] on turn 2!
+    ctx.llm.upsertRoleRoute({
+      role: 'main_ops',
+      providerId: 'ds_test',
+      modelId: 'custom-relay-alias',
+      visionMode: 'supported',
+    });
+    const visionSession = ctx.db.createSession({ kind: 'main', title: '视觉模型测试' });
+    const capturedVisionCalls: Array<unknown> = [];
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      capturedVisionCalls.push(input.messages);
+      return {
+        text: '这是一张 1x1 像素的测试图。',
+        toolCalls: [],
+        providerId: 'ds_test',
+        modelId: 'custom-relay-alias',
+      };
+    };
+
+    // Pure image message (empty content string must NOT 400!)
+    const pureImgRes = await ctx.app.request(`/api/chat/sessions/${visionSession.id}/messages`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: '', attachments: [imgUp] }),
+    });
+    expect(pureImgRes.status).toBe(202);
+    await new Promise((r) => setTimeout(r, 90));
+
+    // Turn 1: current user turn contains actual image part!
+    const turn1Msgs = capturedVisionCalls[0] as Array<{ role: string; content: unknown }>;
+    expect(Array.isArray(turn1Msgs[0]?.content)).toBe(true);
+    expect(
+      (turn1Msgs[0]?.content as Array<{ type: string }>).some((p) => p.type === 'image')
+    ).toBe(true);
+
+    // Turn 2: follow-up text question must degrade Turn 1 image into [历史附件: shot.png]
+    const followUpRes = await ctx.app.request(`/api/chat/sessions/${visionSession.id}/messages`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: '再总结一下刚才的问题' }),
+    });
+    expect(followUpRes.status).toBe(202);
+    await new Promise((r) => setTimeout(r, 90));
+
+    const turn2Msgs = capturedVisionCalls[1] as Array<{ role: string; content: unknown }>;
+    expect(typeof turn2Msgs[0]?.content).toBe('string');
+    expect(String(turn2Msgs[0]?.content)).toContain('[历史附件: shot.png]');
+    expect(JSON.stringify(turn2Msgs)).not.toContain('"type":"image"');
+  });
 });

@@ -23,6 +23,7 @@ const REDACTION_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   { pattern: /\/etc\/my-agent\/[^\s'"`]+/g, replacement: '[REDACTED_CONFIG_PATH]' },
   { pattern: /\/root\/\.ssh\/[^\s'"`]+/g, replacement: '[REDACTED_SSH_PATH]' },
   { pattern: /\/api\/(ops|approvals)(\/[^\s'"`]*)?/gi, replacement: '[REDACTED_INTERNAL_API]' },
+  { pattern: /\/api\/uploads\/[^\s'"`]+/gi, replacement: '[REDACTED_UPLOAD]' },
   // IPv4 addresses
   {
     pattern: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
@@ -59,6 +60,7 @@ const HARD_BLOCK_RULES: Array<{ code: string; regex: RegExp }> = [
   { code: 'secret_file_ref', regex: /\b(brain\.env|hand\.toml|douyin-cookie\.json|id_rsa|id_ed25519)\b/i },
   { code: 'ssh_secret_path', regex: /\/root\/\.ssh\/[^\s'"`]+/ },
   { code: 'internal_ops_api', regex: /\/api\/(ops|approvals)(\/|$|\s)/i },
+  { code: 'user_upload_media', regex: /(\/api\/uploads\/|\bupl_[a-zA-Z0-9_-]{6,}\b)/i },
   {
     code: 'douyin_redline',
     regex: /(稳赚不赔|包治百病|日入过万|绝对暴富|翻墙教程|科学上网教程|卖vpn|代理节点出售|人肉搜索)/i,

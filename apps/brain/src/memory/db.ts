@@ -5,6 +5,7 @@ import type {
   ApprovalCategory,
   ApprovalDto,
   ApprovalStatus,
+  Attachment,
   LlmProtocol,
   LlmRole,
   LlmRoleRouteDto,
@@ -24,6 +25,10 @@ import type {
   TaskDto,
   TaskMode,
   TaskStatus,
+  UploadDto,
+  UploadKind,
+  UploadPurpose,
+  VisionMode,
 } from '@my-agent/shared';
 import { makeId, nowMs } from '../utils/id.js';
 
@@ -65,6 +70,7 @@ CREATE TABLE IF NOT EXISTS messages (
   role         TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system', 'tool')),
   content      TEXT NOT NULL,
   tool_calls   TEXT,
+  attachments  TEXT,
   is_compacted INTEGER NOT NULL DEFAULT 0,
   created_at   INTEGER NOT NULL
 );
@@ -181,8 +187,25 @@ CREATE TABLE IF NOT EXISTS llm_role_routes (
   temperature      REAL,
   max_tokens       INTEGER,
   provider_opts    TEXT,
+  vision_mode      TEXT NOT NULL DEFAULT 'auto',
   updated_at       INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS uploads (
+  id          TEXT PRIMARY KEY,
+  purpose     TEXT NOT NULL CHECK (purpose IN ('chat', 'pet_background')),
+  kind        TEXT NOT NULL CHECK (kind IN ('image', 'video', 'file')),
+  session_id  TEXT,
+  name        TEXT NOT NULL,
+  mime_type   TEXT NOT NULL,
+  size_bytes  INTEGER NOT NULL,
+  rel_path    TEXT NOT NULL,
+  sha256      TEXT,
+  is_animated INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_uploads_purpose_time ON uploads(purpose, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS webauthn_credentials (
   credential_id       TEXT PRIMARY KEY,
@@ -221,6 +244,26 @@ export class AgentDatabase {
     this.sqlite.pragma('foreign_keys = ON');
     this.sqlite.exec(SCHEMA_SQL);
     this.migrateTasksStatusConstraint();
+    this.migrateMessagesAttachmentsColumn();
+    this.migrateRoleRoutesVisionColumn();
+  }
+
+  private migrateMessagesAttachmentsColumn(): void {
+    const cols = this.sqlite.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'attachments')) {
+      this.sqlite.exec('ALTER TABLE messages ADD COLUMN attachments TEXT;');
+    }
+  }
+
+  private migrateRoleRoutesVisionColumn(): void {
+    const cols = this.sqlite
+      .prepare('PRAGMA table_info(llm_role_routes)')
+      .all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'vision_mode')) {
+      this.sqlite.exec(
+        "ALTER TABLE llm_role_routes ADD COLUMN vision_mode TEXT NOT NULL DEFAULT 'auto';"
+      );
+    }
   }
 
   /**
@@ -346,6 +389,7 @@ export class AgentDatabase {
     role: MessageRole;
     content: string;
     toolCalls?: unknown;
+    attachments?: Attachment[];
   }): MessageDto {
     const id = input.id ?? makeId('msg');
     const now = nowMs();
@@ -353,16 +397,22 @@ export class AgentDatabase {
       input.toolCalls !== undefined && input.toolCalls !== null
         ? JSON.stringify(input.toolCalls)
         : null;
+    const attachments = input.attachments ?? [];
+    const attachmentsJson = attachments.length > 0 ? JSON.stringify(attachments) : null;
+    const ftsText =
+      input.content.trim().length > 0
+        ? input.content
+        : attachments.map((a) => a.name).join(' ');
 
     const tx = this.sqlite.transaction(() => {
       this.sqlite
         .prepare(
-          'INSERT INTO messages (id, session_id, role, content, tool_calls, is_compacted, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
+          'INSERT INTO messages (id, session_id, role, content, tool_calls, attachments, is_compacted, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)'
         )
-        .run(id, input.sessionId, input.role, input.content, toolCallsJson, now);
+        .run(id, input.sessionId, input.role, input.content, toolCallsJson, attachmentsJson, now);
       this.sqlite
         .prepare('INSERT INTO messages_fts (message_id, session_id, content) VALUES (?, ?, ?)')
-        .run(id, input.sessionId, input.content);
+        .run(id, input.sessionId, ftsText);
       this.sqlite
         .prepare('UPDATE sessions SET updated_at = ? WHERE id = ?')
         .run(now, input.sessionId);
@@ -375,6 +425,7 @@ export class AgentDatabase {
       role: input.role,
       content: input.content,
       tool_calls: input.toolCalls ?? null,
+      attachments,
       is_compacted: false,
       created_at: now,
     };
@@ -486,12 +537,22 @@ export class AgentDatabase {
         toolCalls = null;
       }
     }
+    let attachments: Attachment[] = [];
+    if (typeof row.attachments === 'string' && row.attachments.length > 0) {
+      try {
+        const parsed = JSON.parse(row.attachments);
+        if (Array.isArray(parsed)) attachments = parsed as Attachment[];
+      } catch {
+        attachments = [];
+      }
+    }
     return {
       id: String(row.id),
       session_id: String(row.session_id),
       role: row.role as MessageRole,
       content: String(row.content),
       tool_calls: toolCalls,
+      attachments,
       is_compacted: Number(row.is_compacted) === 1,
       created_at: Number(row.created_at),
     };
@@ -1090,14 +1151,17 @@ export class AgentDatabase {
     temperature?: number | null;
     maxTokens?: number | null;
     providerOpts?: Record<string, unknown> | null;
+    visionMode?: VisionMode;
   }): LlmRoleRouteDto {
     const now = nowMs();
+    const existing = this.getRoleRoute(input.role);
+    const visionMode: VisionMode = input.visionMode ?? existing?.vision_mode ?? 'auto';
     this.sqlite
       .prepare(
         `INSERT INTO llm_role_routes (
           role, provider_id, model_id, fallback_prov_id, fallback_model,
-          temperature, max_tokens, provider_opts, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          temperature, max_tokens, provider_opts, vision_mode, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(role) DO UPDATE SET
           provider_id = excluded.provider_id,
           model_id = excluded.model_id,
@@ -1106,6 +1170,7 @@ export class AgentDatabase {
           temperature = excluded.temperature,
           max_tokens = excluded.max_tokens,
           provider_opts = excluded.provider_opts,
+          vision_mode = excluded.vision_mode,
           updated_at = excluded.updated_at`
       )
       .run(
@@ -1117,6 +1182,7 @@ export class AgentDatabase {
         input.temperature ?? null,
         input.maxTokens ?? null,
         input.providerOpts ? JSON.stringify(input.providerOpts) : null,
+        visionMode,
         now
       );
     return this.getRoleRoute(input.role)!;
@@ -1131,6 +1197,9 @@ export class AgentDatabase {
         providerOpts = null;
       }
     }
+    const rawVision = String(row.vision_mode || 'auto');
+    const visionMode: VisionMode =
+      rawVision === 'supported' || rawVision === 'unsupported' ? rawVision : 'auto';
     return {
       role: row.role as LlmRole,
       provider_id: String(row.provider_id),
@@ -1146,7 +1215,103 @@ export class AgentDatabase {
           ? Number(row.max_tokens)
           : null,
       provider_opts: providerOpts,
+      vision_mode: visionMode,
       updated_at: Number(row.updated_at),
+    };
+  }
+
+  // --- Persistent Uploads (chat attachments & pet backgrounds) ---
+
+  createUpload(input: {
+    id?: string;
+    purpose: UploadPurpose;
+    kind: UploadKind;
+    sessionId?: string | null;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    relPath: string;
+    sha256?: string | null;
+    isAnimated?: boolean;
+  }): UploadDto {
+    const id = input.id ?? makeId('upl');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO uploads (
+          id, purpose, kind, session_id, name, mime_type, size_bytes, rel_path, sha256, is_animated, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.purpose,
+        input.kind,
+        input.sessionId ?? null,
+        input.name,
+        input.mimeType,
+        input.sizeBytes,
+        input.relPath,
+        input.sha256 ?? null,
+        input.isAnimated ? 1 : 0,
+        now
+      );
+    return this.getUpload(id)!;
+  }
+
+  getUpload(id: string): UploadDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM uploads WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapUploadRow(row) : null;
+  }
+
+  listUploads(purpose?: UploadPurpose, limit = 100): UploadDto[] {
+    const rows = purpose
+      ? (this.sqlite
+          .prepare('SELECT * FROM uploads WHERE purpose = ? ORDER BY created_at DESC LIMIT ?')
+          .all(purpose, limit) as Array<Record<string, unknown>>)
+      : (this.sqlite
+          .prepare('SELECT * FROM uploads ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapUploadRow(r));
+  }
+
+  countUploads(purpose?: UploadPurpose): number {
+    const row = purpose
+      ? (this.sqlite
+          .prepare('SELECT COUNT(*) AS cnt FROM uploads WHERE purpose = ?')
+          .get(purpose) as { cnt: number })
+      : (this.sqlite.prepare('SELECT COUNT(*) AS cnt FROM uploads').get() as { cnt: number });
+    return Number(row?.cnt ?? 0);
+  }
+
+  getTotalUploadBytes(): number {
+    const row = this.sqlite
+      .prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM uploads')
+      .get() as { total: number };
+    return Number(row?.total ?? 0);
+  }
+
+  deleteUpload(id: string): boolean {
+    const res = this.sqlite.prepare('DELETE FROM uploads WHERE id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  private mapUploadRow(row: Record<string, unknown>): UploadDto {
+    const id = String(row.id);
+    return {
+      id,
+      purpose: row.purpose as UploadPurpose,
+      kind: row.kind as UploadKind,
+      session_id: row.session_id ? String(row.session_id) : null,
+      name: String(row.name),
+      mime_type: String(row.mime_type),
+      size_bytes: Number(row.size_bytes),
+      path: String(row.rel_path),
+      url: `/api/uploads/${encodeURIComponent(id)}`,
+      sha256: row.sha256 ? String(row.sha256) : null,
+      is_animated: Number(row.is_animated) === 1,
+      created_at: Number(row.created_at),
     };
   }
 

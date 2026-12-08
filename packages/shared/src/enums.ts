@@ -80,6 +80,15 @@ export const LlmRoleSchema = z.enum([
 ]);
 export type LlmRole = z.infer<typeof LlmRoleSchema>;
 
+export const UploadKindSchema = z.enum(['image', 'video', 'file']);
+export type UploadKind = z.infer<typeof UploadKindSchema>;
+
+export const UploadPurposeSchema = z.enum(['chat', 'pet_background']);
+export type UploadPurpose = z.infer<typeof UploadPurposeSchema>;
+
+export const VisionModeSchema = z.enum(['auto', 'supported', 'unsupported']);
+export type VisionMode = z.infer<typeof VisionModeSchema>;
+
 export const ErrorCodeSchema = z.enum([
   'UNAUTHORIZED',
   'BAD_REQUEST',
@@ -90,6 +99,8 @@ export const ErrorCodeSchema = z.enum([
   'EXEC_ERROR',
   'CONFLICT',
   'CIRCUIT_BREAKER',
+  'PAYLOAD_TOO_LARGE',
+  'INSUFFICIENT_STORAGE',
   'INTERNAL_ERROR',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

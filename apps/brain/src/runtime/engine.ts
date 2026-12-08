@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import { type ModelMessage, type ToolSet, tool } from 'ai';
 import { z } from 'zod';
-import { type TaskMode, type UdsAction, canonicalJson } from '@my-agent/shared';
+import { type Attachment, type TaskMode, type UdsAction, canonicalJson } from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
+import type { UploadService } from '../media/uploads.js';
 import { maybeCompactSession } from '../memory/compaction.js';
 import type { AgentDatabase, TaskRecord } from '../memory/db.js';
 import { sanitizeOpsEventForPet } from '../memory/sanitizer.js';
@@ -31,6 +32,7 @@ export interface RuntimeEngineOptions {
   subagentMaxSteps?: number;
   handHmacSecret?: string;
   opsPetBridge?: OpsPetBridgeService;
+  uploads?: UploadService;
 }
 
 export function computeToolCallSignature(
@@ -146,6 +148,7 @@ export class RuntimeEngine {
   private readonly subagentMaxSteps: number;
   private readonly handHmacFp: string;
   private readonly opsPetBridge?: OpsPetBridgeService;
+  private readonly uploads?: UploadService;
 
   constructor(
     private readonly db: AgentDatabase,
@@ -164,6 +167,7 @@ export class RuntimeEngine {
       ? hmacSecretFingerprint(options.handHmacSecret)
       : 'unknown';
     this.opsPetBridge = options.opsPetBridge;
+    this.uploads = options.uploads;
     this.approvals.setTaskResumeHandler((input) => this.resumeTaskAfterApproval(input));
   }
 
@@ -175,6 +179,7 @@ export class RuntimeEngine {
   enqueueUserMessage(input: {
     sessionId: string;
     content: string;
+    attachments?: Attachment[];
   }): { messageId: string; taskId: string } {
     const session = this.db.getSession(input.sessionId);
     if (!session) {
@@ -182,14 +187,20 @@ export class RuntimeEngine {
     }
 
     const prevTask = this.db.getLatestTaskRecord(session.id);
+    const attachments = input.attachments ?? [];
 
     const msg = this.db.addMessage({
       sessionId: session.id,
       role: 'user',
       content: input.content,
+      attachments,
     });
 
-    if (prevTask?.checkpoint_json && CONTINUE_PROMPT_REGEX.test(input.content.trim())) {
+    if (
+      attachments.length === 0 &&
+      prevTask?.checkpoint_json &&
+      CONTINUE_PROMPT_REGEX.test(input.content.trim())
+    ) {
       try {
         const cp = JSON.parse(prevTask.checkpoint_json) as TaskCheckpoint;
         if (
@@ -209,11 +220,15 @@ export class RuntimeEngine {
 
     const mode: TaskMode = session.kind === 'pet' ? 'pet_social' : 'ops';
     const maxSteps = session.kind === 'subagent' ? this.subagentMaxSteps : this.mainMaxSteps;
+    const goalText =
+      input.content.trim().length > 0
+        ? input.content.slice(0, 500)
+        : `[附件消息: ${attachments.map((a) => a.name).join(', ').slice(0, 200)}]`;
 
     const task = this.db.createTask({
       sessionId: session.id,
       mode,
-      goal: input.content.slice(0, 500),
+      goal: goalText,
       maxSteps,
       status: 'PENDING',
     });
@@ -630,16 +645,65 @@ export class RuntimeEngine {
         ? this.pet.buildPetSystemPrompt()
         : this.buildOpsSystemPrompt(session.summary);
 
-      const messages: ModelMessage[] = restoredMessages
-        ? [...restoredMessages]
+      const loadedContext = restoredMessages
+        ? {
+            multimodalMessages: [...restoredMessages],
+            textOnlyMessages: [...restoredMessages],
+            currentTurnImageCount: 0,
+            hasCurrentText: true,
+            hasCurrentAttachments: false,
+          }
         : this.loadSessionModelMessages(task.session_id);
 
+      const resolvedTargets = this.llm.resolveRoleTargets(role);
+      const primaryTarget = resolvedTargets[0];
+      let visionNoticePrefix = '';
+      let activeMessages: ModelMessage[] = loadedContext.multimodalMessages;
+      let currentTurnHasLiveImages = loadedContext.currentTurnImageCount > 0;
+
+      if (currentTurnHasLiveImages && primaryTarget && !primaryTarget.supportsVision) {
+        const ignoreNotice = `当前模型（${primaryTarget.modelId}）看不了图片，本次图片已忽略。`;
+        if (!loadedContext.hasCurrentText) {
+          // Pure image message on a text-only model: explain clearly without sending empty prompt
+          const reply = `${ignoreNotice}\n\n你可以在「设置 → 角色路由」切换支持视觉的模型，或为当前自定义模型手动开启「视觉能力：支持」后再发送图片。`;
+          this.db.addMessage({
+            sessionId: task.session_id,
+            role: 'assistant',
+            content: reply,
+          });
+          this.wsHub.broadcast({
+            type: 'chat.delta',
+            payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
+          });
+          const done = this.db.updateTask(task.id, {
+            status: 'COMPLETED',
+            result_summary: ignoreNotice,
+          })!;
+          this.broadcastTaskStatus(done, ignoreNotice);
+          return;
+        }
+        // Image + text on a text-only model: notify clearly and still answer the text!
+        visionNoticePrefix = `> ${ignoreNotice}\n\n`;
+        this.wsHub.broadcast({
+          type: 'chat.delta',
+          payload: {
+            session_id: task.session_id,
+            task_id: task.id,
+            delta_text: visionNoticePrefix,
+          },
+        });
+        activeMessages = loadedContext.textOnlyMessages;
+        currentTurnHasLiveImages = false;
+      }
+
+      const messages: ModelMessage[] = activeMessages;
       const { tools, executors } = this.buildToolsForTask(task, isPetMode);
       const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
       const recentToolSigs: string[] = restoredRecentSigs
         ? restoredRecentSigs.slice(-LOOP_SIG_WINDOW)
         : [];
       let finalText = '';
+      let isFirstModelTurn = true;
 
       // If resuming mid-turn with remaining tool calls queued after the approved tool,
       // finish executing them first so the `role: 'tool'` message has ALL tool_call_ids!
@@ -671,13 +735,16 @@ export class RuntimeEngine {
             task,
             role,
             systemPrompt,
-            messages,
+            messages: this.stripBinaryImagesFromMessages(messages),
             recordedToolCalls,
             maxSteps: currentTask.max_steps,
             abortSignal: controller.signal,
           });
           const stepCp: TaskCheckpoint = {
-            messages: [...messages, { role: 'assistant', content: summaryText }],
+            messages: [
+              ...this.stripBinaryImagesFromMessages(messages),
+              { role: 'assistant', content: summaryText },
+            ],
             recordedToolCalls,
             recentToolSigs: recentToolSigs.slice(-LOOP_SIG_WINDOW),
             stepLimitReached: true,
@@ -685,7 +752,7 @@ export class RuntimeEngine {
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
-            content: summaryText,
+            content: `${visionNoticePrefix}${summaryText}`,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
           });
           const waitingContinue = this.db.updateTask(task.id, {
@@ -703,6 +770,12 @@ export class RuntimeEngine {
         const stepResult = await this.llm.streamSingleStep(role, {
           system: systemPrompt,
           messages,
+          ...(currentTurnHasLiveImages && isFirstModelTurn
+            ? {
+                textOnlyMessages: loadedContext.textOnlyMessages,
+                hasCurrentImages: true,
+              }
+            : {}),
           tools,
           abortSignal: controller.signal,
           onTextDelta: (delta) => {
@@ -716,6 +789,16 @@ export class RuntimeEngine {
             });
           },
         });
+        isFirstModelTurn = false;
+
+        if (stepResult.visionRejectedByModel && !visionNoticePrefix) {
+          const runtimeIgnore = `当前模型（${stepResult.visionRejectedByModel}）看不了图片，本次图片已忽略。`;
+          visionNoticePrefix = `> ${runtimeIgnore}\n\n`;
+          // Strip image buffers from subsequent turns in the same task loop
+          const stripped = this.stripBinaryImagesFromMessages(messages);
+          messages.splice(0, messages.length, ...stripped);
+          currentTurnHasLiveImages = false;
+        }
 
         // Count strictly by LLM Turn (1 model round-trip = +1, regardless of parallel tool count)
         const nextTurn = this.db.getTask(task.id)!.step_count + 1;
@@ -743,16 +826,20 @@ export class RuntimeEngine {
               ? 'FAILED'
               : 'COMPLETED';
 
+          const persistedBody =
+            `${visionNoticePrefix}${finalText}` ||
+            (finalStatus === 'FAILED' ? '工具执行全部失败，任务中止。' : '（已完成）');
+
           // Final assistant response
           this.db.addMessage({
             sessionId: task.session_id,
             role: 'assistant',
-            content: finalText || (finalStatus === 'FAILED' ? '工具执行全部失败，任务中止。' : '（已完成）'),
+            content: persistedBody,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
           });
           const finished = this.db.updateTask(task.id, {
             status: finalStatus,
-            result_summary: finalText.slice(0, 500),
+            result_summary: persistedBody.slice(0, 500),
             checkpoint_json: null,
           })!;
           this.broadcastTaskStatus(
@@ -761,7 +848,13 @@ export class RuntimeEngine {
           );
 
           // Feed sanitized work snippet to electronic pet pool via Sanitization Gate (NEVER raw copy!)
-          if (finalStatus === 'COMPLETED' && !isPetMode && finalText.length > 20) {
+          // REDLINE: NEVER feed any turn with user-uploaded attachments/images into pet_snippets!
+          if (
+            finalStatus === 'COMPLETED' &&
+            !isPetMode &&
+            !loadedContext.hasCurrentAttachments &&
+            finalText.length > 20
+          ) {
             const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
             const gate = await sanitizeOpsEventForPet({
               rawText: `${task.goal} -> ${finalText.slice(0, 140)}`,
@@ -996,7 +1089,7 @@ export class RuntimeEngine {
             approval_id: err.approvalId,
           });
           const cp: TaskCheckpoint = {
-            messages,
+            messages: this.stripBinaryImagesFromMessages(messages),
             pendingTool: err.pendingTool,
             completedToolResults: toolResultParts,
             remainingToolCalls: toolCalls.slice(i + 1),
@@ -1198,14 +1291,134 @@ export class RuntimeEngine {
     return `${memoryPrompt}${summaryBlock}`;
   }
 
-  private loadSessionModelMessages(sessionId: string): ModelMessage[] {
-    const uncompacted = this.db.getUncompactedMessages(sessionId).slice(-20);
-    return uncompacted
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-      }));
+  private stripBinaryImagesFromMessages(messages: ModelMessage[]): ModelMessage[] {
+    return messages.map((m) => {
+      if (m.role !== 'user' || !Array.isArray(m.content)) return m;
+      const texts: string[] = [];
+      for (const part of m.content) {
+        if (part.type === 'text') {
+          texts.push(part.text);
+        } else if (part.type === 'image') {
+          texts.push('[历史附件: 图片]');
+        }
+      }
+      return { role: 'user', content: texts.join('\n') };
+    });
+  }
+
+  private loadSessionModelMessages(sessionId: string): {
+    multimodalMessages: ModelMessage[];
+    textOnlyMessages: ModelMessage[];
+    currentTurnImageCount: number;
+    hasCurrentText: boolean;
+    hasCurrentAttachments: boolean;
+  } {
+    const uncompacted = this.db
+      .getUncompactedMessages(sessionId)
+      .slice(-20)
+      .filter((m) => m.role === 'user' || m.role === 'assistant');
+
+    // Only the latest user message in the conversation is treated as the current turn
+    let lastUserIdx = -1;
+    for (let i = uncompacted.length - 1; i >= 0; i -= 1) {
+      if (uncompacted[i]!.role === 'user') {
+        lastUserIdx = i;
+        break;
+      }
+    }
+
+    const multimodalMessages: ModelMessage[] = [];
+    const textOnlyMessages: ModelMessage[] = [];
+    let currentTurnImageCount = 0;
+    let hasCurrentText = true;
+    let hasCurrentAttachments = false;
+
+    for (let i = 0; i < uncompacted.length; i += 1) {
+      const m = uncompacted[i]!;
+      const atts = Array.isArray(m.attachments) ? m.attachments : [];
+      const isCurrentUser = i === lastUserIdx && m.role === 'user';
+
+      if (!isCurrentUser) {
+        // Historical turns: degrade ALL attachments to [历史附件: 文件名] text placeholders
+        const histMarkers = atts.map((a) => `[历史附件: ${a.name}]`).join('\n');
+        const combined = [m.content.trim(), histMarkers].filter(Boolean).join('\n');
+        const msg: ModelMessage = {
+          role: m.role as 'user' | 'assistant',
+          content: combined || m.content,
+        };
+        multimodalMessages.push(msg);
+        textOnlyMessages.push(msg);
+        continue;
+      }
+
+      hasCurrentText = m.content.trim().length > 0;
+      hasCurrentAttachments = atts.length > 0;
+
+      if (atts.length === 0) {
+        const msg: ModelMessage = { role: 'user', content: m.content };
+        multimodalMessages.push(msg);
+        textOnlyMessages.push(msg);
+        continue;
+      }
+
+      const imageParts: Array<{ type: 'image'; image: Uint8Array; mediaType: string }> = [];
+      const nonImageLines: string[] = [];
+      const textOnlyLines: string[] = [];
+
+      for (const att of atts) {
+        if (att.kind === 'image') {
+          const loaded = this.uploads?.readImageBufferForModel(att.id);
+          if (loaded) {
+            imageParts.push({
+              type: 'image',
+              image: loaded.buffer,
+              mediaType: loaded.mimeType,
+            });
+            currentTurnImageCount += 1;
+          } else {
+            nonImageLines.push(`[历史附件: ${att.name}]`);
+          }
+          textOnlyLines.push(`[已忽略的图片附件: ${att.name}]`);
+        } else {
+          const sizeLabel =
+            att.size_bytes >= 1024 * 1024
+              ? `${(att.size_bytes / (1024 * 1024)).toFixed(1)}MB`
+              : `${Math.max(1, Math.round(att.size_bytes / 1024))}KB`;
+          const desc = `[附件(${att.kind === 'video' ? '视频' : '文件'}): ${att.name}, ${att.mime_type}, ${sizeLabel}]`;
+          nonImageLines.push(desc);
+          textOnlyLines.push(desc);
+        }
+      }
+
+      const textOnlyBody = [m.content.trim(), ...textOnlyLines].filter(Boolean).join('\n');
+      textOnlyMessages.push({ role: 'user', content: textOnlyBody || '请查看以上内容' });
+
+      if (imageParts.length > 0) {
+        const promptText = [m.content.trim(), ...nonImageLines].filter(Boolean).join('\n');
+        const parts: Array<
+          { type: 'text'; text: string } | { type: 'image'; image: Uint8Array; mediaType: string }
+        > = [];
+        parts.push({
+          type: 'text',
+          text: promptText || '请查看用户发送的图片并结合上下文回复。',
+        });
+        parts.push(...imageParts);
+        multimodalMessages.push({ role: 'user', content: parts });
+      } else {
+        multimodalMessages.push({
+          role: 'user',
+          content: [m.content.trim(), ...nonImageLines].filter(Boolean).join('\n') || m.content,
+        });
+      }
+    }
+
+    return {
+      multimodalMessages,
+      textOnlyMessages,
+      currentTurnImageCount,
+      hasCurrentText,
+      hasCurrentAttachments,
+    };
   }
 
   /**

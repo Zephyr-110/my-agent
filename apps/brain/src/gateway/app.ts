@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
 import {
   type ApprovalStatus,
+  type Attachment,
   CreateSessionBodySchema,
   DecideApprovalBodySchema,
   EtckeeperRollbackBodySchema,
@@ -18,6 +19,7 @@ import {
   type SocialPlatform,
   TestProviderBodySchema,
   TriggerDailyBodySchema,
+  UploadPurposeSchema,
   UpsertProviderBodySchema,
   UpsertRoleRouteBodySchema,
 } from '@my-agent/shared';
@@ -32,6 +34,7 @@ import type { BackupService } from '../memory/backup.js';
 import type { AgentDatabase } from '../memory/db.js';
 import { runNightlyDreaming } from '../memory/dreaming.js';
 import type { VaultManager } from '../memory/vault.js';
+import { UploadError, type UploadService } from '../media/uploads.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import type { SkillRegistry } from '../persona/skills.js';
 import type { RuntimeEngine } from '../runtime/engine.js';
@@ -55,6 +58,7 @@ export interface BrainAppDeps {
   passkey: PasskeyService;
   wsHub: WsHub;
   backup: BackupService;
+  uploads: UploadService;
 }
 
 const SESSION_COOKIE_NAME = 'agent_session';
@@ -136,7 +140,8 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         return allowedOrigins.has(origin) ? origin : null;
       },
       credentials: true,
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', 'Range', 'X-File-Name'],
+      exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'Content-Disposition'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
@@ -450,14 +455,112 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
       );
     }
 
+    // Rehydrate authoritative attachment metadata from SQLite uploads table (prevents forged paths)
+    const verifiedAttachments: Attachment[] = [];
+    for (const att of parsed.data.attachments) {
+      const stored = deps.db.getUpload(att.id);
+      if (!stored) {
+        return c.json(
+          {
+            ok: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: `附件 ${att.name} (${att.id}) 不存在或已删除，请重新上传。`,
+            },
+          },
+          400
+        );
+      }
+      verifiedAttachments.push({
+        id: stored.id,
+        kind: stored.kind,
+        name: stored.name,
+        mime_type: stored.mime_type,
+        size_bytes: stored.size_bytes,
+        path: stored.path,
+        url: stored.url,
+        created_at: stored.created_at,
+      });
+    }
+
     const result = deps.runtime.enqueueUserMessage({
       sessionId: id,
       content: parsed.data.content,
+      attachments: verifiedAttachments,
     });
     return c.json(
       { ok: true, data: { message_id: result.messageId, task_id: result.taskId } },
       202
     );
+  });
+
+  // --- 2.2b Unified Authenticated Streaming Uploads (Chat Attachments & Pet Backgrounds) ---
+  app.post('/api/uploads', async (c) => {
+    const purposeRaw = c.req.query('purpose') || 'chat';
+    const purposeParsed = UploadPurposeSchema.safeParse(purposeRaw);
+    if (!purposeParsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid upload purpose' } },
+        400
+      );
+    }
+    const sessionId = c.req.query('session_id') || null;
+    try {
+      const uploaded = await deps.uploads.handleStreamingUpload({
+        body: c.req.raw.body,
+        contentType: c.req.header('content-type') || 'application/octet-stream',
+        contentLengthHeader: c.req.header('content-length'),
+        queryFilename: c.req.query('filename') || undefined,
+        headerFilename: c.req.header('x-file-name') || undefined,
+        purpose: purposeParsed.data,
+        sessionId,
+      });
+      return c.json({ ok: true, data: uploaded }, 201);
+    } catch (err) {
+      if (err instanceof UploadError) {
+        return c.json(
+          { ok: false, error: { code: err.code, message: err.message } },
+          err.status
+        );
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'INTERNAL_ERROR', message: msg } }, 500);
+    }
+  });
+
+  app.get('/api/uploads', (c) => {
+    const purposeRaw = c.req.query('purpose');
+    let purpose: 'chat' | 'pet_background' | undefined;
+    if (purposeRaw) {
+      const parsed = UploadPurposeSchema.safeParse(purposeRaw);
+      if (!parsed.success) {
+        return c.json(
+          { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid upload purpose' } },
+          400
+        );
+      }
+      purpose = parsed.data;
+    }
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
+    return c.json({ ok: true, data: deps.db.listUploads(purpose, limit) });
+  });
+
+  app.get('/api/uploads/:id', (c) => {
+    const id = c.req.param('id');
+    const forceDownload = c.req.query('download') === '1' || c.req.query('download') === 'true';
+    return deps.uploads.serveUploadResponse(id, c.req.header('range'), forceDownload);
+  });
+
+  app.delete('/api/uploads/:id', (c) => {
+    const id = c.req.param('id');
+    const deleted = deps.uploads.deleteUpload(id);
+    if (!deleted) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Upload not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: { deleted: true } });
   });
 
   app.post('/api/chat/tasks/:taskId/abort', (c) => {
@@ -921,6 +1024,7 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         temperature: parsed.data.temperature,
         maxTokens: parsed.data.maxTokens,
         providerOptions: parsed.data.providerOptions,
+        visionMode: parsed.data.visionMode,
       });
       return c.json({ ok: true, data: route });
     } catch (err) {

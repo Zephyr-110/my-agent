@@ -25,6 +25,7 @@ import type {
   LlmProviderPublicDto,
   LlmRole,
   LlmRoleRouteDto,
+  VisionMode,
 } from '@my-agent/shared';
 import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
 import {
@@ -222,6 +223,7 @@ export function SettingsView({
         temperature: string;
         maxTokens: string;
         promptCache: boolean;
+        visionMode: VisionMode;
       }
     >
   >({
@@ -233,6 +235,7 @@ export function SettingsView({
       temperature: '0.2',
       maxTokens: '4096',
       promptCache: false,
+      visionMode: 'auto',
     },
     fast_worker: {
       providerId: '',
@@ -242,6 +245,7 @@ export function SettingsView({
       temperature: '0.2',
       maxTokens: '2048',
       promptCache: false,
+      visionMode: 'auto',
     },
     memory_dream: {
       providerId: '',
@@ -251,6 +255,7 @@ export function SettingsView({
       temperature: '0.1',
       maxTokens: '4096',
       promptCache: false,
+      visionMode: 'auto',
     },
     pet_social: {
       providerId: '',
@@ -260,6 +265,7 @@ export function SettingsView({
       temperature: '0.85',
       maxTokens: '1024',
       promptCache: false,
+      visionMode: 'auto',
     },
   });
 
@@ -285,6 +291,7 @@ export function SettingsView({
           temperature: r.temperature !== null ? String(r.temperature) : '0.3',
           maxTokens: r.max_tokens !== null ? String(r.max_tokens) : '4096',
           promptCache: Boolean(r.provider_opts),
+          visionMode: r.vision_mode ?? 'auto',
         };
       }
       return next;
@@ -415,6 +422,7 @@ export function SettingsView({
             providerOptions: d.promptCache
               ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
               : null,
+            visionMode: d.visionMode,
           });
         })
       );
@@ -896,15 +904,33 @@ export function SettingsView({
                       />
                     </div>
 
-                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer pt-0.5">
-                      <input
-                        type="checkbox"
-                        checked={d.promptCache}
-                        onChange={(e) => update({ promptCache: e.target.checked })}
-                        className="accent-[var(--primary)]"
-                      />
-                      启用 Prompt Caching（仅 Anthropic 官方接口支持）
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label className="text-[11px] text-[var(--text-secondary)] shrink-0">
+                          视觉能力
+                        </label>
+                        <select
+                          value={d.visionMode}
+                          onChange={(e) => update({ visionMode: e.target.value as VisionMode })}
+                          aria-label={`${title} 视觉能力覆盖`}
+                          className="h-9 md:h-8 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                        >
+                          <option value="auto">自动识别</option>
+                          <option value="supported">支持看图</option>
+                          <option value="unsupported">不支持（纯文本）</option>
+                        </select>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={d.promptCache}
+                          onChange={(e) => update({ promptCache: e.target.checked })}
+                          className="accent-[var(--primary)]"
+                        />
+                        启用 Prompt Caching（仅 Anthropic 官方）
+                      </label>
+                    </div>
                   </div>
                 );
               })}

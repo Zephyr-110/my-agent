@@ -33,6 +33,7 @@ const EXCLUDED_SENSITIVE_PATHS: string[] = [
   'hand.toml',
   'douyin-cookie.json',
   'media_tmp/',
+  'uploads/',
   'agent.db-wal',
   'agent.db-shm',
   'auth_sessions (table scrubbed in snapshot)',
@@ -73,6 +74,7 @@ hand.toml
 id_rsa
 id_ed25519
 media_tmp/
+uploads/
 *.db-wal
 *.db-shm
 `;

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { UPLOAD_MAX_TOTAL_BYTES } from '@my-agent/shared';
 
 export interface BrainConfig {
   port: number;
@@ -10,6 +11,8 @@ export interface BrainConfig {
   memoriesDir: string;
   skillsDir: string;
   mediaTmpDir: string;
+  uploadsDir: string;
+  uploadMaxTotalBytes: number;
   backupDir: string;
   backupGitRemote: string | null;
   backupGitBranch: string;
@@ -177,6 +180,14 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
     skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),
     mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
+    uploadsDir:
+      overrides.uploadsDir ?? (process.env.UPLOADS_DIR || path.join(dataDir, 'uploads')),
+    uploadMaxTotalBytes:
+      overrides.uploadMaxTotalBytes ??
+      (Number.isFinite(Number(process.env.UPLOAD_MAX_TOTAL_BYTES)) &&
+      Number(process.env.UPLOAD_MAX_TOTAL_BYTES) > 0
+        ? Math.floor(Number(process.env.UPLOAD_MAX_TOTAL_BYTES))
+        : UPLOAD_MAX_TOTAL_BYTES),
     backupDir:
       overrides.backupDir ?? (process.env.BACKUP_DIR || path.join(dataDir, 'backups')),
     backupGitRemote:

@@ -14,6 +14,7 @@ import type {
   LlmProviderPublicDto,
   LlmRole,
   LlmRoleRouteDto,
+  VisionMode,
 } from '@my-agent/shared';
 import { type BrainConfig, upsertEnvFileKey } from '../config.js';
 import type { AgentDatabase, LlmProviderRow } from '../memory/db.js';
@@ -40,10 +41,74 @@ function isRetryableFallbackError(err: unknown): boolean {
   return /\b(429|500|502|503|504|rate limit|overloaded|timeout)\b/i.test(msg);
 }
 
+export function inferModelVisionSupport(modelId: string, protocol?: LlmProtocol): boolean {
+  const id = modelId.trim().toLowerCase();
+  if (!id) return false;
+
+  // Explicit vision / multimodal families
+  if (
+    /(^|[-_/])(vl|vision|pixtral|llava|internvl|minicpm-v|qvq|omni)([-_/.]|$)/i.test(id) ||
+    /(glm-4\.?\d*v|kimi-vl|qwen.*vl|doubao.*vision|grok-2-vision|grok-3|grok-4)/i.test(id) ||
+    /(gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|chatgpt-4o|o4-mini)/i.test(id) ||
+    /(^|\/)(o1|o3)(?!-mini)([-_.]|$)/i.test(id) ||
+    /(claude-3|claude-4|claude-(sonnet|opus|haiku)-4)/i.test(id) ||
+    /gemini-/i.test(id) ||
+    /llama-3\.2-(11|90)b-vision|llama-4/i.test(id)
+  ) {
+    return true;
+  }
+
+  // Explicit text-only families
+  if (
+    /(deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v[23]|deepseek-coder)/i.test(id) ||
+    /(gpt-3\.5|o1-mini|o3-mini|codestral|text-embedding|qwen.*coder|moonshot-v1)/i.test(id)
+  ) {
+    return false;
+  }
+
+  // Protocol defaults when model ID is a custom alias
+  if (protocol === 'google' || protocol === 'anthropic') {
+    return true;
+  }
+  return false;
+}
+
+export function resolveModelVisionSupport(
+  visionMode: VisionMode | undefined,
+  modelId: string,
+  protocol?: LlmProtocol
+): boolean {
+  if (visionMode === 'supported') return true;
+  if (visionMode === 'unsupported') return false;
+  return inferModelVisionSupport(modelId, protocol);
+}
+
+export function isVisionRejectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as {
+    statusCode?: number;
+    cause?: { statusCode?: number; message?: string };
+    responseBody?: string;
+    message?: string;
+  };
+  const status = e.statusCode ?? e.cause?.statusCode;
+  const combined = `${e.message ?? ''} ${e.cause?.message ?? ''} ${e.responseBody ?? ''}`;
+  if (status && status >= 500) return false;
+  return (
+    /(image_url|unknown variant `image|does not support (image|vision|multimodal)|not a vision model|cannot (read|process|accept) images?|multimodal.*not supported|invalid content type.*image|only supports? text|vision.*not (supported|enabled)|unsupported media type|unsupported image)/i.test(
+      combined
+    ) ||
+    (status === 400 && /\b(image|vision|multimodal)\b/i.test(combined))
+  );
+}
+
 export interface ResolvedModelTarget {
   model: LanguageModel;
   providerId: string;
   modelId: string;
+  protocol: LlmProtocol;
+  supportsVision: boolean;
+  visionMode: VisionMode;
   temperature?: number;
   maxOutputTokens?: number;
   providerOptions?: Record<string, Record<string, unknown>>;
@@ -129,6 +194,7 @@ export class LlmRouter {
     temperature?: number | null;
     maxTokens?: number | null;
     providerOptions?: Record<string, unknown> | null;
+    visionMode?: VisionMode;
   }): LlmRoleRouteDto {
     if (!this.db.getProvider(input.providerId)) {
       throw new Error(`Provider "${input.providerId}" does not exist`);
@@ -145,6 +211,7 @@ export class LlmRouter {
       temperature: input.temperature ?? null,
       maxTokens: input.maxTokens ?? null,
       providerOpts: input.providerOptions ?? null,
+      visionMode: input.visionMode,
     });
   }
 
@@ -325,11 +392,13 @@ export class LlmRouter {
     if (!route) return [];
 
     const targets: ResolvedModelTarget[] = [];
-    const primary = this.buildTarget(route.provider_id, route.model_id, route);
+    const primary = this.buildTarget(route.provider_id, route.model_id, route, route.vision_mode);
     if (primary) targets.push(primary);
 
     if (route.fallback_prov_id && route.fallback_model) {
-      const fb = this.buildTarget(route.fallback_prov_id, route.fallback_model, route);
+      // Fallback model uses built-in auto detection unless primary was explicitly forced unsupported
+      const fbVisionMode: VisionMode = route.vision_mode === 'unsupported' ? 'unsupported' : 'auto';
+      const fb = this.buildTarget(route.fallback_prov_id, route.fallback_model, route, fbVisionMode);
       if (fb) targets.push(fb);
     }
     return targets;
@@ -338,7 +407,8 @@ export class LlmRouter {
   private buildTarget(
     providerId: string,
     modelId: string,
-    route: LlmRoleRouteDto
+    route: LlmRoleRouteDto,
+    visionMode: VisionMode
   ): ResolvedModelTarget | null {
     const provider = this.db.getProvider(providerId);
     if (!provider) return null;
@@ -350,6 +420,9 @@ export class LlmRouter {
       model,
       providerId,
       modelId,
+      protocol: provider.protocol,
+      supportsVision: resolveModelVisionSupport(visionMode, modelId, provider.protocol),
+      visionMode,
       temperature: route.temperature ?? undefined,
       maxOutputTokens: route.max_tokens ?? undefined,
       providerOptions: (route.provider_opts ?? undefined) as
@@ -448,6 +521,8 @@ export class LlmRouter {
     input: {
       system: string;
       messages: ModelMessage[];
+      textOnlyMessages?: ModelMessage[];
+      hasCurrentImages?: boolean;
       tools: ToolSet;
       abortSignal?: AbortSignal;
       onTextDelta?: (delta: string) => void;
@@ -457,6 +532,7 @@ export class LlmRouter {
     toolCalls: Array<{ toolCallId: string; toolName: string; input: Record<string, unknown> }>;
     providerId: string;
     modelId: string;
+    visionRejectedByModel?: string;
   }> {
     const targets = this.resolveRoleTargets(role);
     if (targets.length === 0) {
@@ -465,6 +541,49 @@ export class LlmRouter {
 
     let lastErr: unknown;
     const timeoutMs = this.config.llmStepTimeoutMs ?? 45_000;
+
+    const invokeTarget = async (
+      target: ResolvedModelTarget,
+      msgs: ModelMessage[],
+      stepSignal: AbortSignal
+    ) => {
+      const result = streamText({
+        model: target.model,
+        system: input.system,
+        messages: msgs,
+        tools: input.tools,
+        ...(target.temperature !== undefined ? { temperature: target.temperature } : {}),
+        ...(target.maxOutputTokens !== undefined
+          ? { maxOutputTokens: target.maxOutputTokens }
+          : {}),
+        ...(target.providerOptions ? { providerOptions: target.providerOptions as never } : {}),
+        abortSignal: stepSignal,
+      });
+
+      let text = '';
+      const toolCalls: Array<{
+        toolCallId: string;
+        toolName: string;
+        input: Record<string, unknown>;
+      }> = [];
+
+      for await (const part of result.fullStream) {
+        if (part.type === 'text-delta') {
+          text += part.text;
+          input.onTextDelta?.(part.text);
+        } else if (part.type === 'tool-call') {
+          toolCalls.push({
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            input: (part.input ?? {}) as Record<string, unknown>,
+          });
+        } else if (part.type === 'error') {
+          throw part.error;
+        }
+      }
+
+      return { text, toolCalls };
+    };
 
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i]!;
@@ -487,46 +606,43 @@ export class LlmRouter {
         stepController.abort(new Error(`LLM step timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
+      const useTextFallbackForTarget = Boolean(
+        input.hasCurrentImages && !target.supportsVision && input.textOnlyMessages
+      );
+
       try {
-        const result = streamText({
-          model: target.model,
-          system: input.system,
-          messages: input.messages,
-          tools: input.tools,
-          ...(target.temperature !== undefined ? { temperature: target.temperature } : {}),
-          ...(target.maxOutputTokens !== undefined
-            ? { maxOutputTokens: target.maxOutputTokens }
-            : {}),
-          ...(target.providerOptions ? { providerOptions: target.providerOptions as never } : {}),
-          abortSignal: stepController.signal,
-        });
-
-        let text = '';
-        const toolCalls: Array<{
-          toolCallId: string;
-          toolName: string;
-          input: Record<string, unknown>;
-        }> = [];
-
-        for await (const part of result.fullStream) {
-          if (part.type === 'text-delta') {
-            text += part.text;
-            input.onTextDelta?.(part.text);
-          } else if (part.type === 'tool-call') {
-            toolCalls.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              input: (part.input ?? {}) as Record<string, unknown>,
-            });
-          } else if (part.type === 'error') {
-            throw part.error;
-          }
-        }
-
-        return { text, toolCalls, providerId: target.providerId, modelId: target.modelId };
+        const msgsToSend = useTextFallbackForTarget ? input.textOnlyMessages! : input.messages;
+        const { text, toolCalls } = await invokeTarget(target, msgsToSend, stepController.signal);
+        return {
+          text,
+          toolCalls,
+          providerId: target.providerId,
+          modelId: target.modelId,
+          ...(useTextFallbackForTarget ? { visionRejectedByModel: target.modelId } : {}),
+        };
       } catch (err) {
         if (input.abortSignal?.aborted) {
           throw err;
+        }
+        // Layer 3 runtime catch: upstream rejected image parts even though static detection allowed them
+        if (
+          input.hasCurrentImages &&
+          !useTextFallbackForTarget &&
+          input.textOnlyMessages &&
+          isVisionRejectionError(err)
+        ) {
+          const { text, toolCalls } = await invokeTarget(
+            target,
+            input.textOnlyMessages,
+            stepController.signal
+          );
+          return {
+            text,
+            toolCalls,
+            providerId: target.providerId,
+            modelId: target.modelId,
+            visionRejectedByModel: target.modelId,
+          };
         }
         const normalizedErr = timedOut
           ? new Error(`单轮模型响应超时（超过 ${timeoutMs}ms），请检查模型接口或中转站状态 (timeout)`)

@@ -17,6 +17,7 @@ import {
 } from './gateway/app.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
+import { UploadService } from './media/uploads.js';
 import { BackupService } from './memory/backup.js';
 import { AgentDatabase } from './memory/db.js';
 import { VaultManager } from './memory/vault.js';
@@ -51,11 +52,13 @@ export function bootstrapBrain(
   const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
   const pet = new PetPersonaService(db, vault, skills, llm, approvals, social, wsHub);
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
+  const uploads = new UploadService(config, db);
   const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub, {
     mainMaxSteps: config.mainMaxSteps,
     subagentMaxSteps: config.subagentMaxSteps,
     handHmacSecret: config.handHmacSecret,
     opsPetBridge,
+    uploads,
   });
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
@@ -88,6 +91,7 @@ export function bootstrapBrain(
     passkey,
     wsHub,
     backup,
+    uploads,
   };
   const app = createBrainApp(deps);
 

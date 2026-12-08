@@ -8,9 +8,13 @@ import {
   ChevronRight,
   ChevronUp,
   Cpu,
+  FileText,
+  Film,
   History,
+  Image as ImageIcon,
   Layers,
   Loader2,
+  Paperclip,
   Play,
   Plus,
   Sparkles,
@@ -19,11 +23,18 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ApprovalDto, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
+import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
+import {
+  CHAT_UPLOAD_ACCEPT,
+  formatFileSize,
+  UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE,
+  validateClientChatFile,
+} from '../lib/uploadValidation';
 import type { WsSubscribeFn } from '../lib/ws';
+import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
@@ -42,6 +53,17 @@ interface ScrollAnchorSnapshot {
   offsetTopFromViewport: number;
   prevScrollHeight: number;
   prevScrollTop: number;
+}
+
+interface PendingComposerAttachment {
+  localId: string;
+  fileName: string;
+  sizeBytes: number;
+  previewUrl: string | null;
+  progress: number;
+  status: 'uploading' | 'ready' | 'error';
+  error?: string;
+  uploaded?: Attachment;
 }
 
 const LOAD_OLDER_THRESHOLD_PX = 96;
@@ -340,6 +362,9 @@ export function ChatView({
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingComposerAttachment[]>([]);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
 
   const streamDraftRef = useRef('');
 
@@ -347,6 +372,8 @@ export function ChatView({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlsRef = useRef<Set<string>>(new Set());
 
   // Instant-anchoring & history-preservation refs (zero smooth animation)
   const pendingInitialAnchorRef = useRef(true);
@@ -396,8 +423,13 @@ export function ChatView({
   }, []);
 
   useEffect(() => {
+    const urls = previewUrlsRef.current;
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      for (const u of urls) {
+        URL.revokeObjectURL(u);
+      }
+      urls.clear();
     };
   }, []);
 
@@ -756,11 +788,129 @@ export function ChatView({
   const mainSession = sessions.find((s) => s.kind === 'main');
   const petSession = sessions.find((s) => s.kind === 'pet');
 
+  const handleFilesSelected = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setUploadNotice(null);
+
+    const activeCount = pendingAttachments.filter((p) => p.status !== 'error').length;
+    const remainingSlots = UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE - activeCount;
+    if (remainingSlots <= 0) {
+      setUploadNotice(`单条消息最多附带 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个附件。`);
+      return;
+    }
+
+    const accepted = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      setUploadNotice(
+        `单条消息最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个附件，已自动选取前 ${remainingSlots} 个。`
+      );
+    }
+
+    for (const file of accepted) {
+      const check = validateClientChatFile(file);
+      if (!check.ok) {
+        setUploadNotice(check.error);
+        continue;
+      }
+
+      const localId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const isImg =
+        file.type.startsWith('image/') &&
+        !file.name.toLowerCase().endsWith('.svg') &&
+        !file.type.includes('svg');
+      const previewUrl = isImg ? URL.createObjectURL(file) : null;
+      if (previewUrl) previewUrlsRef.current.add(previewUrl);
+
+      setPendingAttachments((prev) => [
+        ...prev,
+        {
+          localId,
+          fileName: file.name,
+          sizeBytes: file.size,
+          previewUrl,
+          progress: 2,
+          status: 'uploading',
+        },
+      ]);
+
+      void api
+        .uploadFile(file, {
+          purpose: 'chat',
+          sessionId: activeId || undefined,
+          onProgress: (pct) => {
+            setPendingAttachments((prev) =>
+              prev.map((item) =>
+                item.localId === localId ? { ...item, progress: pct } : item
+              )
+            );
+          },
+        })
+        .then((uploaded) => {
+          const att: Attachment = {
+            id: uploaded.id,
+            kind: uploaded.kind,
+            name: uploaded.name,
+            mime_type: uploaded.mime_type,
+            size_bytes: uploaded.size_bytes,
+            path: uploaded.path,
+            url: uploaded.url,
+            created_at: uploaded.created_at,
+          };
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId
+                ? { ...item, progress: 100, status: 'ready', uploaded: att }
+                : item
+            )
+          );
+        })
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : '上传失败';
+          setUploadNotice(message);
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId ? { ...item, status: 'error', error: message } : item
+            )
+          );
+        });
+    }
+  };
+
+  const handleRemovePendingAttachment = (localId: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((p) => p.localId === localId);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((p) => p.localId !== localId);
+    });
+  };
+
+  const isUploadingAttachments = pendingAttachments.some((p) => p.status === 'uploading');
+  const readyAttachments = pendingAttachments
+    .filter((p): p is PendingComposerAttachment & { uploaded: Attachment } => p.status === 'ready' && Boolean(p.uploaded))
+    .map((p) => p.uploaded);
+
   const handleSend = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
-    if (!text || !activeId || sending) return;
+    const attachmentsToSend = textOverride !== undefined ? [] : readyAttachments;
+    if ((!text && attachmentsToSend.length === 0) || !activeId || sending || isUploadingAttachments) {
+      return;
+    }
     setSending(true);
-    setInput('');
+    setUploadNotice(null);
+    if (textOverride === undefined) {
+      setInput('');
+      for (const item of pendingAttachments) {
+        if (item.previewUrl) {
+          URL.revokeObjectURL(item.previewUrl);
+          previewUrlsRef.current.delete(item.previewUrl);
+        }
+      }
+      setPendingAttachments([]);
+    }
     streamDraftRef.current = '';
     setStreamDraft('');
     setLiveInterimNotes([]);
@@ -776,9 +926,11 @@ export function ChatView({
     scrollToBottomInstant();
 
     try {
-      const sent = await api.sendMessage(activeId, text);
+      const sent = await api.sendMessage(activeId, text, attachmentsToSend);
       onUserMessageSent?.(sent.task_id);
       await reloadSessionData(activeId);
+    } catch (err) {
+      setUploadNotice(err instanceof Error ? err.message : '发送失败，请稍后重试');
     } finally {
       setSending(false);
     }
@@ -1159,15 +1311,25 @@ export function ChatView({
                     }
 
                     if (isUser) {
+                      const msgAttachments = Array.isArray(m.attachments) ? m.attachments : [];
                       return (
                         <div
                           key={m.id}
                           data-msg-id={m.id}
-                          className="flex flex-col items-end gap-1"
+                          className="flex flex-col items-end gap-1.5"
                         >
-                          <div className="max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] border border-[var(--border-user-bubble)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                            {m.content}
-                          </div>
+                          {msgAttachments.length > 0 && (
+                            <MessageAttachmentsList
+                              attachments={msgAttachments}
+                              align="end"
+                              onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
+                            />
+                          )}
+                          {m.content.trim().length > 0 && (
+                            <div className="max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] border border-[var(--border-user-bubble)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                              {m.content}
+                            </div>
+                          )}
                           <span className="text-[11px] font-mono text-[var(--text-secondary)] px-1.5">
                             {formatTime(m.created_at)}
                           </span>
@@ -1470,11 +1632,115 @@ export function ChatView({
               }}
               className="max-w-3xl mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition"
             >
+              {uploadNotice && (
+                <div className="mx-3.5 mt-3 rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)] flex items-center justify-between gap-2">
+                  <span className="min-w-0 break-words">{uploadNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setUploadNotice(null)}
+                    aria-label="关闭上传提示"
+                    className="btn-icon h-7 w-7 text-[var(--danger)] shrink-0 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {pendingAttachments.length > 0 && (
+                <div className="px-3.5 pt-3 flex flex-wrap gap-2">
+                  {pendingAttachments.map((item) => (
+                    <div
+                      key={item.localId}
+                      className={`relative rounded-[var(--radius-control)] border px-2.5 py-1.5 flex items-center gap-2 max-w-[220px] ${
+                        item.status === 'error'
+                          ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
+                          : 'bg-[var(--bg-soft)] border-[var(--border)]'
+                      }`}
+                    >
+                      {item.previewUrl ? (
+                        <img
+                          src={item.previewUrl}
+                          alt={item.fileName}
+                          className="h-9 w-9 rounded-[var(--radius-sm)] object-cover shrink-0 border border-[var(--border)]"
+                        />
+                      ) : (
+                        <span className="h-9 w-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border)] flex items-center justify-center shrink-0 text-[var(--text-secondary)]">
+                          {item.uploaded?.kind === 'video' ? (
+                            <Film className="h-4 w-4" />
+                          ) : item.uploaded?.kind === 'image' ? (
+                            <ImageIcon className="h-4 w-4" />
+                          ) : (
+                            <FileText className="h-4 w-4" />
+                          )}
+                        </span>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11.5px] font-medium text-[var(--text-primary)] truncate">
+                          {item.fileName}
+                        </div>
+                        {item.status === 'uploading' ? (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="h-1 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
+                              <div
+                                className="h-full bg-[var(--primary)]"
+                                style={{ width: `${item.progress}%` }}
+                              />
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
+                              上传中 {item.progress}%
+                            </div>
+                          </div>
+                        ) : item.status === 'error' ? (
+                          <div className="text-[10px] text-[var(--danger)] truncate">
+                            {item.error || '上传失败'}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
+                            {formatFileSize(item.sizeBytes)}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePendingAttachment(item.localId)}
+                        aria-label={`移除附件 ${item.fileName}`}
+                        className="btn-icon h-7 w-7 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={CHAT_UPLOAD_ACCEPT}
+                onChange={(e) => {
+                  if (e.target.files) {
+                    void handleFilesSelected(e.target.files);
+                  }
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+
               <textarea
                 ref={textareaRef}
                 rows={2}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={(e) => {
+                  const files = e.clipboardData?.files;
+                  if (files && files.length > 0) {
+                    e.preventDefault();
+                    void handleFilesSelected(files);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -1483,14 +1749,24 @@ export function ChatView({
                 }}
                 placeholder={
                   currentMode === 'pet'
-                    ? '问抠抠点什么：写社媒文案、吐槽软广或回复评论都行'
-                    : '问抠抠点什么：查主机、写文案、回评论都行'
+                    ? '问抠抠点什么：写社媒文案、发图片或回复评论都行'
+                    : '问抠抠点什么：查主机、发截图/日志、跑命令都行'
                 }
                 className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed"
               />
 
               <div className="px-3.5 pb-3 pt-1 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    disabled={pendingAttachments.filter((p) => p.status !== 'error').length >= UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={`上传图片/视频/文件（最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个）`}
+                    aria-label="添加附件"
+                    className="btn-icon h-10 w-10 md:h-9 md:w-9 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </button>
                   {currentMode === 'main' && (
                     <button
                       type="button"
@@ -1509,13 +1785,19 @@ export function ChatView({
                 {/* Solid Primary Send Button */}
                 <button
                   type="submit"
-                  disabled={!input.trim() || sending}
-                  data-loading={sending ? 'true' : undefined}
+                  disabled={
+                    (!input.trim() && readyAttachments.length === 0) ||
+                    sending ||
+                    isUploadingAttachments
+                  }
+                  data-loading={sending || isUploadingAttachments ? 'true' : undefined}
                   aria-label="发送"
                   className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <span>{sending ? '发送中' : '发送'}</span>
-                  {sending ? (
+                  <span>
+                    {isUploadingAttachments ? '上传中' : sending ? '发送中' : '发送'}
+                  </span>
+                  {sending || isUploadingAttachments ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <ArrowUp className="h-3.5 w-3.5" />
@@ -1526,6 +1808,8 @@ export function ChatView({
           </div>
         </div>
       </div>
+
+      <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
     </div>
   );
 }

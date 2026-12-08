@@ -14,7 +14,20 @@ import {
   SocialPostTypeSchema,
   TaskModeSchema,
   TaskStatusSchema,
+  UploadKindSchema,
+  UploadPurposeSchema,
+  VisionModeSchema,
 } from './enums.js';
+
+// Upload quotas & limits (single source of truth across Brain & UI)
+export const UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE = 5;
+export const UPLOAD_MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const UPLOAD_MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
+export const UPLOAD_MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const UPLOAD_MAX_BACKGROUND_BYTES = 8 * 1024 * 1024; // 8 MB
+export const UPLOAD_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB default total quota
+export const UPLOAD_DISK_MAX_USED_PCT = 85;
+export const UPLOAD_MAX_CUSTOM_BACKGROUNDS = 8;
 
 export const LoginBodySchema = z.object({
   token: z.string().min(1),
@@ -28,17 +41,41 @@ export const CreateSessionBodySchema = z.object({
 export type CreateSessionBody = z.infer<typeof CreateSessionBodySchema>;
 
 export const AttachmentSchema = z.object({
-  name: z.string(),
-  mime_type: z.string(),
-  url: z.string().optional(),
-  content_base64: z.string().optional(),
+  id: z.string().min(1),
+  kind: UploadKindSchema,
+  name: z.string().min(1),
+  mime_type: z.string().min(1),
+  size_bytes: z.number().int().nonnegative(),
+  path: z.string().min(1),
+  url: z.string().min(1),
+  created_at: z.number(),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 
-export const SendMessageBodySchema = z.object({
-  content: z.string().min(1).max(32_000),
-  attachments: z.array(AttachmentSchema).default([]),
+export const UploadDtoSchema = z.object({
+  id: z.string(),
+  purpose: UploadPurposeSchema,
+  kind: UploadKindSchema,
+  session_id: z.string().nullable(),
+  name: z.string(),
+  mime_type: z.string(),
+  size_bytes: z.number().int().nonnegative(),
+  path: z.string(),
+  url: z.string(),
+  sha256: z.string().nullable(),
+  is_animated: z.boolean().default(false),
+  created_at: z.number(),
 });
+export type UploadDto = z.infer<typeof UploadDtoSchema>;
+
+export const SendMessageBodySchema = z
+  .object({
+    content: z.string().max(32_000).default(''),
+    attachments: z.array(AttachmentSchema).max(UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE).default([]),
+  })
+  .refine((d) => d.content.trim().length > 0 || d.attachments.length > 0, {
+    message: 'Message content or at least one attachment is required',
+  });
 export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
 
 export const DecideApprovalBodySchema = z.object({
@@ -110,6 +147,7 @@ export const UpsertRoleRouteBodySchema = z.object({
   temperature: z.number().min(0).max(2).nullable().optional(),
   maxTokens: z.number().int().positive().max(200_000).nullable().optional(),
   providerOptions: z.record(z.string(), z.unknown()).nullable().optional(),
+  visionMode: VisionModeSchema.optional(),
 });
 export type UpsertRoleRouteBody = z.infer<typeof UpsertRoleRouteBodySchema>;
 
@@ -130,6 +168,7 @@ export const MessageDtoSchema = z.object({
   role: MessageRoleSchema,
   content: z.string(),
   tool_calls: z.unknown().nullable(),
+  attachments: z.array(AttachmentSchema).default([]),
   is_compacted: z.boolean(),
   created_at: z.number(),
 });
@@ -269,6 +308,7 @@ export const LlmRoleRouteDtoSchema = z.object({
   temperature: z.number().nullable(),
   max_tokens: z.number().nullable(),
   provider_opts: z.record(z.string(), z.unknown()).nullable(),
+  vision_mode: VisionModeSchema.default('auto'),
   updated_at: z.number(),
 });
 export type LlmRoleRouteDto = z.infer<typeof LlmRoleRouteDtoSchema>;
