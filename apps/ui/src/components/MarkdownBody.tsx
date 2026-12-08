@@ -60,7 +60,7 @@ function normalizeLegacyGuidanceLinks(content: string): string {
 function CodeBlock({ code, language }: { code: string; language: string }) {
   return (
     <div className="my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-      <div className="px-3 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+      <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
           <span className="h-2 w-2 rounded-full bg-[#E5A93B]/85 shrink-0" />

@@ -12,8 +12,11 @@ interface CopyButtonProps {
 }
 
 /**
- * Always-visible plain-text copy button (mobile-first >= 40px hit target on small screens,
- * navigator.clipboard primary + textarea/execCommand fallback + toast on failure).
+ * Compact icon-only plain-text copy button:
+ * - 16px icon centered inside a 40x40px (mobile) / 36x36px (desktop) transparent hit area
+ * - On success: icon turns into a green check + inline 1.5s floating micro-badge to the left
+ *   (stays within header height so overflow-hidden code/tool containers never clip it)
+ * - Uses clipboard primary + textarea/execCommand fallback (global toast only on hard failure)
  */
 export function CopyButton({
   text,
@@ -40,36 +43,50 @@ export function CopyButton({
     timerRef.current = window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
   };
 
-  const baseTone =
+  const buttonTone =
     variant === 'terminal'
       ? copied
-        ? 'bg-emerald-500/20 text-[#6EE7B7] border border-emerald-400/35'
-        : 'bg-white/10 hover:bg-white/18 text-[var(--terminal-text)] border border-white/10'
+        ? 'bg-transparent text-[#34D399] hover:bg-white/10'
+        : 'bg-transparent text-[var(--terminal-muted)] hover:text-[var(--terminal-text)] hover:bg-white/10'
       : copied
-        ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]'
-        : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border)]';
+        ? 'bg-transparent text-[var(--success)] hover:bg-[var(--bg-hover)]'
+        : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]';
+
+  const badgeTone =
+    variant === 'terminal'
+      ? 'bg-[var(--terminal-header)] text-[#34D399] border border-[#34D399]/40'
+      : 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]';
+
+  const resolvedTitle = copied ? copiedLabel : (ariaLabel ?? label);
 
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        void handleCopy();
-      }}
-      aria-label={ariaLabel ?? (copied ? copiedLabel : label)}
-      className={`btn-tactile btn-touch min-h-[40px] md:min-h-[28px] px-3 md:px-2.5 rounded-[var(--radius-pill)] text-[11.5px] md:text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${baseTone} ${className}`}
-    >
-      {copied ? (
-        <>
-          <Check className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0" />
-          <span>{copiedLabel}</span>
-        </>
-      ) : (
-        <>
-          <Copy className="h-3.5 w-3.5 md:h-3 md:w-3 opacity-80 shrink-0" />
-          <span>{label}</span>
-        </>
-      )}
-    </button>
+    <span className={`relative inline-flex items-center shrink-0 ${className}`}>
+      <span
+        role="status"
+        aria-live="polite"
+        aria-hidden={!copied}
+        className={`pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-0.5 text-[10.5px] font-medium leading-tight shadow-xs transition-opacity duration-150 ${badgeTone} ${
+          copied ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        {copiedLabel}
+      </span>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          void handleCopy();
+        }}
+        title={resolvedTitle}
+        aria-label={ariaLabel ?? (copied ? copiedLabel : label)}
+        className={`btn-icon h-10 w-10 md:h-9 md:w-9 cursor-pointer shrink-0 ${buttonTone}`}
+      >
+        {copied ? (
+          <Check className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+        ) : (
+          <Copy className="h-4 w-4 shrink-0" />
+        )}
+      </button>
+    </span>
   );
 }

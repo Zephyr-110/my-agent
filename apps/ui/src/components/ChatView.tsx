@@ -156,7 +156,7 @@ function CollapsibleToolPill({
       {open && (
         <div className="p-2 pt-0">
           <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <div className="px-3 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+            <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="h-2 w-2 rounded-full bg-[#D4564A]/80 shrink-0" />
                 <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80 shrink-0" />
@@ -1142,7 +1142,7 @@ export function ChatView({
                                 className="text-[13.5px]"
                               />
                             </div>
-                            <div className="flex items-center gap-2 px-1">
+                            <div className="flex items-center gap-1 px-1">
                               <span className="text-[11px] font-mono text-[var(--text-secondary)]">
                                 {formatTime(m.created_at)}
                               </span>
@@ -1214,7 +1214,7 @@ export function ChatView({
                               <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
                             </div>
 
-                            <div className="flex items-center gap-2 px-1">
+                            <div className="flex items-center gap-1 px-1">
                               <span className="text-[11px] font-mono text-[var(--text-secondary)]">
                                 {formatTime(m.created_at)}
                               </span>
@@ -1260,7 +1260,7 @@ export function ChatView({
                           <SegmentedBubbles content={m.content} onNavigate={onNavigatePath} />
 
                           {/* Always-visible Assistant Action Bar once below the last bubble */}
-                          <div className="flex items-center gap-2 px-1">
+                          <div className="flex items-center gap-1 px-1">
                             <span className="text-[11px] font-mono text-[var(--text-secondary)]">
                               {formatTime(m.created_at)}
                             </span>
