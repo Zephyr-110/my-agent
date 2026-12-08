@@ -27,18 +27,21 @@ import type {
   VaultFileEntry,
 } from '@my-agent/shared';
 import { api, type SocialAdapterStatusDto } from '../lib/api';
-import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
+import type { PetBackgroundId } from '../lib/petBackgrounds';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PetBackgroundLayer } from './PetBackgroundLayer';
 
 export type VaultSubTab = 'vault' | 'skills' | 'pet';
 
 interface VaultPetViewProps {
+  isActive?: boolean;
   onApprovalCreated: () => void;
   activeSubTab?: VaultSubTab;
   onSubTabChange?: (tab: VaultSubTab) => void;
   petBgId?: PetBackgroundId;
   isPetTheme?: boolean;
+  onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
 }
 
 interface FriendlyDocMeta {
@@ -167,11 +170,13 @@ const FEATURED_CARDS = [
 ];
 
 export function VaultPetView({
+  isActive = true,
   onApprovalCreated,
   activeSubTab,
   onSubTabChange,
   petBgId = 'default',
   isPetTheme = true,
+  onMissingPetBg,
 }: VaultPetViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<VaultSubTab>(activeSubTab ?? 'vault');
   const subTab = activeSubTab ?? internalSubTab;
@@ -400,18 +405,15 @@ export function VaultPetView({
   const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
   const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
 
-  const petBgPreset = getPetBackgroundPreset(petBgId);
-  const showPetBackground = isPetTheme && subTab === 'pet' && petBgId !== 'default';
-
   return (
     <div className="relative h-full overflow-hidden">
-      {showPetBackground && (
-        <div
-          aria-hidden="true"
-          className={`pet-bg-layer pointer-events-none absolute inset-0 z-0 ${petBgPreset.className}`}
-        >
-          <div className="pet-bg-scrim absolute inset-0" />
-        </div>
+      {subTab === 'pet' && (
+        <PetBackgroundLayer
+          bgId={petBgId}
+          isPetTheme={isPetTheme}
+          isActiveSurface={isActive && subTab === 'pet'}
+          onMissingBackground={onMissingPetBg}
+        />
       )}
 
       <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">

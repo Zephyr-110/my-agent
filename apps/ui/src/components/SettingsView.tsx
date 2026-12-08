@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Cpu,
   Fingerprint,
+  ImagePlus,
   KeyRound,
   Laptop,
   Loader2,
@@ -18,6 +19,7 @@ import {
   Save,
   Smartphone,
   Sparkles,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import type {
@@ -25,25 +27,125 @@ import type {
   LlmProviderPublicDto,
   LlmRole,
   LlmRoleRouteDto,
+  UploadDto,
   VisionMode,
 } from '@my-agent/shared';
 import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
+import { useAuthenticatedMediaUrl } from '../lib/authMedia';
 import {
+  extractCustomBgUploadId,
   getPetBackgroundPreset,
+  makeCustomPetBackgroundId,
   PET_BACKGROUNDS,
   type PetBackgroundId,
 } from '../lib/petBackgrounds';
+import {
+  formatFileSize,
+  PET_BACKGROUND_UPLOAD_ACCEPT,
+  UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS,
+  validateClientBackgroundFile,
+} from '../lib/uploadValidation';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PetBackgroundLayer } from './PetBackgroundLayer';
 
 export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
 
 interface SettingsViewProps {
+  isActive?: boolean;
   activeSection?: SettingsSection;
   onSectionChange?: (section: SettingsSection) => void;
   petBgId?: PetBackgroundId;
   onPetBgChange?: (id: PetBackgroundId) => void;
+  onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
   isPetTheme?: boolean;
+}
+
+function CustomBackgroundThumb({
+  item,
+  active,
+  deleting,
+  onSelect,
+  onDelete,
+}: {
+  item: UploadDto;
+  active: boolean;
+  deleting: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  const media = useAuthenticatedMediaUrl(item.url);
+
+  return (
+    <div
+      className={`rounded-[var(--radius-card)] border p-2.5 flex flex-col gap-2 ${
+        active
+          ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
+          : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={active}
+        className="btn-tactile relative h-20 w-full rounded-[var(--radius-control)] border border-[#E8DDD0] overflow-hidden bg-[#faf6f0] cursor-pointer block text-left"
+      >
+        {media.url ? (
+          <img
+            src={media.url}
+            alt={item.name}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
+          </div>
+        )}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ backgroundColor: 'rgba(250, 246, 240, 0.48)' }}
+        />
+        <div className="relative z-10 h-full p-2 flex flex-col justify-between pointer-events-none">
+          <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
+          <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+        </div>
+        {item.is_animated && (
+          <span className="absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[#241B15]/80 text-white text-[9.5px] font-mono font-semibold">
+            动图
+          </span>
+        )}
+        {active && (
+          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#D4564A] text-white flex items-center justify-center shadow-sm">
+            <Check className="h-3 w-3" />
+          </span>
+        )}
+      </button>
+
+      <div className="flex items-center justify-between gap-1.5 min-w-0 px-0.5">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-[var(--text-primary)] truncate">{item.name}</div>
+          <div className="text-[10.5px] font-mono text-[var(--text-muted)] tabular-nums">
+            {formatFileSize(item.size_bytes)}
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={onDelete}
+          aria-label={`删除背景 ${item.name}`}
+          title="删除此背景"
+          className="btn-icon h-10 w-10 md:h-8 md:w-8 text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer shrink-0"
+        >
+          {deleting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 const ROLES: Array<{
@@ -174,10 +276,12 @@ function formatRelativeTime(ts: number): string {
 }
 
 export function SettingsView({
+  isActive = true,
   activeSection,
   onSectionChange,
   petBgId = 'default',
   onPetBgChange,
+  onMissingPetBg,
   isPetTheme = true,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
@@ -274,6 +378,14 @@ export function SettingsView({
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [confirmPasskeyId, setConfirmPasskeyId] = useState<string | null>(null);
 
+  // Custom pet background gallery (up to 8 images/GIFs synced via /api/uploads)
+  const [customBgs, setCustomBgs] = useState<UploadDto[]>([]);
+  const [uploadingBg, setUploadingBg] = useState(false);
+  const [uploadBgProgress, setUploadBgProgress] = useState(0);
+  const [deletingBgId, setDeletingBgId] = useState<string | null>(null);
+  const [bgError, setBgError] = useState<string | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement>(null);
+
   const applyModelData = (data: {
     providers: LlmProviderPublicDto[];
     routes: LlmRoleRouteDto[];
@@ -300,12 +412,18 @@ export function SettingsView({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.getModelSettings(), api.listPasskeys(), api.listAuthSessions()])
-      .then(([modelsData, pks, sessions]) => {
+    Promise.all([
+      api.getModelSettings(),
+      api.listPasskeys(),
+      api.listAuthSessions(),
+      api.listUploads('pet_background', 20).catch(() => []),
+    ])
+      .then(([modelsData, pks, sessions, bgUploads]) => {
         if (cancelled) return;
         applyModelData(modelsData);
         setPasskeys(pks);
         setAuthSessions(sessions);
+        setCustomBgs(bgUploads);
       })
       .catch(() => {})
       .finally(() => {
@@ -466,13 +584,68 @@ export function SettingsView({
     await refreshAll();
   };
 
+  const handleUploadCustomBackground = async (file: File) => {
+    setBgError(null);
+    if (customBgs.length >= UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS) {
+      setBgError(
+        `最多保留 ${UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS} 张自定义背景，请先删除旧背景后再上传。`
+      );
+      return;
+    }
+    const check = validateClientBackgroundFile(file);
+    if (!check.ok) {
+      setBgError(check.error);
+      return;
+    }
+    setUploadingBg(true);
+    setUploadBgProgress(5);
+    try {
+      const uploaded = await api.uploadFile(file, {
+        purpose: 'pet_background',
+        onProgress: (pct) => setUploadBgProgress(pct),
+      });
+      setCustomBgs((prev) => [uploaded, ...prev]);
+      const nextBgId = makeCustomPetBackgroundId(uploaded.id);
+      onPetBgChange?.(nextBgId);
+      setMsg({ tone: 'success', text: `已上传并启用自定义背景「${uploaded.name}」` });
+    } catch (err) {
+      setBgError(err instanceof Error ? err.message : '背景上传失败');
+    } finally {
+      setUploadingBg(false);
+      setUploadBgProgress(0);
+    }
+  };
+
+  const handleDeleteCustomBackground = async (item: UploadDto) => {
+    setBgError(null);
+    setDeletingBgId(item.id);
+    try {
+      await api.deleteUpload(item.id);
+      setCustomBgs((prev) => prev.filter((b) => b.id !== item.id));
+      if (petBgId === makeCustomPetBackgroundId(item.id)) {
+        onPetBgChange?.('default');
+      }
+      setMsg({ tone: 'success', text: `已删除自定义背景「${item.name}」` });
+    } catch (err) {
+      setBgError(err instanceof Error ? err.message : '删除背景失败');
+    } finally {
+      setDeletingBgId(null);
+    }
+  };
+
   const hasSavedProvider = providers.some((p) => p.has_key);
   const hasMainOpsRoute = routes.some((r) => r.role === 'main_ops');
   const configuredDraftCount = ROLES.filter(
     ({ role }) => routeDrafts[role].providerId && routeDrafts[role].modelId.trim()
   ).length;
 
-  const selectedBgPreset = getPetBackgroundPreset(petBgId);
+  const activeCustomUploadId = extractCustomBgUploadId(petBgId);
+  const activeCustomBg = activeCustomUploadId
+    ? customBgs.find((b) => b.id === activeCustomUploadId) ?? null
+    : null;
+  const selectedBgLabel = activeCustomUploadId
+    ? activeCustomBg?.name ?? '自定义背景'
+    : getPetBackgroundPreset(petBgId).name;
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
@@ -953,7 +1126,7 @@ export function SettingsView({
                   </p>
                 </div>
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                  当前：{selectedBgPreset.name}
+                  当前：{selectedBgLabel}
                 </span>
               </div>
 
@@ -1010,17 +1183,88 @@ export function SettingsView({
                 })}
               </div>
 
-              {/* Instant Live Readability Preview Strip */}
+              {/* Custom Uploaded Backgrounds Gallery (up to 8 static images or animated GIF/WebP/APNG) */}
+              <div className="space-y-3 pt-2 border-t border-[var(--border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--text-primary)]">
+                      自定义背景画廊（{customBgs.length} / {UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS}）
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      支持 jpg / png / webp / gif / apng（单张 ≤ 8MB，多端自动同步；切后台或切运维面自动冻结动图省电）
+                    </p>
+                  </div>
+
+                  <input
+                    ref={bgFileInputRef}
+                    type="file"
+                    accept={PET_BACKGROUND_UPLOAD_ACCEPT}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadCustomBackground(f);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={uploadingBg || customBgs.length >= UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS}
+                    data-loading={uploadingBg ? 'true' : undefined}
+                    onClick={() => bgFileInputRef.current?.click()}
+                    className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {uploadingBg ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                    {uploadingBg ? `上传中 ${uploadBgProgress}%` : '上传背景图'}
+                  </button>
+                </div>
+
+                {bgError && (
+                  <div className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2 text-xs text-[var(--danger)]">
+                    {bgError}
+                  </div>
+                )}
+
+                {customBgs.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {customBgs.map((item) => {
+                      const itemBgId = makeCustomPetBackgroundId(item.id);
+                      return (
+                        <CustomBackgroundThumb
+                          key={item.id}
+                          item={item}
+                          active={petBgId === itemBgId}
+                          deleting={deletingBgId === item.id}
+                          onSelect={() => onPetBgChange?.(itemBgId)}
+                          onDelete={() => void handleDeleteCustomBackground(item)}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-dashed border-[var(--border-strong)] px-4 py-5 text-center text-xs text-[var(--text-secondary)]">
+                    还没有上传自定义背景，点击右上角「上传背景图」即可添加静态照片或 GIF/WebP 动图。
+                  </div>
+                )}
+              </div>
+
+              {/* Instant Live Readability Preview Strip (reuses unified <PetBackgroundLayer />) */}
               <div className="space-y-1.5 pt-1">
                 <div className="text-xs font-semibold text-[var(--text-secondary)]">
                   实时气泡对比度预览（宠物面）
                 </div>
-                <div
-                  className={`relative rounded-[var(--radius-card)] border border-[#E8DDD0] overflow-hidden p-4 ${selectedBgPreset.className}`}
-                >
-                  {selectedBgPreset.id !== 'default' && (
-                    <div className="pet-bg-scrim absolute inset-0 pointer-events-none" />
-                  )}
+                <div className="relative rounded-[var(--radius-card)] border border-[#E8DDD0] overflow-hidden p-4 bg-[#faf6f0]">
+                  <PetBackgroundLayer
+                    bgId={petBgId}
+                    isPetTheme={isPetTheme}
+                    forcePetPreview
+                    isActiveSurface={isActive && section === 'appearance'}
+                    onMissingBackground={onMissingPetBg}
+                  />
                   <div className="relative z-10 space-y-2.5 max-w-md mx-auto">
                     <div className="flex justify-end">
                       <div className="rounded-3xl rounded-br-lg bg-[#FBEAE7] border border-[#F1CCC6] px-3.5 py-2 text-xs text-[#241B15]">

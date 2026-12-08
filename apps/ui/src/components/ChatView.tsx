@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
-import { getPetBackgroundPreset, type PetBackgroundId } from '../lib/petBackgrounds';
+import type { PetBackgroundId } from '../lib/petBackgrounds';
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import {
   CHAT_UPLOAD_ACCEPT,
@@ -39,6 +39,7 @@ import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
+import { PetBackgroundLayer } from './PetBackgroundLayer';
 
 interface ToolCallItem {
   tool: string;
@@ -85,6 +86,7 @@ interface ChatViewProps {
   onActiveTaskDetected?: (task: TaskDto | null) => void;
   petBgId?: PetBackgroundId;
   isPetTheme?: boolean;
+  onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
 }
 
 function formatTime(ts: number): string {
@@ -329,6 +331,7 @@ export function ChatView({
   onActiveTaskDetected,
   petBgId = 'default',
   isPetTheme = true,
+  onMissingPetBg,
 }: ChatViewProps) {
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [internalActiveId, setInternalActiveId] = useState<string>(activeSessionId ?? '');
@@ -1003,9 +1006,6 @@ export function ChatView({
     textareaRef.current?.focus();
   };
 
-  const petBgPreset = getPetBackgroundPreset(petBgId);
-  const showPetBackground = isPetTheme && currentMode === 'pet' && petBgId !== 'default';
-
   const petHeroBadgeTone =
     petState === 'alert'
       ? 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]'
@@ -1177,15 +1177,15 @@ export function ChatView({
           </div>
         )}
 
-        {/* Content Pane: Static Pet Background Backdrop + Scrolling Message Stream + Composer */}
+        {/* Content Pane: Unified Pet Background Layer + Scrolling Message Stream + Composer */}
         <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-          {showPetBackground && (
-            <div
-              aria-hidden="true"
-              className={`pet-bg-layer pointer-events-none absolute inset-0 z-0 ${petBgPreset.className}`}
-            >
-              <div className="pet-bg-scrim absolute inset-0" />
-            </div>
+          {currentMode === 'pet' && (
+            <PetBackgroundLayer
+              bgId={petBgId}
+              isPetTheme={isPetTheme}
+              isActiveSurface={isActive && currentMode === 'pet'}
+              onMissingBackground={onMissingPetBg}
+            />
           )}
 
           {/* Message Stream Container (relative wrapper for floating "有新消息 ↓" pill) */}

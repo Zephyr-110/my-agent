@@ -375,6 +375,17 @@ export const BackupStatusDtoSchema = z.object({
 });
 export type BackupStatusDto = z.infer<typeof BackupStatusDtoSchema>;
 
+export const UiAppearanceSettingsDtoSchema = z.object({
+  pet_background_id: z.string().min(1).max(128).default('default'),
+  updated_at: z.number().nullable(),
+});
+export type UiAppearanceSettingsDto = z.infer<typeof UiAppearanceSettingsDtoSchema>;
+
+export const UpdateUiAppearanceBodySchema = z.object({
+  pet_background_id: z.string().min(1).max(128),
+});
+export type UpdateUiAppearanceBody = z.infer<typeof UpdateUiAppearanceBodySchema>;
+
 export interface ApiSuccess<T> {
   ok: true;
   data: T;

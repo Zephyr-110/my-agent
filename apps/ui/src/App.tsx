@@ -20,6 +20,7 @@ import { api, getStoredToken } from './lib/api';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
   getStoredPetBackgroundId,
+  isValidPetBackgroundId,
   type PetBackgroundId,
   setStoredPetBackgroundId,
 } from './lib/petBackgrounds';
@@ -216,7 +217,56 @@ export function App() {
   const handlePetBgChange = useCallback((nextId: PetBackgroundId) => {
     setPetBgId(nextId);
     setStoredPetBackgroundId(nextId);
+    void api
+      .updateAppearanceSettings(nextId)
+      .then((saved) => {
+        if (isValidPetBackgroundId(saved.pet_background_id)) {
+          setPetBgId(saved.pet_background_id);
+          setStoredPetBackgroundId(saved.pet_background_id);
+        }
+      })
+      .catch(() => {
+        // Keep local cache fallback; server sync will reconcile on reconnect
+      });
   }, []);
+
+  const handleMissingPetBackground = useCallback((missingBgId: PetBackgroundId) => {
+    setPetBgId((prev) => {
+      if (prev !== missingBgId) return prev;
+      setStoredPetBackgroundId('default');
+      return 'default';
+    });
+  }, []);
+
+  // Cross-device pet background sync (server is single source of truth; localStorage is fast cache)
+  useEffect(() => {
+    if (!authed) return;
+    let cancelled = false;
+    const syncFromServer = () => {
+      void api
+        .getAppearanceSettings()
+        .then((res) => {
+          if (cancelled) return;
+          const resolved: PetBackgroundId = isValidPetBackgroundId(res.pet_background_id)
+            ? res.pet_background_id
+            : 'default';
+          setPetBgId(resolved);
+          setStoredPetBackgroundId(resolved);
+        })
+        .catch(() => {
+          // Offline / transient error: keep localStorage cached value
+        });
+    };
+    syncFromServer();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncFromServer();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [authed]);
 
   const handleChatModeChange = useCallback((nextMode: 'main' | 'pet') => {
     setChatMode(nextMode);
@@ -741,6 +791,7 @@ export function App() {
                 onActiveTaskDetected={handleActiveTaskDetected}
                 petBgId={petBgId}
                 isPetTheme={activeTheme === 'pet'}
+                onMissingPetBg={handleMissingPetBackground}
                 onJumpApprovals={(approvalId) => {
                   navigateTab('approvals');
                   setFocusApprovalId(approvalId ?? null);
@@ -784,10 +835,12 @@ export function App() {
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
+                isActive={tab === 'vault'}
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
                 petBgId={petBgId}
                 isPetTheme={activeTheme === 'pet'}
+                onMissingPetBg={handleMissingPetBackground}
                 onApprovalCreated={() => {
                   setApprovalSignal((n) => n + 1);
                   void refreshPendingCount();
@@ -801,10 +854,12 @@ export function App() {
               className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <SettingsView
+                isActive={tab === 'settings'}
                 activeSection={settingsSection}
                 onSectionChange={setSettingsSection}
                 petBgId={petBgId}
                 onPetBgChange={handlePetBgChange}
+                onMissingPetBg={handleMissingPetBackground}
                 isPetTheme={activeTheme === 'pet'}
               />
             </section>

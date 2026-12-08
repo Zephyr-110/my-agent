@@ -1,12 +1,14 @@
-export type PetBackgroundId =
+export type BuiltinPetBackgroundId =
   | 'default'
   | 'peach-cloud'
   | 'warm-dots'
   | 'linen-grid'
   | 'honey-sunset';
 
+export type PetBackgroundId = BuiltinPetBackgroundId | `custom:${string}`;
+
 export interface PetBackgroundPreset {
-  id: PetBackgroundId;
+  id: BuiltinPetBackgroundId;
   name: string;
   description: string;
   /** CSS class applied inside pet content backdrop layer */
@@ -48,13 +50,30 @@ export const PET_BACKGROUNDS: readonly PetBackgroundPreset[] = [
   },
 ] as const;
 
-const VALID_IDS = new Set<string>(PET_BACKGROUNDS.map((b) => b.id));
+const BUILTIN_IDS = new Set<string>(PET_BACKGROUNDS.map((b) => b.id));
+
+export function isCustomPetBackgroundId(id: string): id is `custom:${string}` {
+  return id.startsWith('custom:') && id.length > 'custom:'.length;
+}
+
+export function extractCustomBgUploadId(id: PetBackgroundId): string | null {
+  return isCustomPetBackgroundId(id) ? id.slice('custom:'.length) : null;
+}
+
+export function makeCustomPetBackgroundId(uploadId: string): PetBackgroundId {
+  return `custom:${uploadId}`;
+}
+
+export function isValidPetBackgroundId(raw: string | null | undefined): raw is PetBackgroundId {
+  if (!raw) return false;
+  return BUILTIN_IDS.has(raw) || isCustomPetBackgroundId(raw);
+}
 
 export function getStoredPetBackgroundId(): PetBackgroundId {
   try {
     const raw = window.localStorage.getItem(PET_BG_STORAGE_KEY);
-    if (raw && VALID_IDS.has(raw)) {
-      return raw as PetBackgroundId;
+    if (isValidPetBackgroundId(raw)) {
+      return raw;
     }
   } catch {
     // ignore storage access issues

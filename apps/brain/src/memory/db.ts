@@ -207,6 +207,12 @@ CREATE TABLE IF NOT EXISTS uploads (
 
 CREATE INDEX IF NOT EXISTS idx_uploads_purpose_time ON uploads(purpose, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS webauthn_credentials (
   credential_id       TEXT PRIMARY KEY,
   label               TEXT NOT NULL,
@@ -1313,6 +1319,34 @@ export class AgentDatabase {
       is_animated: Number(row.is_animated) === 1,
       created_at: Number(row.created_at),
     };
+  }
+
+  // --- App Settings (cross-device UI preferences such as selected pet background) ---
+
+  getAppSetting<T>(key: string): { value: T; updated_at: number } | null {
+    const row = this.sqlite
+      .prepare('SELECT value_json, updated_at FROM app_settings WHERE key = ?')
+      .get(key) as { value_json: string; updated_at: number } | undefined;
+    if (!row) return null;
+    try {
+      return { value: JSON.parse(row.value_json) as T, updated_at: Number(row.updated_at) };
+    } catch {
+      return null;
+    }
+  }
+
+  setAppSetting<T>(key: string, value: T): { value: T; updated_at: number } {
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`
+      )
+      .run(key, JSON.stringify(value), now);
+    return { value, updated_at: now };
   }
 
   // --- WebAuthn / Passkey Credentials ---

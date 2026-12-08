@@ -1696,4 +1696,82 @@ describe('@my-agent/brain core architecture', () => {
     expect(String(turn2Msgs[0]?.content)).toContain('[历史附件: shot.png]');
     expect(JSON.stringify(turn2Msgs)).not.toContain('"type":"image"');
   });
+
+  it('UI5-5: custom pet background gallery (GIF animated flag, 8-item cap, server sync, delete auto-fallback)', async () => {
+    const auth = { Authorization: `Bearer ${masterToken}` };
+    // Minimal valid 1x1 GIF89a
+    const gifBytes = Buffer.from(
+      '47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b',
+      'hex'
+    );
+
+    // Reject non-image / SVG for pet_background
+    const badBgRes = await ctx.app.request('/api/uploads?purpose=pet_background&filename=bad.svg', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/svg+xml' },
+      body: '<svg></svg>',
+    });
+    expect(badBgRes.status).toBe(415);
+
+    const vidBgRes = await ctx.app.request('/api/uploads?purpose=pet_background&filename=vid.mp4', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'video/mp4' },
+      body: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom', 'ascii')]),
+    });
+    expect(vidBgRes.status).toBe(415);
+
+    // Upload 8 animated GIF backgrounds
+    const uploadedIds: string[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const res = await ctx.app.request(`/api/uploads?purpose=pet_background&filename=bg-${i}.gif`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'image/gif' },
+        body: gifBytes,
+      });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as {
+        data: { id: string; is_animated: boolean; path: string };
+      };
+      expect(body.data.is_animated).toBe(true);
+      expect(body.data.path).toMatch(/^backgrounds\/upl_.*\.gif$/);
+      uploadedIds.push(body.data.id);
+    }
+
+    // 9th background must be rejected by 8-image gallery cap
+    const ninthRes = await ctx.app.request('/api/uploads?purpose=pet_background&filename=bg-9.gif', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/gif' },
+      body: gifBytes,
+    });
+    expect(ninthRes.status).toBe(400);
+
+    // Select custom GIF background in server settings (cross-device sync)
+    const activeId = uploadedIds[0]!;
+    const putRes = await ctx.app.request('/api/settings/appearance', {
+      method: 'PUT',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pet_background_id: `custom:${activeId}` }),
+    });
+    expect(putRes.status).toBe(200);
+
+    const getRes = await ctx.app.request('/api/settings/appearance', { headers: auth });
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as { data: { pet_background_id: string } };
+    expect(getBody.data.pet_background_id).toBe(`custom:${activeId}`);
+
+    // Deleting active background automatically falls back to 'default' on server
+    const delRes = await ctx.app.request(`/api/uploads/${activeId}`, {
+      method: 'DELETE',
+      headers: auth,
+    });
+    expect(delRes.status).toBe(200);
+
+    const afterDelRes = await ctx.app.request('/api/settings/appearance', { headers: auth });
+    const afterDelBody = (await afterDelRes.json()) as { data: { pet_background_id: string } };
+    expect(afterDelBody.data.pet_background_id).toBe('default');
+
+    // Reading deleted upload returns 404 (so other devices with cached ID silently fallback)
+    const missingRead = await ctx.app.request(`/api/uploads/${activeId}`, { headers: auth });
+    expect(missingRead.status).toBe(404);
+  });
 });

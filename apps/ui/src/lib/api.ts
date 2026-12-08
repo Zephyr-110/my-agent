@@ -24,6 +24,7 @@ import type {
   SocialPostDto,
   SysMetricsData,
   TaskDto,
+  UiAppearanceSettingsDto,
   UploadDto,
   UploadPurpose,
   VaultFileEntry,
@@ -539,6 +540,17 @@ export const api = {
     return request(`/api/settings/models/routes/${role}`, {
       method: 'PUT',
       body: JSON.stringify(body),
+    });
+  },
+
+  getAppearanceSettings(): Promise<UiAppearanceSettingsDto> {
+    return request('/api/settings/appearance');
+  },
+
+  updateAppearanceSettings(petBackgroundId: string): Promise<UiAppearanceSettingsDto> {
+    return request('/api/settings/appearance', {
+      method: 'PUT',
+      body: JSON.stringify({ pet_background_id: petBackgroundId }),
     });
   },
 };
