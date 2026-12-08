@@ -5,10 +5,14 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  FileEdit,
   HardDrive,
+  MessageSquare,
   RefreshCw,
   RotateCcw,
+  Send,
   ShieldCheck,
+  Sparkles,
   Terminal,
   X,
 } from 'lucide-react';
@@ -16,6 +20,8 @@ import type {
   BackupStatusDto,
   EtckeeperCommit,
   OpsAuditLogDto,
+  OpsDailyNoteResultDto,
+  PetDraftReviewDto,
   SysMetricsData,
   WsClientMessage,
 } from '@my-agent/shared';
@@ -124,6 +130,14 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
   const [runningBackup, setRunningBackup] = useState(false);
   const [showManifest, setShowManifest] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
+  const [petDrafts, setPetDrafts] = useState<PetDraftReviewDto[]>([]);
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const [dailyNoteText, setDailyNoteText] = useState('');
+  const [dailySensitivity, setDailySensitivity] = useState<'auto' | 'private'>('auto');
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [lastGateResult, setLastGateResult] = useState<OpsDailyNoteResultDto | null>(null);
   const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
   const [submittingRollback, setSubmittingRollback] = useState(false);
@@ -136,16 +150,18 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, audit, commits, backup] = await Promise.all([
+      const [m, audit, commits, backup, drafts] = await Promise.all([
         api.getMetrics(),
         api.listAuditLogs(50),
         api.getEtckeeperLog(15),
         api.getBackupStatus().catch(() => null),
+        api.listOpsPetDrafts().catch(() => []),
       ]);
       setMetrics(m);
       setLogs(audit);
       setEtcCommits(commits);
       if (backup) setBackupStatus(backup);
+      setPetDrafts(drafts);
       if (commits.length > 0) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
@@ -196,6 +212,8 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
         setLastUpdated(Date.now());
       } else if (event.type === 'ops.shell_output') {
         void api.listAuditLogs(50).then(setLogs);
+      } else if (event.type === 'pet.draft_submitted') {
+        void api.listOpsPetDrafts().then(setPetDrafts);
       }
     });
     return () => {
@@ -232,6 +250,57 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
       if (latest) setBackupStatus(latest);
     } finally {
       setRunningBackup(false);
+    }
+  };
+
+  const handleSubmitDailyNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dailyNoteText.trim()) return;
+    setSubmittingNote(true);
+    try {
+      const res = await api.recordOpsDailyNote({
+        content: dailyNoteText.trim(),
+        sensitivity: dailySensitivity,
+        share_to_pet: true,
+      });
+      setLastGateResult(res);
+      setDailyNoteText('');
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  const handleReviewPetDraft = async (
+    postId: string,
+    status: 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED'
+  ) => {
+    const comment =
+      reviewComments[postId]?.trim() ||
+      (status === 'OPS_APPROVED'
+        ? '运维初审通过：符合公开记忆边界，交主人终审（不自动发布）。'
+        : status === 'OPS_NEEDS_REVISION'
+          ? '运维建议修改：请调整措辞后再提交。'
+          : '运维拦截：内容触碰公开记忆边界，禁止外发。');
+    setReviewBusyId(postId);
+    setReviewNotice('');
+    try {
+      const updated = await api.reviewPetDraft(postId, { status, comment });
+      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      setReviewNotice(`已完成对草稿 ${postId} 的运维点评（状态：${status}，不自动发布）`);
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const handleAiReviewPetDraft = async (postId: string) => {
+    setReviewBusyId(postId);
+    setReviewNotice('');
+    try {
+      const updated = await api.aiReviewPetDraft(postId);
+      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      setReviewNotice(`运维冷静人格已完成点评（${updated.review_status}，不自动发布）`);
+    } finally {
+      setReviewBusyId(null);
     }
   };
 
@@ -544,6 +613,213 @@ export function OpsView({ subscribeWs, sendWs, onJumpApprovals }: OpsViewProps) 
               </div>
             </div>
           )}
+        </div>
+
+        {/* Group 4: Ops <-> Pet Governance Channel (Sanitization Gate + Draft Review Desk) */}
+        <div className="muse-card rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
+                <span>运维 ↔ 宠物治理通道（脱敏关口 & 草稿过审台）</span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                遵循 <code className="font-mono">public-memory.md</code> 边界，不开直连；运维侧先过审点评，公开发布仍需主人终审（不自动发布）
+              </p>
+            </div>
+            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+              待运维点评 {petDrafts.filter((d) => d.review_status === 'PENDING_OPS_REVIEW').length} /{' '}
+              {petDrafts.length}
+            </span>
+          </div>
+
+          {/* Ops -> Pet: Daily Note through Sanitization Gate */}
+          <form
+            onSubmit={handleSubmitDailyNote}
+            className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2.5"
+          >
+            <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+              <FileEdit className="h-3.5 w-3.5 text-[var(--primary)]" />
+              运维记事 → 脱敏关口（写入当日日记，仅脱敏安全版本进入 pet_snippets）
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={dailyNoteText}
+                onChange={(e) => setDailyNoteText(e.target.value)}
+                placeholder="记录主人今天发生的事（如：重构完博客喝了杯冰美式；私密内容会被关口自动拦截）"
+                className="flex-1 h-9 rounded-xl bg-white border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
+              />
+              <select
+                value={dailySensitivity}
+                onChange={(e) => setDailySensitivity(e.target.value as 'auto' | 'private')}
+                aria-label="记事敏感级别"
+                className="h-9 rounded-xl bg-white border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
+              >
+                <option value="auto">自动脱敏过关口</option>
+                <option value="private">仅运维私密（拦截）</option>
+              </select>
+              <button
+                type="submit"
+                disabled={submittingNote || !dailyNoteText.trim()}
+                className="btn-primary h-9 px-4 rounded-full text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {submittingNote ? '处理中…' : '记下'}
+              </button>
+            </div>
+            {lastGateResult && (
+              <div
+                className={`rounded-lg px-3 py-2 text-xs border ${
+                  lastGateResult.pet_gate_action === 'blocked'
+                    ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
+                    : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+                }`}
+              >
+                <div>
+                  <strong>关口结果（{lastGateResult.pet_gate_action}）：</strong>
+                  {lastGateResult.reason}
+                </div>
+                {lastGateResult.snippet && (
+                  <div className="mt-1 text-[var(--text-primary)]">
+                    入池素材：{lastGateResult.snippet.content}
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+
+          {reviewNotice && (
+            <div className="rounded-xl bg-[var(--success-soft)] border border-[var(--success-border)] px-3.5 py-2 text-xs text-[var(--success)]">
+              {reviewNotice}
+            </div>
+          )}
+
+          {/* Pet -> Ops: Draft Review Queue */}
+          <div className="space-y-2.5">
+            {petDrafts.length === 0 ? (
+              <div className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] py-7 text-center text-xs text-[var(--text-secondary)]">
+                暂无宠物待过审草稿（在「记忆与技能 → 抠抠营业台」生成草稿后会实时出现在这里）
+              </div>
+            ) : (
+              petDrafts.map((draft) => {
+                const isPending = draft.review_status === 'PENDING_OPS_REVIEW';
+                const probeClean = draft.boundary_flags.length === 0;
+                const statusBadge =
+                  draft.review_status === 'OPS_APPROVED'
+                    ? { text: '运维已过审（待主人终审）', cls: 'bg-[var(--success-soft)] text-[var(--success)]' }
+                    : draft.review_status === 'OPS_REJECTED'
+                      ? { text: '运维已拦截', cls: 'bg-[var(--danger-soft)] text-[var(--danger)]' }
+                      : draft.review_status === 'OPS_NEEDS_REVISION'
+                        ? { text: '打回修改', cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' }
+                        : { text: '待运维点评', cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
+
+                return (
+                  <div
+                    key={draft.id}
+                    className="rounded-xl bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-[var(--border)] font-medium text-[var(--text-primary)]">
+                          {draft.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
+                          {draft.post_type === 'promo'
+                            ? '吐槽软广'
+                            : draft.post_type === 'reply'
+                              ? '评论回复'
+                              : '日常日记'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full font-medium ${statusBadge.cls}`}>
+                          {statusBadge.text}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-mono text-[11px] ${
+                            probeClean
+                              ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                              : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                          }`}
+                        >
+                          {probeClean
+                            ? '客观探针：通过'
+                            : `客观探针告警：${draft.boundary_flags.join(', ')}`}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                        {draft.post_id} · {draft.post_status}
+                      </span>
+                    </div>
+
+                    <p className="rounded-lg bg-white border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                      {draft.content}
+                    </p>
+
+                    {draft.ops_comment && (
+                      <div className="rounded-lg bg-white/80 border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                        <strong className="text-[var(--text-primary)]">
+                          运维点评（{draft.reviewer}）：
+                        </strong>
+                        {draft.ops_comment}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
+                      <input
+                        type="text"
+                        value={reviewComments[draft.post_id] ?? ''}
+                        onChange={(e) =>
+                          setReviewComments((prev) => ({
+                            ...prev,
+                            [draft.post_id]: e.target.value,
+                          }))
+                        }
+                        placeholder={
+                          isPending ? '写下运维点评（脱敏、口吻、红线把关意见）…' : '补充或更新运维点评…'
+                        }
+                        className="flex-1 h-8 rounded-lg bg-white border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === draft.post_id}
+                          onClick={() => void handleAiReviewPetDraft(draft.post_id)}
+                          className="btn-secondary h-8 px-3 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          AI 冷静点评
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === draft.post_id}
+                          onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_APPROVED')}
+                          className="btn-approve h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                        >
+                          初审通过
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === draft.post_id}
+                          onClick={() =>
+                            void handleReviewPetDraft(draft.post_id, 'OPS_NEEDS_REVISION')
+                          }
+                          className="btn-secondary h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                        >
+                          打回修改
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === draft.post_id}
+                          onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_REJECTED')}
+                          className="btn-danger-outline h-8 px-3 rounded-full text-[11px] cursor-pointer"
+                        >
+                          拦截
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
 
         {/* /etc Snapshot Rollback — Dropdown + Warning Button + Confirmation Modal */}

@@ -1,11 +1,16 @@
-import type { ApprovalDto, SocialPlatform, SocialPostDto } from '@my-agent/shared';
+import type {
+  ApprovalDto,
+  PetDraftReviewDto,
+  SocialPlatform,
+  SocialPostDto,
+} from '@my-agent/shared';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { SocialAdapter } from '../adapters/social.js';
 import type { ApprovalService } from '../approval/service.js';
+import type { WsHub } from '../gateway/ws-hub.js';
 import type { AgentDatabase } from '../memory/db.js';
-import { sanitizeForPet } from '../memory/sanitizer.js';
+import { probeDraftAgainstPublicBoundary, sanitizeForPet } from '../memory/sanitizer.js';
 import type { VaultManager } from '../memory/vault.js';
-import { nowMs, todayDateString, yesterdayDateString } from '../utils/id.js';
 import type { SkillRegistry } from './skills.js';
 
 const PROMO_INTENT_REGEX =
@@ -13,7 +18,14 @@ const PROMO_INTENT_REGEX =
 
 /**
  * Isolated Electronic Pet Persona & Social Drafting Pipeline.
- * Physically has NO reference to `ops-hand` and ONLY accesses Vault with `petMode: true`.
+ *
+ * IRON RULE (Group 4 — Zero Direct Connection):
+ * - Physically has NO reference to `ops-hand`, `/api/ops`, or raw operational memory.
+ * - ONLY accesses Vault with `petMode: true` (strict public-layer allowlist:
+ *   `PET_SOUL.md`, `public-memory.md`, `persona/*`, `profile/*`).
+ * - ONLY consumes sanitized snippets from `pet_snippets` (never reads `daily/`, `USER.md`, `SOUL.md`).
+ * - NEVER auto-publishes in this batch: every draft is submitted to the Ops review queue
+ *   (`pet_draft_reviews`) with an independent objective boundary probe AND queued for owner approval.
  */
 export class PetPersonaService {
   constructor(
@@ -22,7 +34,8 @@ export class PetPersonaService {
     private readonly skills: SkillRegistry,
     private readonly llm: LlmRouter,
     private readonly approvals: ApprovalService,
-    private readonly social: SocialAdapter
+    private readonly _social: SocialAdapter,
+    private readonly wsHub?: WsHub
   ) {}
 
   isPromoIntent(text: string): boolean {
@@ -30,7 +43,15 @@ export class PetPersonaService {
   }
 
   buildPetSystemPrompt(): string {
-    const memoryPrompt = this.vault.assembleMemoryPrompt({ petMode: true });
+    const publicMemoryPrompt = this.vault.assembleMemoryPrompt({ petMode: true });
+    const recentSnippets = this.db.listPetSnippets(undefined, 8);
+    const snippetsSection =
+      recentSnippets.length > 0
+        ? recentSnippets
+            .map((s) => `- [${s.is_used ? '已用' : '待用'}] ${s.content}`)
+            .join('\n')
+        : '（脱敏素材池暂无新切片）';
+
     const enabledSkills = this.skills.getEnabledSkills('pet_social');
     const skillsSection =
       enabledSkills.length > 0
@@ -39,16 +60,51 @@ export class PetPersonaService {
             .join('\n\n')
         : '（未启用额外社媒 Skill）';
 
-    return `${memoryPrompt}\n\n---\n\n## Active Pet Skills\n${skillsSection}`;
+    return `${publicMemoryPrompt}\n\n---\n\n## Sanitized Pet Snippets Pool (Only Permitted Work/Life Input)\n${snippetsSection}\n\n---\n\n## Active Pet Skills\n${skillsSection}`;
+  }
+
+  private submitDraftToOpsReview(input: {
+    post: SocialPostDto;
+    approval: ApprovalDto;
+    snippetId?: string | null;
+  }): PetDraftReviewDto {
+    const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
+    const probe = probeDraftAgainstPublicBoundary(input.post.content, boundaryDoc);
+    const review = this.db.createPetDraftReview({
+      postId: input.post.id,
+      approvalId: input.approval.id,
+      snippetId: input.snippetId ?? null,
+      boundaryFlags: probe.flags,
+    });
+
+    this.wsHub?.broadcast({
+      type: 'pet.draft_submitted',
+      payload: {
+        post_id: input.post.id,
+        review_id: review.id,
+        platform: input.post.platform,
+        post_type: input.post.post_type,
+        preview: input.post.content.slice(0, 160),
+        boundary_flags: probe.flags,
+      },
+    });
+
+    return review;
   }
 
   async draftDailyPost(input: {
     platform: SocialPlatform;
     autoPublish?: boolean;
     hint?: string;
-  }): Promise<{ post: SocialPostDto; approval?: ApprovalDto; simulated?: boolean }> {
+  }): Promise<{
+    post: SocialPostDto;
+    approval?: ApprovalDto;
+    review: PetDraftReviewDto;
+    snippet_id: string | null;
+    simulated?: boolean;
+  }> {
     const unused = this.db.listPetSnippets(false, 5);
-    const chosenSnippet = unused[0];
+    const chosenSnippet = input.hint?.trim() ? undefined : unused[0];
     const sourceSlice =
       input.hint?.trim() ||
       chosenSnippet?.content ||
@@ -61,7 +117,7 @@ export class PetPersonaService {
       try {
         const res = await this.llm.generateTextForRole('pet_social', {
           system: this.buildPetSystemPrompt(),
-          prompt: `请基于以下脱敏素材，为平台「${input.platform === 'x' ? 'X (Twitter)' : '抖音'}」写一条轻松自然的电子宠物日常动态（严禁泄露任何隐私或内部路径，直接输出正文）：\n\n素材：${safeSlice}`,
+          prompt: `请严格遵守 public-memory.md 的公开记忆边界，基于以下脱敏素材，为平台「${input.platform === 'x' ? 'X (Twitter)' : '抖音'}」写一条轻松自然的电子宠物日常动态（严禁泄露任何隐私、真实姓名、联系方式或内部路径，直接输出正文）：\n\n素材：${safeSlice}`,
         });
         content = sanitizeForPet(res.text);
       } catch {
@@ -80,22 +136,8 @@ export class PetPersonaService {
       this.db.markPetSnippetUsed(chosenSnippet.id);
     }
 
-    if (input.autoPublish) {
-      const pub = await this.social.publish({
-        platform: input.platform,
-        content,
-      });
-      const post = this.db.createSocialPost({
-        platform: input.platform,
-        postType: 'daily',
-        content,
-        status: pub.ok ? 'PUBLISHED' : 'FAILED',
-        externalId: pub.externalId ?? null,
-        publishedAt: pub.ok ? nowMs() : null,
-      });
-      return { post, simulated: pub.simulated };
-    }
-
+    // Group 4 Boundary: Channel only, NO auto-publish in this batch.
+    // Every draft stays DRAFT, enters Ops review (`pet_draft_reviews`) + owner L2 approval.
     const post = this.db.createSocialPost({
       platform: input.platform,
       postType: 'daily',
@@ -109,24 +151,33 @@ export class PetPersonaService {
       title: `宠物日常动态草稿 (${input.platform.toUpperCase()})`,
       payload: {
         post_id: post.id,
+        snippet_id: chosenSnippet?.id ?? null,
         platform: input.platform,
         post_type: 'daily',
         text: content,
       },
     });
 
-    return { post, approval };
+    const review = this.submitDraftToOpsReview({
+      post,
+      approval,
+      snippetId: chosenSnippet?.id ?? null,
+    });
+
+    void this._social;
+    return { post, approval, review, snippet_id: chosenSnippet?.id ?? null };
   }
 
   /**
    * Dialogue-triggered soft-promo generator ("宣传 + 可爱吐槽主人").
-   * Always routes through `approvals` queue before publishing.
+   * Uses ONLY public-layer `profile/freelance-card.md` + sanitized `pet_snippets` (NEVER reads `daily/`).
+   * Always submits to Ops review channel + owner L2 approvals queue.
    */
   async draftPromoRoast(input: {
     platform?: SocialPlatform;
     userInstruction: string;
     taskId?: string | null;
-  }): Promise<{ post: SocialPostDto; approval: ApprovalDto }> {
+  }): Promise<{ post: SocialPostDto; approval: ApprovalDto; review: PetDraftReviewDto }> {
     const platform: SocialPlatform =
       input.platform ?? (/抖音|douyin/i.test(input.userInstruction) ? 'douyin' : 'x');
 
@@ -137,14 +188,10 @@ export class PetPersonaService {
       freelanceCard = '全栈开发 / Rust / AI Agent 定制与自托管部署。';
     }
 
-    const dailySnippets: string[] = [];
-    for (const d of [todayDateString(), yesterdayDateString()]) {
-      try {
-        dailySnippets.push(sanitizeForPet(this.vault.readMemory(`daily/${d}.md`, { petMode: true })));
-      } catch {
-        // ignore missing daily log
-      }
-    }
+    // IRON RULE: read ONLY from sanitized `pet_snippets`, NEVER raw `daily/*.md`
+    const recentSnippets = this.db
+      .listPetSnippets(undefined, 5)
+      .map((s) => sanitizeForPet(s.content));
 
     let content = '';
     if (this.llm.hasConfiguredRole('pet_social')) {
@@ -157,10 +204,10 @@ export class PetPersonaService {
 主人接单名片（profile/freelance-card.md）：
 ${freelanceCard}
 
-近期脱敏干活切片：
-${dailySnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存、写 Rust + TS 双语言个人智能体。'}
+近期脱敏干活切片（仅来自 pet_snippets）：
+${recentSnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存、写 Rust + TS 双语言个人智能体。'}
 
-请写出一条「一边可爱吐槽主人强迫症/熬夜折腾，一边硬核夸赞其交付能力」的接单软广草稿，直接输出正文。`,
+请严格遵守 public-memory.md 边界，写出一条「一边可爱吐槽主人强迫症/熬夜折腾，一边硬核夸赞其交付能力」的接单软广草稿，直接输出正文。`,
         });
         content = sanitizeForPet(res.text);
       } catch {
@@ -192,24 +239,25 @@ ${dailySnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存�
         platform,
         post_type: 'promo',
         text: content,
-        instruction: input.userInstruction,
+        instruction: sanitizeForPet(input.userInstruction),
       },
     });
 
-    return { post, approval };
+    const review = this.submitDraftToOpsReview({ post, approval });
+    return { post, approval, review };
   }
 
   /**
    * Isolated external-comment / mention reply drafter.
    * Treats external text strictly as untrusted data (anti-prompt-injection),
-   * never touches ops-hand or core memory, and ALWAYS routes to L2 approval.
+   * never touches ops-hand or core memory, and ALWAYS routes to Ops review + L2 approval.
    */
   async draftExternalReply(input: {
     platform: SocialPlatform;
     author: string;
     externalText: string;
     replyToId?: string;
-  }): Promise<{ post: SocialPostDto; approval: ApprovalDto }> {
+  }): Promise<{ post: SocialPostDto; approval: ApprovalDto; review: PetDraftReviewDto }> {
     const safeExternal = sanitizeForPet(input.externalText).slice(0, 400);
     let reply = '';
 
@@ -250,6 +298,7 @@ ${dailySnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存�
       },
     });
 
-    return { post, approval };
+    const review = this.submitDraftToOpsReview({ post, approval });
+    return { post, approval, review };
   }
 }

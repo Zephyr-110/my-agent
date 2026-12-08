@@ -6,6 +6,7 @@ import {
   LlmProtocolSchema,
   LlmRoleSchema,
   MessageRoleSchema,
+  PetDraftReviewStatusSchema,
   RiskLevelSchema,
   SessionKindSchema,
   SocialPlatformSchema,
@@ -70,6 +71,20 @@ export const TriggerDailyBodySchema = z.object({
   hint: z.string().max(500).optional(),
 });
 export type TriggerDailyBody = z.infer<typeof TriggerDailyBodySchema>;
+
+// Group 4: Ops <-> Pet Channel Request & Response Schemas
+export const OpsDailyNoteBodySchema = z.object({
+  content: z.string().min(1).max(4000),
+  sensitivity: z.enum(['auto', 'public_ok', 'private']).default('auto'),
+  share_to_pet: z.boolean().default(true),
+});
+export type OpsDailyNoteBody = z.infer<typeof OpsDailyNoteBodySchema>;
+
+export const ReviewPetDraftBodySchema = z.object({
+  status: z.enum(['OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED']),
+  comment: z.string().min(1).max(2000),
+});
+export type ReviewPetDraftBody = z.infer<typeof ReviewPetDraftBodySchema>;
 
 export const UpsertProviderBodySchema = z.object({
   protocol: LlmProtocolSchema,
@@ -185,6 +200,34 @@ export const SocialPostDtoSchema = z.object({
   created_at: z.number(),
 });
 export type SocialPostDto = z.infer<typeof SocialPostDtoSchema>;
+
+export const PetDraftReviewDtoSchema = z.object({
+  id: z.string(),
+  post_id: z.string(),
+  approval_id: z.string().nullable(),
+  snippet_id: z.string().nullable(),
+  platform: SocialPlatformSchema,
+  post_type: SocialPostTypeSchema,
+  post_status: SocialPostStatusSchema,
+  content: z.string(),
+  review_status: PetDraftReviewStatusSchema,
+  reviewer: z.string(),
+  ops_comment: z.string().nullable(),
+  boundary_flags: z.array(z.string()),
+  reviewed_at: z.number().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type PetDraftReviewDto = z.infer<typeof PetDraftReviewDtoSchema>;
+
+export const OpsDailyNoteResultDtoSchema = z.object({
+  daily_path: z.string(),
+  pet_gate_action: z.enum(['passed', 'abstracted', 'blocked', 'skipped']),
+  reason: z.string(),
+  boundary_flags: z.array(z.string()),
+  snippet: PetSnippetDtoSchema.nullable(),
+});
+export type OpsDailyNoteResultDto = z.infer<typeof OpsDailyNoteResultDtoSchema>;
 
 export const VaultFileEntrySchema = z.object({
   path: z.string(),

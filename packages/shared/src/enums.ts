@@ -56,6 +56,14 @@ export type SocialPostType = z.infer<typeof SocialPostTypeSchema>;
 export const SocialPostStatusSchema = z.enum(['DRAFT', 'PUBLISHED', 'FAILED']);
 export type SocialPostStatus = z.infer<typeof SocialPostStatusSchema>;
 
+export const PetDraftReviewStatusSchema = z.enum([
+  'PENDING_OPS_REVIEW',
+  'OPS_APPROVED',
+  'OPS_NEEDS_REVISION',
+  'OPS_REJECTED',
+]);
+export type PetDraftReviewStatus = z.infer<typeof PetDraftReviewStatusSchema>;
+
 export const LlmProtocolSchema = z.enum([
   'anthropic',
   'google',

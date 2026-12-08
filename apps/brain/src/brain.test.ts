@@ -1284,4 +1284,211 @@ describe('@my-agent/brain core architecture', () => {
       fs.rmSync(cleanRestoreDir, { recursive: true, force: true });
     }
   });
+
+  it('Group 4: connects Ops <-> Pet strictly via Sanitization Gate & public-memory.md with zero direct connection, Ops draft review, no auto-publish, and private-content boundary proof', async () => {
+    const loginRes = await ctx.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: masterToken }),
+    });
+    const { data: loginData } = (await loginRes.json()) as { data: { session_token: string } };
+    const auth = {
+      Authorization: `Bearer ${loginData.session_token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // --- Acceptance (d): Strict public-layer allowlist (ZERO direct connection to raw memory) ---
+    expect(ctx.vault.readMemory('PET_SOUL.md', { petMode: true })).toContain('抠抠');
+    expect(ctx.vault.readMemory('public-memory.md', { petMode: true })).toContain('公开记忆边界');
+    expect(ctx.vault.readMemory('persona/voice-notes.md', { petMode: true })).toContain('星星金币');
+    expect(ctx.vault.readMemory('profile/freelance-card.md', { petMode: true })).toContain('接单名片');
+
+    for (const forbidden of [
+      'SOUL.md',
+      'USER.md',
+      'HEARTBEAT.md',
+      'INDEX.md',
+      'daily/2026-12-08.md',
+      'ops/server-baseline.md',
+      'projects/my-agent.md',
+    ]) {
+      expect(() => ctx.vault.readMemory(forbidden, { petMode: true })).toThrow(
+        /Physical directory isolation/
+      );
+    }
+
+    // Plant a unique secret marker in USER.md and daily log — Pet prompt must NEVER see either!
+    ctx.vault.writeMemory('USER.md', '# USER\n- 私人银行卡尾号：PRIVATE_USER_MD_CANARY_8899\n');
+    ctx.vault.appendDailyNote('原始运维日记秘密：RAW_DAILY_CANARY_7766');
+    const petPromptBefore = ctx.pet.buildPetSystemPrompt();
+    expect(petPromptBefore).not.toContain('PRIVATE_USER_MD_CANARY_8899');
+    expect(petPromptBefore).not.toContain('RAW_DAILY_CANARY_7766');
+    expect(petPromptBefore).toContain('公开记忆边界');
+
+    // --- Acceptance (c): Private content boundary proof ---
+    // 1) Hard private note with PII + IP + key + explicit privacy marker -> BLOCKED (0 verbatim text)
+    const privateNoteRaw =
+      '私密记录：今天和客户张建国争执房产过户细节，手机号 13812345678，住朝阳区建国路88号，服务器 47.238.179.17，密钥 sk-privateleak1234567890';
+    const privResp = await ctx.app.request('/api/ops/daily-notes', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ content: privateNoteRaw, sensitivity: 'auto', share_to_pet: true }),
+    });
+    expect(privResp.status).toBe(201);
+    const privJson = (await privResp.json()) as {
+      data: { pet_gate_action: string; snippet: unknown; boundary_flags: string[] };
+    };
+    expect(privJson.data.pet_gate_action).toBe('blocked');
+    expect(privJson.data.snippet).toBeNull();
+    expect(privJson.data.boundary_flags.length).toBeGreaterThan(0);
+
+    // 2) Mild personal finance note without explicit "私密" -> ABSTRACTED (0 verbatim private text)
+    const financeNoteRaw = '今天跟面试官聊了月薪 45k 的方案，感觉有点烧脑。';
+    const finResp = await ctx.app.request('/api/ops/daily-notes', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ content: financeNoteRaw, sensitivity: 'auto', share_to_pet: true }),
+    });
+    expect(finResp.status).toBe(201);
+    const finJson = (await finResp.json()) as {
+      data: { pet_gate_action: string; snippet: { content: string } | null };
+    };
+    expect(finJson.data.pet_gate_action).toBe('abstracted');
+    expect(finJson.data.snippet).toBeTruthy();
+
+    // Verify NEITHER pet_snippets NOR pet system prompt contains ANY original private text
+    const allSnippetsAfterPriv = ctx.db.listPetSnippets(undefined, 50).map((s) => s.content).join('\n');
+    const petPromptAfterPriv = ctx.pet.buildPetSystemPrompt();
+    for (const forbiddenRaw of [
+      '张建国',
+      '房产过户',
+      '13812345678',
+      '朝阳区建国路88号',
+      '47.238.179.17',
+      'sk-privateleak1234567890',
+      '月薪 45k',
+      '45k',
+      '面试官',
+    ]) {
+      expect(allSnippetsAfterPriv).not.toContain(forbiddenRaw);
+      expect(petPromptAfterPriv).not.toContain(forbiddenRaw);
+    }
+
+    // 3) Custom redline added to `public-memory.md` takes effect immediately as single source of truth
+    const existingBoundary = ctx.vault.readMemory('public-memory.md');
+    ctx.vault.writeMemory(
+      'public-memory.md',
+      `${existingBoundary}\n- 禁止词：绝密代号凤凰\n`
+    );
+    const customRedlineResp = await ctx.app.request('/api/ops/daily-notes', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ content: '今天推进了绝密代号凤凰的上线准备。' }),
+    });
+    const customRedlineJson = (await customRedlineResp.json()) as {
+      data: { pet_gate_action: string; boundary_flags: string[] };
+    };
+    expect(customRedlineJson.data.pet_gate_action).toBe('blocked');
+    expect(customRedlineJson.data.boundary_flags).toContain('public_memory_redline:绝密代号凤凰');
+
+    // --- Acceptance (a): Ops records a shareable daily event -> sanitized -> Pet next diary uses it ---
+    // Mark earlier abstracted snippet used so the newest shareable event is picked next
+    for (const s of ctx.db.listPetSnippets(false, 50)) {
+      ctx.db.markPetSnippetUsed(s.id);
+    }
+    const shareableResp = await ctx.app.request('/api/ops/daily-notes', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        content: '今天主人修好了博客首屏卡顿并在 47.238.179.17 验证通过，奖励自己一碗番茄牛腩面',
+      }),
+    });
+    expect(shareableResp.status).toBe(201);
+    const shareableJson = (await shareableResp.json()) as {
+      data: { pet_gate_action: string; snippet: { id: string; content: string } | null };
+    };
+    expect(shareableJson.data.snippet).toBeTruthy();
+    expect(shareableJson.data.snippet!.content).toContain('番茄牛腩面');
+    expect(shareableJson.data.snippet!.content).not.toContain('47.238.179.17');
+
+    // Pet drafts its next diary (even if auto_publish: true is requested, boundary forces DRAFT-only!)
+    const triggerRes = await ctx.app.request('/api/pet/trigger-daily', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ platform: 'douyin', auto_publish: true }),
+    });
+    expect(triggerRes.status).toBe(201);
+    const triggerJson = (await triggerRes.json()) as {
+      data: {
+        post: { id: string; status: string; content: string };
+        review: { id: string; review_status: string; boundary_flags: string[] };
+        snippet_id: string | null;
+      };
+    };
+    expect(triggerJson.data.post.status).toBe('DRAFT'); // NO auto-publish!
+    expect(triggerJson.data.snippet_id).toBe(shareableJson.data.snippet!.id);
+    expect(triggerJson.data.post.content).toContain('番茄牛腩面');
+    expect(triggerJson.data.post.content).not.toContain('47.238.179.17');
+    expect(triggerJson.data.review.review_status).toBe('PENDING_OPS_REVIEW');
+    expect(triggerJson.data.review.boundary_flags).toEqual([]);
+
+    // --- Acceptance (b): Pet draft appears in Ops interface API -> Ops sees & comments (still DRAFT) ---
+    const opsDraftsRes = await ctx.app.request('/api/ops/pet-drafts', { headers: auth });
+    expect(opsDraftsRes.status).toBe(200);
+    const opsDraftsJson = (await opsDraftsRes.json()) as {
+      data: Array<{ post_id: string; review_status: string; content: string }>;
+    };
+    const foundDraft = opsDraftsJson.data.find((d) => d.post_id === triggerJson.data.post.id);
+    expect(foundDraft).toBeTruthy();
+    expect(foundDraft?.review_status).toBe('PENDING_OPS_REVIEW');
+
+    // Ops submits critique comment
+    const reviewRes = await ctx.app.request(
+      `/api/ops/pet-drafts/${triggerJson.data.post.id}/review`,
+      {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          status: 'OPS_APPROVED',
+          comment: '运维初审通过：脱敏彻底、无 IP 与隐私泄露、口吻自然，交主人终审。',
+        }),
+      }
+    );
+    expect(reviewRes.status).toBe(200);
+    const reviewJson = (await reviewRes.json()) as {
+      data: { review_status: string; ops_comment: string; post_status: string };
+    };
+    expect(reviewJson.data.review_status).toBe('OPS_APPROVED');
+    expect(reviewJson.data.ops_comment).toContain('脱敏彻底');
+    expect(reviewJson.data.post_status).toBe('DRAFT'); // Still DRAFT — never auto-published!
+
+    // Linked owner approval carries Ops's critique for owner final decision
+    const pendingApr = ctx.db
+      .listApprovals('PENDING')
+      .find((a) => a.payload.post_id === triggerJson.data.post.id);
+    expect(pendingApr).toBeTruthy();
+    expect((pendingApr?.payload.ops_review as { comment?: string })?.comment).toContain('脱敏彻底');
+
+    // Verify RuntimeEngine tool boundaries: Pet mode has NO Ops/approval tools; Ops mode has review tools
+    const seenTools: Record<string, string[]> = {};
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (role, input) => {
+      seenTools[role] = Object.keys(input.tools);
+      return { text: 'ok', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+    };
+    ctx.runtime.enqueueUserMessage({ sessionId: 'sess_pet', content: '打个招呼' });
+    ctx.runtime.enqueueUserMessage({ sessionId: 'sess_main', content: '检查草稿' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(seenTools.pet_social).toContain('list_pet_snippets');
+    expect(seenTools.pet_social).not.toContain('record_daily_note');
+    expect(seenTools.pet_social).not.toContain('list_pet_drafts');
+    expect(seenTools.pet_social).not.toContain('review_pet_draft');
+    expect(seenTools.pet_social).not.toContain('write_memory');
+    expect(seenTools.pet_social).not.toContain('exec_shell');
+
+    expect(seenTools.main_ops).toContain('record_daily_note');
+    expect(seenTools.main_ops).toContain('list_pet_drafts');
+    expect(seenTools.main_ops).toContain('review_pet_draft');
+  });
 });

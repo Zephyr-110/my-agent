@@ -9,8 +9,11 @@ import {
   EtckeeperRollbackBodySchema,
   LlmRoleSchema,
   LoginBodySchema,
+  OpsDailyNoteBodySchema,
   PatchSkillBodySchema,
+  type PetDraftReviewStatus,
   PutVaultFileBodySchema,
+  ReviewPetDraftBodySchema,
   SendMessageBodySchema,
   type SocialPlatform,
   TestProviderBodySchema,
@@ -32,6 +35,7 @@ import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import type { SkillRegistry } from '../persona/skills.js';
 import type { RuntimeEngine } from '../runtime/engine.js';
+import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
 import type { PasskeyService } from './passkey.js';
 import type { WsHub } from './ws-hub.js';
 
@@ -46,6 +50,7 @@ export interface BrainAppDeps {
   social: SocialAdapter;
   approvals: ApprovalService;
   pet: PetPersonaService;
+  opsPetBridge: OpsPetBridgeService;
   runtime: RuntimeEngine;
   passkey: PasskeyService;
   wsHub: WsHub;
@@ -635,6 +640,67 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     return c.json({ ok: true, data: res.status });
   });
 
+  // --- 2.4c Ops <-> Pet Governance Channel (Group 4 — Sanitization Gate & Draft Review) ---
+  app.post('/api/ops/daily-notes', async (c) => {
+    const parsed = OpsDailyNoteBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const result = await deps.opsPetBridge.recordOpsDailyNote({
+      content: parsed.data.content,
+      sensitivity: parsed.data.sensitivity,
+      shareToPet: parsed.data.share_to_pet,
+      sourceTag: 'ops_api',
+    });
+    return c.json({ ok: true, data: result }, 201);
+  });
+
+  app.get('/api/ops/pet-drafts', (c) => {
+    const status = c.req.query('status') as PetDraftReviewStatus | undefined;
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 50)));
+    const drafts = deps.opsPetBridge.listPetDraftsForOps(status || undefined, limit);
+    return c.json({ ok: true, data: drafts });
+  });
+
+  app.post('/api/ops/pet-drafts/:postId/review', async (c) => {
+    const postId = c.req.param('postId');
+    const parsed = ReviewPetDraftBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    const updated = deps.opsPetBridge.reviewPetDraft({
+      postId,
+      status: parsed.data.status,
+      comment: parsed.data.comment,
+      reviewer: 'ops_console',
+    });
+    if (!updated) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Pet draft review not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: updated });
+  });
+
+  app.post('/api/ops/pet-drafts/:postId/ai-review', async (c) => {
+    const postId = c.req.param('postId');
+    const updated = await deps.opsPetBridge.aiReviewPetDraft(postId);
+    if (!updated) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Pet draft review not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: updated });
+  });
+
   // --- 2.5 Vault & Skills ---
   app.get('/api/vault/files', (c) => {
     return c.json({
@@ -719,6 +785,11 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
     return c.json({ ok: true, data: deps.db.listSocialPosts(platform || undefined, 50) });
   });
 
+  app.get('/api/pet/reviews', (c) => {
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 50)));
+    return c.json({ ok: true, data: deps.db.listPetDraftReviews(undefined, limit) });
+  });
+
   app.post('/api/pet/trigger-daily', async (c) => {
     const parsed = TriggerDailyBodySchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) {
@@ -727,9 +798,10 @@ export function createBrainApp(deps: BrainAppDeps): Hono {
         400
       );
     }
+    // Group 4 Boundary: Channel only — NO auto-publish in this batch.
     const result = await deps.pet.draftDailyPost({
       platform: parsed.data.platform,
-      autoPublish: parsed.data.auto_publish,
+      autoPublish: false,
       hint: parsed.data.hint,
     });
     return c.json({ ok: true, data: result }, 201);

@@ -60,6 +60,13 @@ function formatToolActivity(tool: string): string {
     case 'draft_pet_promo':
     case 'draft_pet_daily':
       return '正在起草社媒文案…';
+    case 'record_daily_note':
+      return '正在记录日常并过脱敏关口…';
+    case 'list_pet_drafts':
+    case 'review_pet_draft':
+      return '正在运维过审宠物草稿…';
+    case 'list_pet_snippets':
+      return '正在翻看脱敏素材池…';
     case 'spawn_task':
       return '正在执行后台分身任务…';
     default:

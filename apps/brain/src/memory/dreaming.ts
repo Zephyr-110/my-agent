@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
-import { buildPetSliceFromWork } from './sanitizer.js';
+import { sanitizeOpsEventForPet } from './sanitizer.js';
 import type { VaultManager } from './vault.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
@@ -56,12 +56,15 @@ export async function runNightlyDreaming(params: {
   let summary = 'No new daily logs to consolidate.';
 
   if (combinedDaily.trim()) {
+    const publicBoundary = params.vault.readPublicBoundaryDoc().content;
+    const existingContents = new Set(
+      params.db.listPetSnippets(undefined, 50).map((s) => s.content.trim())
+    );
     let petSlices: string[] = [];
     if (params.llm && params.llm.hasConfiguredRole('memory_dream')) {
       try {
         const res = await params.llm.generateTextForRole('memory_dream', {
-          system:
-            'You are the nightly L4 Memory Dreamer. Consolidate daily logs. Output strict JSON: {"summary": string, "ops_note": string|null, "pet_slices": string[]}. Never include IPs, tokens, or secrets in pet_slices.',
+          system: `You are the nightly L4 Memory Dreamer. Consolidate daily logs. Output strict JSON: {"summary": string, "ops_note": string|null, "pet_slices": string[]}. Follow public-memory.md strictly; never include private life details, PII, IPs, tokens, or secrets in pet_slices.\n\nPublic Memory Boundary:\n${publicBoundary.slice(0, 2500)}`,
           prompt: combinedDaily.slice(0, 12_000),
         });
         const match = res.text.match(/\{[\s\S]*\}/);
@@ -92,10 +95,10 @@ export async function runNightlyDreaming(params: {
       const lines = combinedDaily
         .split(/\r?\n/)
         .filter((l) => l.trim().startsWith('- '))
-        .slice(-3);
+        .slice(-5);
       for (const l of lines) {
-        const slice = buildPetSliceFromWork(l.replace(/^-\s*(\[[^\]]+\]\s*)?/, ''));
-        if (slice) petSlices.push(slice);
+        const cleanLine = l.replace(/^-\s*(\[[^\]]+\]\s*)?/, '').trim();
+        if (cleanLine) petSlices.push(cleanLine);
       }
       if (summary === 'No new daily logs to consolidate.') {
         summary = `Consolidated ${lines.length} daily entries for ${today}.`;
@@ -103,9 +106,15 @@ export async function runNightlyDreaming(params: {
     }
 
     for (const rawSlice of petSlices) {
-      const safe = buildPetSliceFromWork(rawSlice);
-      if (safe) {
-        params.db.addPetSnippet({ sourceRef: `dream:${today}`, content: safe });
+      const gate = await sanitizeOpsEventForPet({
+        rawText: rawSlice,
+        sensitivity: 'auto',
+        publicBoundaryDoc: publicBoundary,
+        llm: params.llm,
+      });
+      if (gate.snippet && !existingContents.has(gate.snippet.trim())) {
+        params.db.addPetSnippet({ sourceRef: `dream:${today}`, content: gate.snippet });
+        existingContents.add(gate.snippet.trim());
         snippetsCreated += 1;
       }
     }

@@ -11,6 +11,8 @@ import type {
   MessageDto,
   MessageRole,
   OpsAuditLogDto,
+  PetDraftReviewDto,
+  PetDraftReviewStatus,
   PetSnippetDto,
   RiskLevel,
   SessionDto,
@@ -132,6 +134,24 @@ CREATE TABLE IF NOT EXISTS social_posts (
   published_at INTEGER,
   created_at   INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pet_draft_reviews (
+  id              TEXT PRIMARY KEY,
+  post_id         TEXT NOT NULL UNIQUE REFERENCES social_posts(id) ON DELETE CASCADE,
+  approval_id     TEXT REFERENCES approvals(id) ON DELETE SET NULL,
+  snippet_id      TEXT REFERENCES pet_snippets(id) ON DELETE SET NULL,
+  review_status   TEXT NOT NULL CHECK (
+    review_status IN ('PENDING_OPS_REVIEW', 'OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED')
+  ),
+  reviewer        TEXT NOT NULL DEFAULT 'ops',
+  ops_comment     TEXT,
+  boundary_flags  TEXT NOT NULL DEFAULT '[]',
+  reviewed_at     INTEGER,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_draft_reviews_status ON pet_draft_reviews(review_status, created_at);
 
 CREATE TABLE IF NOT EXISTS ops_audit_logs (
   id           TEXT PRIMARY KEY,
@@ -826,6 +846,142 @@ export class AgentDatabase {
           ? Number(row.published_at)
           : null,
       created_at: Number(row.created_at),
+    };
+  }
+
+  // --- Pet Draft Ops Reviews (Group 4: Pet -> Ops Review Channel) ---
+
+  createPetDraftReview(input: {
+    postId: string;
+    approvalId?: string | null;
+    snippetId?: string | null;
+    boundaryFlags?: string[];
+  }): PetDraftReviewDto {
+    const id = makeId('rev');
+    const now = nowMs();
+    this.sqlite
+      .prepare(
+        `INSERT INTO pet_draft_reviews (
+          id, post_id, approval_id, snippet_id, review_status, reviewer,
+          ops_comment, boundary_flags, reviewed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'PENDING_OPS_REVIEW', 'ops', NULL, ?, NULL, ?, ?)`
+      )
+      .run(
+        id,
+        input.postId,
+        input.approvalId ?? null,
+        input.snippetId ?? null,
+        JSON.stringify(input.boundaryFlags ?? []),
+        now,
+        now
+      );
+    return this.getPetDraftReviewByPostId(input.postId)!;
+  }
+
+  getPetDraftReviewByPostId(postId: string): PetDraftReviewDto | null {
+    const row = this.sqlite
+      .prepare(
+        `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content
+         FROM pet_draft_reviews r
+         JOIN social_posts p ON p.id = r.post_id
+         WHERE r.post_id = ?`
+      )
+      .get(postId) as Record<string, unknown> | undefined;
+    return row ? this.mapPetDraftReviewRow(row) : null;
+  }
+
+  listPetDraftReviews(status?: PetDraftReviewStatus, limit = 50): PetDraftReviewDto[] {
+    const rows = status
+      ? (this.sqlite
+          .prepare(
+            `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content
+             FROM pet_draft_reviews r
+             JOIN social_posts p ON p.id = r.post_id
+             WHERE r.review_status = ?
+             ORDER BY r.created_at DESC
+             LIMIT ?`
+          )
+          .all(status, limit) as Array<Record<string, unknown>>)
+      : (this.sqlite
+          .prepare(
+            `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content
+             FROM pet_draft_reviews r
+             JOIN social_posts p ON p.id = r.post_id
+             ORDER BY
+               CASE WHEN r.review_status = 'PENDING_OPS_REVIEW' THEN 0 ELSE 1 END,
+               r.created_at DESC
+             LIMIT ?`
+          )
+          .all(limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapPetDraftReviewRow(r));
+  }
+
+  submitPetDraftReview(input: {
+    postId: string;
+    status: Exclude<PetDraftReviewStatus, 'PENDING_OPS_REVIEW'>;
+    comment: string;
+    reviewer?: string;
+  }): PetDraftReviewDto | null {
+    const existing = this.getPetDraftReviewByPostId(input.postId);
+    if (!existing) return null;
+    const now = nowMs();
+    const reviewer = input.reviewer?.trim() || 'ops';
+    this.sqlite
+      .prepare(
+        `UPDATE pet_draft_reviews
+         SET review_status = ?, ops_comment = ?, reviewer = ?, reviewed_at = ?, updated_at = ?
+         WHERE post_id = ?`
+      )
+      .run(input.status, input.comment.trim(), reviewer, now, now, input.postId);
+
+    // Annotate linked owner approval payload with Ops review critique (NEVER auto-approves or auto-publishes!)
+    if (existing.approval_id) {
+      const apr = this.getApproval(existing.approval_id);
+      if (apr) {
+        const nextPayload = {
+          ...apr.payload,
+          ops_review: {
+            review_id: existing.id,
+            status: input.status,
+            reviewer,
+            comment: input.comment.trim(),
+            reviewed_at: now,
+          },
+        };
+        this.sqlite
+          .prepare('UPDATE approvals SET payload_json = ? WHERE id = ?')
+          .run(JSON.stringify(nextPayload), apr.id);
+      }
+    }
+
+    return this.getPetDraftReviewByPostId(input.postId);
+  }
+
+  private mapPetDraftReviewRow(row: Record<string, unknown>): PetDraftReviewDto {
+    let flags: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.boundary_flags || '[]'));
+      if (Array.isArray(parsed)) flags = parsed.map(String);
+    } catch {
+      flags = [];
+    }
+    return {
+      id: String(row.id),
+      post_id: String(row.post_id),
+      approval_id: row.approval_id ? String(row.approval_id) : null,
+      snippet_id: row.snippet_id ? String(row.snippet_id) : null,
+      platform: row.platform as SocialPlatform,
+      post_type: row.post_type as SocialPostType,
+      post_status: row.post_status as SocialPostStatus,
+      content: String(row.content),
+      review_status: row.review_status as PetDraftReviewStatus,
+      reviewer: String(row.reviewer || 'ops'),
+      ops_comment: row.ops_comment ? String(row.ops_comment) : null,
+      boundary_flags: flags,
+      reviewed_at:
+        row.reviewed_at !== null && row.reviewed_at !== undefined ? Number(row.reviewed_at) : null,
+      created_at: Number(row.created_at),
+      updated_at: Number(row.updated_at),
     };
   }
 

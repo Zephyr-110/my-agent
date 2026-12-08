@@ -12,6 +12,9 @@ import type {
   LlmRoleRouteDto,
   MessageDto,
   OpsAuditLogDto,
+  OpsDailyNoteResultDto,
+  PetDraftReviewDto,
+  PetDraftReviewStatus,
   PetSnippetDto,
   SessionDto,
   SessionKind,
@@ -301,6 +304,42 @@ export const api = {
 
   runBackupNow(): Promise<BackupStatusDto> {
     return request('/api/ops/backup/run', { method: 'POST' });
+  },
+
+  recordOpsDailyNote(body: {
+    content: string;
+    sensitivity?: 'auto' | 'public_ok' | 'private';
+    share_to_pet?: boolean;
+  }): Promise<OpsDailyNoteResultDto> {
+    return request('/api/ops/daily-notes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  listOpsPetDrafts(status?: PetDraftReviewStatus): Promise<PetDraftReviewDto[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return request(`/api/ops/pet-drafts${qs}`);
+  },
+
+  reviewPetDraft(
+    postId: string,
+    body: { status: 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED'; comment: string }
+  ): Promise<PetDraftReviewDto> {
+    return request(`/api/ops/pet-drafts/${encodeURIComponent(postId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  aiReviewPetDraft(postId: string): Promise<PetDraftReviewDto> {
+    return request(`/api/ops/pet-drafts/${encodeURIComponent(postId)}/ai-review`, {
+      method: 'POST',
+    });
+  },
+
+  listPetReviews(): Promise<PetDraftReviewDto[]> {
+    return request('/api/pet/reviews');
   },
 
   listVaultFiles(): Promise<{ files: VaultFileEntry[]; skills: SkillMeta[] }> {

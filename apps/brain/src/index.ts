@@ -24,6 +24,7 @@ import { PetPersonaService } from './persona/pet.js';
 import { SkillRegistry } from './persona/skills.js';
 import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler } from './runtime/heartbeat.js';
+import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
 import { makeId } from './utils/id.js';
 
 export interface BrainRuntimeContext extends BrainAppDeps {
@@ -48,11 +49,13 @@ export function bootstrapBrain(
   const social = new SocialAdapter(config);
   const hand = customHand ?? new HandClient(config, db, wsHub);
   const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
-  const pet = new PetPersonaService(db, vault, skills, llm, approvals, social);
+  const pet = new PetPersonaService(db, vault, skills, llm, approvals, social, wsHub);
+  const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
   const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub, {
     mainMaxSteps: config.mainMaxSteps,
     subagentMaxSteps: config.subagentMaxSteps,
     handHmacSecret: config.handHmacSecret,
+    opsPetBridge,
   });
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
@@ -80,6 +83,7 @@ export function bootstrapBrain(
     social,
     approvals,
     pet,
+    opsPetBridge,
     runtime,
     passkey,
     wsHub,

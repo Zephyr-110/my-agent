@@ -10,10 +10,11 @@ import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
 import { maybeCompactSession } from '../memory/compaction.js';
 import type { AgentDatabase, TaskRecord } from '../memory/db.js';
-import { buildPetSliceFromWork } from '../memory/sanitizer.js';
+import { sanitizeOpsEventForPet } from '../memory/sanitizer.js';
 import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
+import type { OpsPetBridgeService } from './ops-pet-bridge.js';
 
 const DEFAULT_MAIN_MAX_STEPS = 30;
 const DEFAULT_SUBAGENT_MAX_STEPS = 50;
@@ -29,6 +30,7 @@ export interface RuntimeEngineOptions {
   mainMaxSteps?: number;
   subagentMaxSteps?: number;
   handHmacSecret?: string;
+  opsPetBridge?: OpsPetBridgeService;
 }
 
 export function computeToolCallSignature(
@@ -143,6 +145,7 @@ export class RuntimeEngine {
   private readonly mainMaxSteps: number;
   private readonly subagentMaxSteps: number;
   private readonly handHmacFp: string;
+  private readonly opsPetBridge?: OpsPetBridgeService;
 
   constructor(
     private readonly db: AgentDatabase,
@@ -160,6 +163,7 @@ export class RuntimeEngine {
     this.handHmacFp = options.handHmacSecret
       ? hmacSecretFingerprint(options.handHmacSecret)
       : 'unknown';
+    this.opsPetBridge = options.opsPetBridge;
     this.approvals.setTaskResumeHandler((input) => this.resumeTaskAfterApproval(input));
   }
 
@@ -756,11 +760,17 @@ export class RuntimeEngine {
             finalStatus === 'FAILED' ? 'Failed due to tool errors' : 'Completed'
           );
 
-          // Feed sanitized work snippet to electronic pet pool & run L2 compaction check
+          // Feed sanitized work snippet to electronic pet pool via Sanitization Gate (NEVER raw copy!)
           if (finalStatus === 'COMPLETED' && !isPetMode && finalText.length > 20) {
-            const snippet = buildPetSliceFromWork(`${task.goal} -> ${finalText.slice(0, 140)}`);
-            if (snippet) {
-              this.db.addPetSnippet({ sourceRef: `task:${task.id}`, content: snippet });
+            const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
+            const gate = await sanitizeOpsEventForPet({
+              rawText: `${task.goal} -> ${finalText.slice(0, 140)}`,
+              sensitivity: 'auto',
+              publicBoundaryDoc: boundaryDoc,
+              llm: this.llm,
+            });
+            if (gate.snippet) {
+              this.db.addPetSnippet({ sourceRef: `task:${task.id}`, content: gate.snippet });
             }
           }
           void maybeCompactSession({
@@ -1217,13 +1227,13 @@ export class RuntimeEngine {
       (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>
     > = {};
 
-    // L3 Memory read tool (available in both modes, physically directory-isolated in pet mode)
+    // L3 Memory read tool (available in both modes, physically allowlist-isolated to public layer in pet mode)
     tools.read_memory = tool({
       description: isPetMode
-        ? 'Read a markdown file from memories/ (persona/, profile/, daily/ only).'
+        ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
         : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md, profile/freelance-card.md).',
       inputSchema: z.object({
-        path: z.string().describe('Relative path under memories/, e.g. ops/server-baseline.md'),
+        path: z.string().describe('Relative path under memories/, e.g. public-memory.md or persona/voice-notes.md'),
       }),
     });
     executors.read_memory = async (input) => {
@@ -1232,8 +1242,22 @@ export class RuntimeEngine {
     };
 
     if (isPetMode) {
+      tools.list_pet_snippets = tool({
+        description:
+          'Read sanitized daily life/work snippets from pet_snippets (the ONLY permitted feed from Ops).',
+        inputSchema: z.object({
+          unused_only: z.boolean().optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+        }),
+      });
+      executors.list_pet_snippets = async (input) => {
+        const usedFilter = input.unused_only === true ? false : undefined;
+        return this.db.listPetSnippets(usedFilter, Number(input.limit ?? 10));
+      };
+
       tools.draft_pet_daily = tool({
-        description: 'Draft an electronic pet daily slice post for X or Douyin.',
+        description:
+          'Draft an electronic pet daily slice post for X or Douyin from sanitized pet_snippets and submit to Ops review + owner approval (no auto-publish).',
         inputSchema: z.object({
           platform: z.enum(['x', 'douyin']).default('x'),
           hint: z.string().optional(),
@@ -1242,14 +1266,22 @@ export class RuntimeEngine {
       executors.draft_pet_daily = async (input) => {
         const res = await this.pet.draftDailyPost({
           platform: (input.platform as 'x' | 'douyin') ?? 'x',
+          autoPublish: false,
           hint: typeof input.hint === 'string' ? input.hint : undefined,
         });
-        return { post_id: res.post.id, approval_id: res.approval?.id, content: res.post.content };
+        return {
+          post_id: res.post.id,
+          review_id: res.review.id,
+          review_status: res.review.review_status,
+          approval_id: res.approval?.id,
+          snippet_id: res.snippet_id,
+          content: res.post.content,
+        };
       };
 
       tools.draft_pet_promo = tool({
         description:
-          'Draft a dialogue-triggered "roast owner + promote freelance" soft-ad post and submit to approvals.',
+          'Draft a dialogue-triggered "roast owner + promote freelance" soft-ad post and submit to Ops review + owner approval.',
         inputSchema: z.object({
           platform: z.enum(['x', 'douyin']).default('x'),
           instruction: z.string(),
@@ -1261,7 +1293,13 @@ export class RuntimeEngine {
           userInstruction: String(input.instruction),
           taskId: task.id,
         });
-        return { post_id: res.post.id, approval_id: res.approval.id, content: res.post.content };
+        return {
+          post_id: res.post.id,
+          review_id: res.review.id,
+          review_status: res.review.review_status,
+          approval_id: res.approval.id,
+          content: res.post.content,
+        };
       };
 
       return { tools, executors };
@@ -1344,9 +1382,97 @@ export class RuntimeEngine {
       }),
     });
     executors.write_memory = async (input) => {
-      this.vault.writeMemory(String(input.path), String(input.content), { petMode: false });
-      return { ok: true, path: input.path };
+      const relPath = String(input.path);
+      const content = String(input.content);
+      this.vault.writeMemory(relPath, content, { petMode: false });
+
+      // If Ops writes a daily log file, route its latest bullet entry through the Sanitization Gate
+      const cleanRel = relPath.replace(/^memories\//, '').replace(/\\/g, '/');
+      if (cleanRel.startsWith('daily/') && this.opsPetBridge) {
+        const lastBullet = content
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.startsWith('- '))
+          .pop();
+        if (lastBullet) {
+          const cleanLine = lastBullet.replace(/^-\s*(\[[^\]]+\]\s*)?/, '').trim();
+          const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
+          const gate = await sanitizeOpsEventForPet({
+            rawText: cleanLine,
+            sensitivity: 'auto',
+            publicBoundaryDoc: boundaryDoc,
+            llm: this.llm,
+          });
+          if (gate.snippet) {
+            this.db.addPetSnippet({ sourceRef: `ops_daily:${cleanRel}`, content: gate.snippet });
+          }
+        }
+      }
+      return { ok: true, path: relPath };
     };
+
+    if (this.opsPetBridge) {
+      const bridge = this.opsPetBridge;
+      tools.record_daily_note = tool({
+        description:
+          'Record a user daily event in Ops memory (memories/daily/YYYY-MM-DD.md) and pass it through the public-memory.md Sanitization Gate so Pet can use the sanitized version in its next diary (private notes are blocked/abstracted and never copied verbatim).',
+        inputSchema: z.object({
+          content: z.string().min(1).describe('The daily event or note to record'),
+          sensitivity: z.enum(['auto', 'public_ok', 'private']).default('auto'),
+          share_to_pet: z.boolean().default(true),
+        }),
+      });
+      executors.record_daily_note = async (input) => {
+        return bridge.recordOpsDailyNote({
+          content: String(input.content),
+          sensitivity: (input.sensitivity as 'auto' | 'public_ok' | 'private') ?? 'auto',
+          shareToPet: input.share_to_pet !== false,
+          sourceTag: `ops_tool:${task.id}`,
+        });
+      };
+
+      tools.list_pet_drafts = tool({
+        description:
+          'List Pet social drafts awaiting Ops calm-persona review (includes objective boundary probe flags).',
+        inputSchema: z.object({
+          status: z
+            .enum(['PENDING_OPS_REVIEW', 'OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED'])
+            .optional(),
+          limit: z.number().int().min(1).max(30).optional(),
+        }),
+      });
+      executors.list_pet_drafts = async (input) => {
+        return bridge.listPetDraftsForOps(
+          input.status as
+            | 'PENDING_OPS_REVIEW'
+            | 'OPS_APPROVED'
+            | 'OPS_NEEDS_REVISION'
+            | 'OPS_REJECTED'
+            | undefined,
+          Number(input.limit ?? 20)
+        );
+      };
+
+      tools.review_pet_draft = tool({
+        description:
+          'Submit an Ops review verdict and critique comment on a Pet draft (governed by public-memory.md; NEVER auto-publishes—owner still gives final publishing approval).',
+        inputSchema: z.object({
+          post_id: z.string().describe('The social_posts ID of the Pet draft'),
+          status: z.enum(['OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED']),
+          comment: z.string().min(1).describe('Calm-persona review critique and boundary notes'),
+        }),
+      });
+      executors.review_pet_draft = async (input) => {
+        const updated = bridge.reviewPetDraft({
+          postId: String(input.post_id),
+          status: input.status as 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED',
+          comment: String(input.comment),
+          reviewer: 'ops_agent',
+        });
+        if (!updated) throw new Error(`Pet draft "${String(input.post_id)}" not found`);
+        return updated;
+      };
+    }
 
     tools.search_sessions = tool({
       description:

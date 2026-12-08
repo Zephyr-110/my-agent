@@ -331,6 +331,39 @@ export function ApprovalsView({
                           </div>
                         )}
 
+                        {typeof item.payload.ops_review === 'object' &&
+                          item.payload.ops_review !== null &&
+                          !Array.isArray(item.payload.ops_review) && (() => {
+                            const rev = item.payload.ops_review as {
+                              status?: string;
+                              comment?: string;
+                              reviewer?: string;
+                            };
+                            const tone =
+                              rev.status === 'OPS_APPROVED'
+                                ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+                                : rev.status === 'OPS_REJECTED'
+                                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                                  : 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]';
+                            const label =
+                              rev.status === 'OPS_APPROVED'
+                                ? '运维初审通过'
+                                : rev.status === 'OPS_REJECTED'
+                                  ? '运维建议拦截'
+                                  : '运维建议修改';
+                            return (
+                              <div className={`rounded-xl border px-3 py-2 text-xs space-y-0.5 ${tone}`}>
+                                <div className="font-semibold">
+                                  {label}
+                                  {rev.reviewer ? `（${rev.reviewer}）` : ''}
+                                </div>
+                                {rev.comment && (
+                                  <div className="text-[var(--text-primary)]">{rev.comment}</div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
                         {isEditing ? (
                           <textarea
                             rows={4}

@@ -5,7 +5,20 @@ import { todayDateString, yesterdayDateString } from '../utils/id.js';
 
 const INDEX_MAX_LINES = 200;
 
-const PET_FORBIDDEN_PREFIXES = ['ops/', 'projects/', 'ops', 'projects'];
+/**
+ * IRON RULE (Group 4 — Zero Direct Connection):
+ * Pet mode uses a strict ALLOWLIST of public-layer files ONLY.
+ * Raw operational/personal memory (`SOUL.md`, `USER.md`, `HEARTBEAT.md`, `INDEX.md`,
+ * `daily/*`, `ops/*`, `projects/*`) is PHYSICALLY UNREACHABLE when `petMode: true`.
+ */
+const PET_ALLOWED_EXACT_FILES = new Set(['PET_SOUL.md', 'public-memory.md']);
+const PET_ALLOWED_PREFIXES = ['persona/', 'profile/'];
+
+export function isPetAllowedMemoryPath(relMemoryPath: string): boolean {
+  const clean = relMemoryPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (PET_ALLOWED_EXACT_FILES.has(clean)) return true;
+  return PET_ALLOWED_PREFIXES.some((prefix) => clean.startsWith(prefix) && clean.length > prefix.length);
+}
 
 const DEFAULT_MEMORY_FILES: Record<string, string> = {
   'SOUL.md': `# SOUL — 冷血内核（主机管家 & 个人异步助手）
@@ -120,6 +133,24 @@ const DEFAULT_MEMORY_FILES: Record<string, string> = {
 - 合作方式：MVP 快速落地 / 独立工具定制 / AI 工作流改造
 - 联系引导：私信或评论区留言需求背景与预期周期
 `,
+  'public-memory.md': `# 公开记忆边界（单一权威标准）
+
+> 注：本文件仅在全新数据目录初始化时生成默认模板；若主机上已存在 \`public-memory.md\`，以主机现存版本为唯一准绳。
+
+## 可以发（经脱敏过滤层进入 pet_snippets 后）
+- 主人日常写代码、调 bug、优化性能、折腾 2C4G 小服务器的轻松生活化切片
+- 非敏感的饮食、作息、咖啡、熬夜吐槽等日常体感
+- 经脱敏后的技术心得与工具体验（不含真实 IP、域名后台与内部接口）
+- 对外接单能力介绍（仅限 \`profile/freelance-card.md\` 已公开内容）
+
+## 打死不发（严格禁止）
+- 任何真实 IP、内网主机名、SSH 路径、\`/etc/my-agent/\`、\`/api/ops\`、审批接口、端口号
+- 任何 API Key、Token、密码、\`brain.env\`、\`hand.toml\`、Cookie、私钥
+- 主人及他人的真实姓名、手机号、身份证号、银行卡号、家庭住址、微信号、邮箱
+- 真实薪资、存款、负债、赔偿金额、合同报价、客户机密与未公开商业信息
+- 隐私病历、家庭矛盾、亲密关系冲突及任何标记为「私密 / 保密 / 别发 / 不要公开」的内容
+- 抖音平台红线：政治敏感、医疗/理财绝对化承诺（如稳赚不赔、包治百病）、违法违规或翻墙代理售卖引导、人肉网暴信息
+`,
 };
 
 const DEFAULT_SKILLS: Record<string, string> = {
@@ -224,11 +255,29 @@ export class VaultManager {
   private assertNotPetForbidden(relMemoryPath: string, isPetMode: boolean): void {
     if (!isPetMode) return;
     const clean = relMemoryPath.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (PET_FORBIDDEN_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(prefix))) {
+    if (!isPetAllowedMemoryPath(clean)) {
       throw new Error(
-        `Physical directory isolation: pet mode is forbidden from accessing "${clean}"`
+        `Physical directory isolation: pet mode is restricted to public memory layer and forbidden from accessing "${clean}"`
       );
     }
+  }
+
+  /**
+   * Loads `public-memory.md` (single source of truth for public boundaries & Douyin redlines).
+   * Checks `memories/public-memory.md` first, falling back to `memories/persona/public-memory.md`.
+   */
+  readPublicBoundaryDoc(): { path: string | null; content: string } {
+    for (const candidate of ['public-memory.md', 'persona/public-memory.md']) {
+      try {
+        const content = this.readMemory(candidate, { petMode: true }).trim();
+        if (content) {
+          return { path: `memories/${candidate}`, content };
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    return { path: null, content: '' };
   }
 
   readVaultFile(vaultPath: string, opts: { petMode?: boolean } = {}): string {
@@ -359,7 +408,11 @@ export class VaultManager {
 
   /**
    * Builds L1 fixed prompt context + L2 today/yesterday daily logs.
-   * Respects physical isolation when `petMode` is true.
+   *
+   * IRON RULE (Group 4):
+   * When `petMode` is true, ONLY public-layer files (`PET_SOUL.md`, `public-memory.md`,
+   * `persona/voice-notes.md`, `profile/freelance-card.md`) are loaded.
+   * Raw `USER.md`, `SOUL.md`, `HEARTBEAT.md`, `INDEX.md`, and `daily/*.md` are NEVER injected.
    */
   assembleMemoryPrompt(opts: { petMode: boolean }): string {
     const sections: string[] = [];
@@ -372,7 +425,25 @@ export class VaultManager {
       }
     };
 
-    const soul = readSafe(opts.petMode ? 'PET_SOUL.md' : 'SOUL.md');
+    if (opts.petMode) {
+      const petSoul = readSafe('PET_SOUL.md');
+      if (petSoul) sections.push(petSoul);
+
+      const boundary = this.readPublicBoundaryDoc();
+      if (boundary.content) {
+        sections.push(`## Public Memory Boundary (${boundary.path})\n${boundary.content}`);
+      }
+
+      const voiceNotes = readSafe('persona/voice-notes.md');
+      if (voiceNotes) sections.push(voiceNotes);
+
+      const freelanceCard = readSafe('profile/freelance-card.md');
+      if (freelanceCard) sections.push(freelanceCard);
+
+      return sections.join('\n\n---\n\n');
+    }
+
+    const soul = readSafe('SOUL.md');
     if (soul) sections.push(soul);
 
     const user = readSafe('USER.md');
@@ -380,20 +451,12 @@ export class VaultManager {
 
     const index = readSafe('INDEX.md');
     if (index) {
-      const filteredIndex = opts.petMode
-        ? index
-            .split(/\r?\n/)
-            .filter((line) => !line.includes('ops/') && !line.includes('projects/'))
-            .slice(0, INDEX_MAX_LINES)
-            .join('\n')
-        : index.split(/\r?\n/).slice(0, INDEX_MAX_LINES).join('\n');
-      sections.push(`## L1 Vault Index\n${filteredIndex}`);
+      const cappedIndex = index.split(/\r?\n/).slice(0, INDEX_MAX_LINES).join('\n');
+      sections.push(`## L1 Vault Index\n${cappedIndex}`);
     }
 
-    if (!opts.petMode) {
-      const heartbeat = readSafe('HEARTBEAT.md');
-      if (heartbeat) sections.push(heartbeat);
-    }
+    const heartbeat = readSafe('HEARTBEAT.md');
+    if (heartbeat) sections.push(heartbeat);
 
     const today = readSafe(`daily/${todayDateString()}.md`);
     if (today) sections.push(`## L2 Today Daily Log (${todayDateString()})\n${today}`);

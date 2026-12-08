@@ -82,6 +82,18 @@ export const WsPongEventSchema = z.object({
   }),
 });
 
+export const WsPetDraftSubmittedEventSchema = z.object({
+  type: z.literal('pet.draft_submitted'),
+  payload: z.object({
+    post_id: z.string(),
+    review_id: z.string(),
+    platform: z.enum(['x', 'douyin']),
+    post_type: z.enum(['daily', 'promo', 'reply']),
+    preview: z.string(),
+    boundary_flags: z.array(z.string()),
+  }),
+});
+
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsChatDeltaEventSchema,
   WsChatToolCallEventSchema,
@@ -89,6 +101,7 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsApprovalCreatedEventSchema,
   WsOpsShellOutputEventSchema,
   WsOpsMetricsEventSchema,
+  WsPetDraftSubmittedEventSchema,
   WsPongEventSchema,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEventSchema>;

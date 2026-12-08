@@ -52,6 +52,11 @@ function describeVaultFile(vaultPath: string): FriendlyDocMeta {
       desc: '毛绒绒电子宠物的性格特点与社媒表达边界',
       tag: '人设',
     },
+    'public-memory.md': {
+      title: '公开记忆边界（单一标准）',
+      desc: '什么能发、什么打死不发（含抖音红线），脱敏关口唯一依据',
+      tag: '红线',
+    },
     'USER.md': {
       title: '主人偏好档案',
       desc: '回复风格、技术栈习惯与长期协作偏好',
