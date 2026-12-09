@@ -36,6 +36,10 @@ import type { AgentDatabase } from '../memory/db.js';
 import { runNightlyDreaming } from '../memory/dreaming.js';
 import type { VaultManager } from '../memory/vault.js';
 import { UploadError, type UploadService } from '../media/uploads.js';
+import {
+  PET_BACKGROUND_UPLOAD_POLICY,
+  PET_BACKGROUND_UPLOAD_PURPOSE,
+} from '../persona/background-upload-policy.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import type { SkillRegistry } from '../persona/skills.js';
 import type { RuntimeEngine } from '../runtime/engine.js';
@@ -129,6 +133,7 @@ function summarizeUserAgent(ua: string | undefined): string {
 }
 
 export function createBrainApp(deps: BrainAppDeps): Hono {
+  deps.uploads.registerPolicy(PET_BACKGROUND_UPLOAD_PURPOSE, PET_BACKGROUND_UPLOAD_POLICY);
   const app = new Hono();
   const startedAt = Date.now();
   const allowedOrigins = buildAllowedOriginSet(deps.config);

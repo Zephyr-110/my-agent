@@ -4,8 +4,6 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
   UPLOAD_DISK_MAX_USED_PCT,
-  UPLOAD_MAX_BACKGROUND_BYTES,
-  UPLOAD_MAX_CUSTOM_BACKGROUNDS,
   UPLOAD_MAX_FILE_BYTES,
   UPLOAD_MAX_IMAGE_BYTES,
   UPLOAD_MAX_VIDEO_BYTES,
@@ -128,9 +126,41 @@ function sanitizeSegment(raw: string): string {
   return clean || 'general';
 }
 
+export interface UploadPolicyErrorSpec {
+  status: 400 | 404 | 413 | 415 | 416 | 507;
+  code: string;
+  message: string;
+}
+
+export interface UploadStoragePathContext {
+  uploadId: string;
+  ext: string;
+  today: string;
+  sessionSegment: string;
+  purpose: UploadPurpose;
+}
+
+export interface UploadPurposePolicy {
+  allowedKinds?: readonly UploadKind[];
+  allowedExtensions?: readonly string[];
+  maxBytesByKind?: Partial<Record<UploadKind, number>>;
+  unsupportedTypeError?: UploadPolicyErrorSpec;
+  maxCount?: number;
+  maxCountError?: UploadPolicyErrorSpec;
+  buildRelPath?: (ctx: UploadStoragePathContext) => string;
+}
+
+const DEFAULT_ALLOWED_KINDS: readonly UploadKind[] = ['image', 'video', 'file'];
+
+const DEFAULT_MAX_BYTES_BY_KIND: Record<UploadKind, number> = {
+  image: UPLOAD_MAX_IMAGE_BYTES,
+  video: UPLOAD_MAX_VIDEO_BYTES,
+  file: UPLOAD_MAX_FILE_BYTES,
+};
+
 function classifyByExtension(
   filename: string,
-  purpose: UploadPurpose
+  policy?: UploadPurposePolicy
 ): { ext: string; kind: UploadKind; fallbackMime: string; maxBytes: number } {
   const ext = path.extname(filename).toLowerCase();
   if (!ext) {
@@ -143,37 +173,37 @@ function classifyByExtension(
       `出于安全策略，禁止上传 ${ext} 类型文件（不允许 SVG、HTML、脚本与可执行程序）。`
     );
   }
+
+  let matched: { kind: UploadKind; fallbackMime: string } | null = null;
   if (ext in IMAGE_EXTENSIONS) {
+    matched = { kind: 'image', fallbackMime: IMAGE_EXTENSIONS[ext]! };
+  } else if (ext in VIDEO_EXTENSIONS) {
+    matched = { kind: 'video', fallbackMime: VIDEO_EXTENSIONS[ext]! };
+  } else if (ext in FILE_EXTENSIONS) {
+    matched = { kind: 'file', fallbackMime: FILE_EXTENSIONS[ext]! };
+  }
+
+  const allowedKinds = policy?.allowedKinds ?? DEFAULT_ALLOWED_KINDS;
+  const extAllowed = !policy?.allowedExtensions || policy.allowedExtensions.includes(ext);
+  if (matched && allowedKinds.includes(matched.kind) && extAllowed) {
+    const maxBytes =
+      policy?.maxBytesByKind?.[matched.kind] ?? DEFAULT_MAX_BYTES_BY_KIND[matched.kind];
     return {
       ext,
-      kind: 'image',
-      fallbackMime: IMAGE_EXTENSIONS[ext]!,
-      maxBytes: purpose === 'pet_background' ? UPLOAD_MAX_BACKGROUND_BYTES : UPLOAD_MAX_IMAGE_BYTES,
+      kind: matched.kind,
+      fallbackMime: matched.fallbackMime,
+      maxBytes,
     };
   }
-  if (purpose === 'pet_background') {
+
+  if (policy?.unsupportedTypeError) {
     throw new UploadError(
-      415,
-      'UNSUPPORTED_BACKGROUND_TYPE',
-      '自定义宠物背景仅支持静态图或动图（jpg / png / webp / gif / apng，禁止 svg）。'
+      policy.unsupportedTypeError.status,
+      policy.unsupportedTypeError.code,
+      policy.unsupportedTypeError.message
     );
   }
-  if (ext in VIDEO_EXTENSIONS) {
-    return {
-      ext,
-      kind: 'video',
-      fallbackMime: VIDEO_EXTENSIONS[ext]!,
-      maxBytes: UPLOAD_MAX_VIDEO_BYTES,
-    };
-  }
-  if (ext in FILE_EXTENSIONS) {
-    return {
-      ext,
-      kind: 'file',
-      fallbackMime: FILE_EXTENSIONS[ext]!,
-      maxBytes: UPLOAD_MAX_FILE_BYTES,
-    };
-  }
+
   throw new UploadError(
     415,
     'UNSUPPORTED_FILE_TYPE',
@@ -433,11 +463,29 @@ function encodeContentDisposition(disposition: 'inline' | 'attachment', filename
 }
 
 export class UploadService {
+  private readonly policies = new Map<UploadPurpose, UploadPurposePolicy>();
+
   constructor(
     private readonly config: BrainConfig,
-    private readonly db: AgentDatabase
+    private readonly db: AgentDatabase,
+    initialPolicies?: Partial<Record<UploadPurpose, UploadPurposePolicy>>
   ) {
     fs.mkdirSync(this.config.uploadsDir, { recursive: true });
+    if (initialPolicies) {
+      for (const [purpose, policy] of Object.entries(initialPolicies)) {
+        if (policy) {
+          this.policies.set(purpose as UploadPurpose, policy);
+        }
+      }
+    }
+  }
+
+  registerPolicy(purpose: UploadPurpose, policy: UploadPurposePolicy): void {
+    this.policies.set(purpose, policy);
+  }
+
+  getPolicy(purpose: UploadPurpose): UploadPurposePolicy | undefined {
+    return this.policies.get(purpose);
   }
 
   /**
@@ -488,14 +536,16 @@ export class UploadService {
   }): Promise<UploadDto> {
     this.checkDiskSpaceGuard();
 
-    if (input.purpose === 'pet_background') {
-      const existingBgCount = this.db.countUploads('pet_background');
-      if (existingBgCount >= UPLOAD_MAX_CUSTOM_BACKGROUNDS) {
-        throw new UploadError(
-          400,
-          'MAX_BACKGROUNDS_REACHED',
-          `最多保留 ${UPLOAD_MAX_CUSTOM_BACKGROUNDS} 张自定义背景，请先删除旧背景后再上传。`
-        );
+    const policy = this.policies.get(input.purpose);
+    if (policy?.maxCount !== undefined) {
+      const existingCount = this.db.countUploads(input.purpose);
+      if (existingCount >= policy.maxCount) {
+        const errSpec = policy.maxCountError ?? {
+          status: 400 as const,
+          code: 'MAX_UPLOADS_REACHED',
+          message: `已达到上传数量上限（${policy.maxCount}），请先清理旧文件后再上传。`,
+        };
+        throw new UploadError(errSpec.status, errSpec.code, errSpec.message);
       }
     }
 
@@ -531,7 +581,7 @@ export class UploadService {
     const declaredLen = input.contentLengthHeader ? Number(input.contentLengthHeader) : NaN;
     let preClassified: ReturnType<typeof classifyByExtension> | null = null;
     if (initialRawName) {
-      preClassified = classifyByExtension(sanitizeOriginalFilename(initialRawName), input.purpose);
+      preClassified = classifyByExtension(sanitizeOriginalFilename(initialRawName), policy);
       if (Number.isFinite(declaredLen) && declaredLen > 0) {
         const overhead = boundary ? 4096 : 0;
         if (declaredLen - overhead > preClassified.maxBytes) {
@@ -633,7 +683,7 @@ export class UploadService {
               const afterHdr = carry.subarray(sepIdx + 4);
               if (partFilename) {
                 resolvedFilename = sanitizeOriginalFilename(partFilename);
-                classified = classifyByExtension(resolvedFilename, input.purpose);
+                classified = classifyByExtension(resolvedFilename, policy);
                 carry = afterHdr;
                 state = 'body';
                 break;
@@ -686,10 +736,16 @@ export class UploadService {
 
       const sha256 = hasher.digest('hex');
       const today = new Date().toISOString().slice(0, 10);
-      const relPath =
-        input.purpose === 'pet_background'
-          ? `backgrounds/${uploadId}${classified.ext}`
-          : `chat/${today}/${sanitizeSegment(input.sessionId || 'general')}/${uploadId}${classified.ext}`;
+      const sessionSegment = sanitizeSegment(input.sessionId || 'general');
+      const relPath = policy?.buildRelPath
+        ? policy.buildRelPath({
+            uploadId,
+            ext: classified.ext,
+            today,
+            sessionSegment,
+            purpose: input.purpose,
+          })
+        : `chat/${today}/${sessionSegment}/${uploadId}${classified.ext}`;
 
       const finalAbs = this.resolveAbsolutePath(relPath);
       fs.mkdirSync(path.dirname(finalAbs), { recursive: true });
