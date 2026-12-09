@@ -1122,7 +1122,7 @@ export function SettingsView({
                     宠物面内容区背景
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                    仅在宠物面（营业模式聊天页与「抠抠营业台」）内容区底层生效，刷新后自动记住；运维面永远保持纯色深底不受影响。
+                    仅在宠物面（营业模式聊天页与「宠物」页）内容区底层生效，刷新后自动记住；运维面永远保持纯色深底不受影响。
                   </p>
                 </div>
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
@@ -1132,7 +1132,7 @@ export function SettingsView({
 
               {!isPetTheme && (
                 <div className="rounded-[var(--radius-control)] bg-[var(--primary-soft)] border border-[var(--primary-border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
-                  当前正处于运维深色面；背景已保存，切回宠物面对话页或「抠抠营业台」后立即呈现。下方可直接实时预览效果。
+                  当前正处于运维深色面；背景已保存，切回宠物面对话页或「宠物」页后立即呈现。下方可直接实时预览效果。
                 </div>
               )}
 

@@ -15,6 +15,7 @@ import { ChatView } from './components/ChatView';
 import { LoginGate } from './components/LoginGate';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
+import { PetView } from './components/PetView';
 import { type SettingsSection, SettingsView } from './components/SettingsView';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
@@ -29,6 +30,7 @@ import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
   buildCanonicalPath,
   parseDeepLink,
+  type PetSubTab,
   syncBrowserPath,
   type TabKey,
 } from './lib/routes';
@@ -130,6 +132,7 @@ export function App() {
   // Dual persona mode state (single source of truth for data-theme="pet" | "ops")
   const [activeChatSessionId, setActiveChatSessionId] = useState(initialRoute.sessionId ?? '');
   const [chatMode, setChatMode] = useState<'main' | 'pet'>('pet');
+  const [petSubTab, setPetSubTab] = useState<PetSubTab>(initialRoute.petSubTab ?? 'social');
   const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>(
     initialRoute.vaultSubTab === 'skills' ? 'skills' : 'vault'
   );
@@ -170,9 +173,7 @@ export function App() {
           ? chatMode === 'pet'
             ? 'pet'
             : 'ops'
-          : tab === 'vault' && vaultSubTab === 'pet'
-            ? 'pet'
-            : lastPersonaTheme;
+          : lastPersonaTheme;
 
   // Sync theme attribute on <html> and mobile status-bar theme-color
   useEffect(() => {
@@ -552,34 +553,31 @@ export function App() {
         setLastPersonaTheme('pet');
       } else if (next === 'chat') {
         setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
-      } else if (next === 'vault' && vaultSubTab === 'pet') {
-        setLastPersonaTheme('pet');
       }
       if (options.syncUrl !== false) {
         syncBrowserPath(
           buildCanonicalPath({
             tab: next,
             settingsSection: next === 'settings' ? settingsSection : undefined,
-            vaultSubTab: next === 'vault' && vaultSubTab !== 'pet' ? vaultSubTab : undefined,
+            petSubTab: next === 'pet' ? petSubTab : undefined,
+            vaultSubTab: next === 'vault' ? vaultSubTab : undefined,
           }),
           'replace'
         );
       }
     },
-    [chatMode, settingsSection, vaultSubTab]
+    [chatMode, petSubTab, settingsSection, vaultSubTab]
   );
 
-  const handleVaultSubTabChange = useCallback(
-    (nextSub: VaultSubTab) => {
-      if (nextSub === 'pet') {
-        navigateTab('pet');
-        return;
-      }
-      setVaultSubTab(nextSub);
-      syncBrowserPath(buildCanonicalPath({ tab: 'vault', vaultSubTab: nextSub }), 'replace');
-    },
-    [navigateTab]
-  );
+  const handlePetSubTabChange = useCallback((nextSub: PetSubTab) => {
+    setPetSubTab(nextSub);
+    syncBrowserPath(buildCanonicalPath({ tab: 'pet', petSubTab: nextSub }), 'replace');
+  }, []);
+
+  const handleVaultSubTabChange = useCallback((nextSub: VaultSubTab) => {
+    setVaultSubTab(nextSub);
+    syncBrowserPath(buildCanonicalPath({ tab: 'vault', vaultSubTab: nextSub }), 'replace');
+  }, []);
 
   const handleSettingsSectionChange = useCallback((nextSection: SettingsSection) => {
     setSettingsSection(nextSection);
@@ -591,6 +589,9 @@ export function App() {
       const parsed = parseDeepLink(path);
       if (parsed.settingsSection) {
         setSettingsSection(parsed.settingsSection);
+      }
+      if (parsed.petSubTab) {
+        setPetSubTab(parsed.petSubTab);
       }
       if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
         setVaultSubTab(parsed.vaultSubTab);
@@ -619,6 +620,7 @@ export function App() {
     const onPopState = () => {
       const parsed = parseDeepLink();
       if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
+      if (parsed.petSubTab) setPetSubTab(parsed.petSubTab);
       if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
         setVaultSubTab(parsed.vaultSubTab);
       }
@@ -861,15 +863,10 @@ export function App() {
               aria-hidden={tab !== 'pet'}
               className={`page-pane ${tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
-              <VaultPetView
+              <PetView
                 isActive={tab === 'pet'}
-                activeSubTab="pet"
-                onSubTabChange={(sub) => {
-                  if (sub !== 'pet') {
-                    setVaultSubTab(sub);
-                    navigateTab('vault');
-                  }
-                }}
+                activeSubTab={petSubTab}
+                onSubTabChange={handlePetSubTabChange}
                 petBgId={petBgId}
                 isPetTheme={activeTheme === 'pet'}
                 onMissingPetBg={handleMissingPetBackground}
@@ -877,6 +874,8 @@ export function App() {
                   setApprovalSignal((n) => n + 1);
                   void refreshPendingCount();
                 }}
+                onNavigateSettingsAppearance={() => handleInternalPath('/settings?section=appearance')}
+                onNavigateOpsReviewDesk={() => navigateTab('ops')}
               />
             </section>
           )}
@@ -911,16 +910,8 @@ export function App() {
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
-                isActive={tab === 'vault'}
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
-                petBgId={petBgId}
-                isPetTheme={activeTheme === 'pet'}
-                onMissingPetBg={handleMissingPetBackground}
-                onApprovalCreated={() => {
-                  setApprovalSignal((n) => n + 1);
-                  void refreshPendingCount();
-                }}
               />
             </section>
           )}

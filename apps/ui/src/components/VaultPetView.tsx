@@ -9,39 +9,23 @@ import {
   FileText,
   Heart,
   Loader2,
-  MessageCircle,
-  Moon,
   Plus,
   Save,
   Search,
-  Sparkles,
   User,
   Wand2,
   X,
 } from 'lucide-react';
-import type {
-  PetSnippetDto,
-  SkillMeta,
-  SocialPlatform,
-  SocialPostDto,
-  VaultFileEntry,
-} from '@my-agent/shared';
-import { api, type SocialAdapterStatusDto } from '../lib/api';
-import type { PetBackgroundId } from '../lib/petBackgrounds';
+import type { SkillMeta, VaultFileEntry } from '@my-agent/shared';
+import { api } from '../lib/api';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
-import { PetBackgroundLayer } from './PetBackgroundLayer';
 
-export type VaultSubTab = 'vault' | 'skills' | 'pet';
+export type VaultSubTab = 'vault' | 'skills';
 
 interface VaultPetViewProps {
-  isActive?: boolean;
-  onApprovalCreated: () => void;
   activeSubTab?: VaultSubTab;
   onSubTabChange?: (tab: VaultSubTab) => void;
-  petBgId?: PetBackgroundId;
-  isPetTheme?: boolean;
-  onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
 }
 
 interface FriendlyDocMeta {
@@ -170,13 +154,8 @@ const FEATURED_CARDS = [
 ];
 
 export function VaultPetView({
-  isActive = true,
-  onApprovalCreated,
   activeSubTab,
   onSubTabChange,
-  petBgId = 'default',
-  isPetTheme = true,
-  onMissingPetBg,
 }: VaultPetViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<VaultSubTab>(activeSubTab ?? 'vault');
   const subTab = activeSubTab ?? internalSubTab;
@@ -188,6 +167,7 @@ export function VaultPetView({
   const [skills, setSkills] = useState<SkillMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
 
   // Slide-over Preview / Edit Drawer
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -204,34 +184,14 @@ export function VaultPetView({
   const [newBody, setNewBody] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // Pet social deck state
-  const [snippets, setSnippets] = useState<PetSnippetDto[]>([]);
-  const [posts, setPosts] = useState<SocialPostDto[]>([]);
-  const [adapterStatus, setAdapterStatus] = useState<SocialAdapterStatusDto | null>(null);
-  const [platform, setPlatform] = useState<SocialPlatform>('x');
-  const [hint, setHint] = useState('');
-  const [mentionAuthor, setMentionAuthor] = useState('dev_friend');
-  const [mentionText, setMentionText] = useState('');
-  const [statusMsg, setStatusMsg] = useState('');
-  const [triggeringDaily, setTriggeringDaily] = useState(false);
-  const [draftingReply, setDraftingReply] = useState(false);
-  const [triggeringDream, setTriggeringDream] = useState(false);
-
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      api.listVaultFiles(),
-      api.listPetSnippets(),
-      api.listPetPosts(),
-      api.getPetStatus(),
-    ])
-      .then(([vaultData, snips, psts, socialSt]) => {
+    api
+      .listVaultFiles()
+      .then((vaultData) => {
         if (cancelled) return;
         setFiles(vaultData.files.filter((f) => f.kind === 'file'));
         setSkills(vaultData.skills);
-        setSnippets(snips);
-        setPosts(psts);
-        setAdapterStatus(socialSt);
       })
       .catch(() => {})
       .finally(() => {
@@ -246,17 +206,6 @@ export function VaultPetView({
     const data = await api.listVaultFiles();
     setFiles(data.files.filter((f) => f.kind === 'file'));
     setSkills(data.skills);
-  };
-
-  const refreshPet = async () => {
-    const [snips, psts, socialSt] = await Promise.all([
-      api.listPetSnippets(),
-      api.listPetPosts(),
-      api.getPetStatus(),
-    ]);
-    setSnippets(snips);
-    setPosts(psts);
-    setAdapterStatus(socialSt);
   };
 
   const openDocument = async (vaultPath: string) => {
@@ -319,58 +268,6 @@ export function VaultPetView({
     await refreshVault();
   };
 
-  const handleTriggerDaily = async () => {
-    setTriggeringDaily(true);
-    setStatusMsg('');
-    try {
-      const res = await api.triggerPetDaily({
-        platform,
-        auto_publish: false,
-        hint: hint.trim() || undefined,
-      });
-      setHint('');
-      setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
-      await refreshPet();
-      onApprovalCreated();
-    } finally {
-      setTriggeringDaily(false);
-    }
-  };
-
-  const handleDraftReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mentionText.trim()) return;
-    setDraftingReply(true);
-    setStatusMsg('');
-    try {
-      const res = await api.draftPetReply({
-        platform,
-        author: mentionAuthor.trim() || 'guest',
-        text: mentionText.trim(),
-      });
-      setMentionText('');
-      setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
-      await refreshPet();
-      onApprovalCreated();
-    } finally {
-      setDraftingReply(false);
-    }
-  };
-
-  const handleTriggerDream = async () => {
-    setTriggeringDream(true);
-    setStatusMsg('');
-    try {
-      const res = await api.triggerDream();
-      setStatusMsg(
-        `夜间整理完成：新增脱敏切片 ${res.snippetsCreated} 条，清理临时媒体 ${res.mediaCleaned} 个`
-      );
-      await Promise.all([refreshVault(), refreshPet()]);
-    } finally {
-      setTriggeringDream(false);
-    }
-  };
-
   const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories'), [files]);
   const skillFiles = useMemo(() => files.filter((f) => f.root === 'skills'), [files]);
 
@@ -407,20 +304,11 @@ export function VaultPetView({
 
   return (
     <div className="relative h-full overflow-hidden">
-      {subTab === 'pet' && (
-        <PetBackgroundLayer
-          bgId={petBgId}
-          isPetTheme={isPetTheme}
-          isActiveSurface={isActive && subTab === 'pet'}
-          onMissingBackground={onMissingPetBg}
-        />
-      )}
-
       <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
         <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆"
-          description="查看与编辑抠抠的长期记忆档案、技能指令开关以及社媒日常内容"
+          description="查看与编辑抠抠的长期记忆档案与技能指令开关"
           actions={
             <button
               type="button"
@@ -447,11 +335,6 @@ export function VaultPetView({
                   label: '技能插槽',
                   badge: loading ? '…' : skills.length,
                   icon: <Wand2 className="h-3.5 w-3.5" />,
-                },
-                {
-                  key: 'pet',
-                  label: '抠抠营业台',
-                  icon: <Sparkles className="h-3.5 w-3.5" />,
                 },
               ]}
             />
@@ -694,178 +577,6 @@ export function VaultPetView({
                 </div>
               ))
             )}
-          </div>
-        )}
-
-        {/* Sub-tab 3: Coco Social Deck */}
-        {subTab === 'pet' && (
-          <div className="space-y-5">
-            {adapterStatus && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)]">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      adapterStatus.x.configured ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
-                    }`}
-                  />
-                  X 平台：{adapterStatus.x.configured ? '已配置' : '模拟草稿模式'}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)]">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      adapterStatus.douyin.configured
-                        ? 'bg-[var(--success)]'
-                        : 'bg-[var(--text-muted)]'
-                    }`}
-                  />
-                  抖音：{adapterStatus.douyin.configured ? '已配置' : '模拟草稿模式'}
-                </span>
-              </div>
-            )}
-
-            <div className="grid md:grid-cols-3 gap-4">
-              <div className="muse-card p-[var(--density-card-pad)] space-y-3 min-w-0">
-                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-[var(--primary)]" />
-                  起草抠抠日常
-                </div>
-                <SegmentedTabs
-                  size="sm"
-                  activeKey={platform}
-                  onChange={setPlatform}
-                  items={[
-                    { key: 'x', label: 'X' },
-                    { key: 'douyin', label: '抖音' },
-                  ]}
-                />
-                <input
-                  type="text"
-                  value={hint}
-                  onChange={(e) => setHint(e.target.value)}
-                  placeholder="可选主题（留空自动抽素材）"
-                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
-                />
-                <button
-                  type="button"
-                  disabled={triggeringDaily}
-                  data-loading={triggeringDaily ? 'true' : undefined}
-                  onClick={() => void handleTriggerDaily()}
-                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {triggeringDaily && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {triggeringDaily ? '生成中…' : '生成草稿并送审'}
-                </button>
-              </div>
-
-              <form onSubmit={handleDraftReply} className="muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0">
-                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <MessageCircle className="h-4 w-4 text-[var(--primary)]" />
-                  外网评论安全回复
-                </div>
-                <input
-                  type="text"
-                  value={mentionAuthor}
-                  onChange={(e) => setMentionAuthor(e.target.value)}
-                  placeholder="评论者昵称"
-                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
-                />
-                <input
-                  type="text"
-                  value={mentionText}
-                  onChange={(e) => setMentionText(e.target.value)}
-                  placeholder="粘贴外网评论内容（物理隔离主机权限）"
-                  className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
-                />
-                <button
-                  type="submit"
-                  disabled={!mentionText.trim() || draftingReply}
-                  data-loading={draftingReply ? 'true' : undefined}
-                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {draftingReply && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {draftingReply ? '生成中…' : '生成回复草稿'}
-                </button>
-              </form>
-
-              <div className="muse-card p-[var(--density-card-pad)] flex flex-col justify-between gap-3 min-w-0">
-                <div>
-                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                    <Moon className="h-4 w-4 text-[var(--text-secondary)]" />
-                    夜间记忆整理
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">
-                    归并当日日记、刷新记忆总索引、提取脱敏生活切片并清理 7 天前临时媒体。
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={triggeringDream}
-                  data-loading={triggeringDream ? 'true' : undefined}
-                  onClick={() => void handleTriggerDream()}
-                  className="btn-secondary self-start h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {triggeringDream && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {triggeringDream ? '整理中…' : '立即整理一次'}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="space-y-2 min-w-0">
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">
-                  脱敏素材池（{loading ? '…' : snippets.length}）
-                </div>
-                <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
-                  {snippets.length === 0 ? (
-                    <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
-                      暂无素材切片
-                    </div>
-                  ) : (
-                    snippets.map((sn) => (
-                      <div key={sn.id} className="p-4 text-xs space-y-1.5">
-                        <p className="text-[var(--text-primary)] leading-relaxed">{sn.content}</p>
-                        <div className="text-[11px] text-[var(--text-muted)] flex justify-between">
-                          <span className="font-mono">{sn.source_ref || 'auto'}</span>
-                          <span>{sn.is_used ? '已使用' : '待使用'}</span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-2 min-w-0">
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">
-                  发帖记录（{loading ? '…' : posts.length}）
-                </div>
-                <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
-                  {posts.length === 0 ? (
-                    <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
-                      暂无发帖记录
-                    </div>
-                  ) : (
-                    posts.map((p) => (
-                      <div key={p.id} className="p-4 text-xs space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
-                            {p.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
-                            {p.post_type === 'promo'
-                              ? '吐槽软广'
-                              : p.post_type === 'reply'
-                                ? '评论回复'
-                                : '日常'}
-                          </span>
-                          <span className="text-[var(--text-muted)] font-mono">{p.status}</span>
-                        </div>
-                        <p className="text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
-                          {p.content}
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
           </div>
         )}
         </div>
