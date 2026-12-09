@@ -12,7 +12,7 @@ Thumbs.db
 
 # Local Runtime Data & Secrets
 .agent-data/
-assets/kuku/source/*.mp4
+assets/kuku/source/
 *.db
 *.db-wal
 *.db-shm
