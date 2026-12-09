@@ -22,11 +22,14 @@ import { UploadService } from './media/uploads.js';
 import { BackupService } from './memory/backup.js';
 import { AgentDatabase } from './memory/db.js';
 import { VaultManager } from './memory/vault.js';
+import { createEtckeeperApprovalExecutor } from './ops/etckeeper-approval-executor.js';
+import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { PetPersonaService } from './persona/pet.js';
 import { SkillRegistry } from './persona/skills.js';
 import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler, OPS_WS_TOPIC } from './runtime/heartbeat.js';
 import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
+import { createSocialApprovalExecutor } from './social/social-approval-executor.js';
 import { makeId } from './utils/id.js';
 
 export interface BrainRuntimeContext extends BrainAppDeps {
@@ -50,7 +53,10 @@ export function bootstrapBrain(
   const notify = new NotifyAdapter(config);
   const social = new SocialAdapter(config);
   const hand = customHand ?? new HandClient(config, db, wsHub);
-  const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
+  const approvals = new ApprovalService(db, wsHub, notify);
+  approvals.registerExecutor(createEtckeeperApprovalExecutor(hand, config.handHmacSecret));
+  approvals.registerExecutor(createShellApprovalExecutor(hand, config.handHmacSecret));
+  approvals.registerExecutor(createSocialApprovalExecutor(social, db));
   const petCapabilityPort = new PetCapabilityAdapter(db, vault, approvals, wsHub);
   const pet = new PetPersonaService(petCapabilityPort, skills, llm);
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);

@@ -3,17 +3,11 @@ import type {
   ApprovalDecision,
   ApprovalDto,
   RiskLevel,
-  SocialPlatform,
-  UdsAction,
 } from '@my-agent/shared';
-import type { HandClientLike } from '../adapters/hand-client.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
-import type { SocialAdapter } from '../adapters/social.js';
-import type { BrainConfig } from '../config.js';
 import type { WsHub } from '../gateway/ws-hub.js';
 import type { AgentDatabase } from '../memory/db.js';
-import { makeId, nowMs } from '../utils/id.js';
-import { computeParamsSha256, signApprovalToken } from './hmac.js';
+import { type ApprovalExecutor, ApprovalExecutorRegistry } from './executor.js';
 
 export type TaskResumeHandler = (input: {
   taskId: string;
@@ -24,20 +18,28 @@ export type TaskResumeHandler = (input: {
   reason?: string;
 }) => Promise<void>;
 
+/**
+ * Domain-neutral Approval Pipeline.
+ * Owns only generic lifecycle steps (create pending, WS broadcast, owner notification,
+ * decision persistence, task resume callback, and executor registry dispatch).
+ * Category-specific post-approval actions are registered externally via `registerExecutor`.
+ */
 export class ApprovalService {
   private resumeHandler: TaskResumeHandler | null = null;
 
   constructor(
-    private readonly config: BrainConfig,
     private readonly db: AgentDatabase,
     private readonly wsHub: WsHub,
     private readonly notify: NotifyAdapter,
-    private readonly hand: HandClientLike,
-    private readonly social: SocialAdapter
+    private readonly registry: ApprovalExecutorRegistry = new ApprovalExecutorRegistry()
   ) {}
 
   setTaskResumeHandler(handler: TaskResumeHandler): void {
     this.resumeHandler = handler;
+  }
+
+  registerExecutor(executor: ApprovalExecutor): void {
+    this.registry.register(executor);
   }
 
   async createPending(input: {
@@ -110,12 +112,10 @@ export class ApprovalService {
         ? { ...existing.payload, ...input.editedPayload }
         : { ...existing.payload };
 
-    const isOps = existing.category === 'ops_shell' || existing.payload.action === 'backup.etckeeper';
-    let finalParamsSha256 = existing.params_sha256;
-    if (isOps) {
-      const actionParams = this.extractOpsParams(finalPayload);
-      finalParamsSha256 = computeParamsSha256(actionParams);
-    }
+    const executor = this.registry.resolve(existing, finalPayload);
+    const finalParamsSha256 = executor?.computeParamsSha256
+      ? (executor.computeParamsSha256(finalPayload, existing) ?? existing.params_sha256)
+      : existing.params_sha256;
 
     const newStatus =
       input.decision === 'reject'
@@ -146,87 +146,42 @@ export class ApprovalService {
       return { approval: updated };
     }
 
-    // Approved / Edited ops_shell or etckeeper rollback flow
-    if (isOps) {
-      const action = (finalPayload.action as UdsAction | undefined) ?? 'shell.exec';
-      const actionParams = this.extractOpsParams(finalPayload);
-      const { token } = signApprovalToken({
-        secret: this.config.handHmacSecret,
-        reqId: makeId('req'),
-        action,
-        params: actionParams,
-        ttlSec: 60,
-      });
-
-      if (existing.task_id && this.resumeHandler) {
-        void this.resumeHandler({
-          taskId: existing.task_id,
-          approvalId: updated.id,
-          approved: true,
-          approvalToken: token,
-          finalPayload: { ...finalPayload, params: actionParams },
-        });
-        return { approval: updated, execution: { resumed_task_id: existing.task_id } };
-      }
-
-      // Standalone ops approval (e.g. direct etckeeper rollback from Ops UI)
-      const handResp =
-        action === 'backup.etckeeper'
-          ? await this.hand.etckeeper(
-              actionParams as { op: 'commit' | 'rollback'; commit_hash?: string; message?: string },
-              { approvalToken: token, approvalId: updated.id }
-            )
-          : await this.hand.execShell(
-              actionParams as { command: string; cwd?: string },
-              { approvalToken: token, approvalId: updated.id }
-            );
-
-      return { approval: updated, execution: { hand_response: handResp } };
-    }
-
-    // Approved / Edited social draft flow (promo / daily / reply)
-    if (
-      existing.category === 'social_promo' ||
-      existing.category === 'social_reply' ||
-      typeof finalPayload.post_id === 'string'
-    ) {
-      const text = String(finalPayload.text ?? finalPayload.content ?? '').trim();
-      const platform = (finalPayload.platform as SocialPlatform | undefined) ?? 'x';
-      const postId = typeof finalPayload.post_id === 'string' ? finalPayload.post_id : null;
-      const mediaPaths = Array.isArray(finalPayload.media_paths)
-        ? finalPayload.media_paths.map(String)
-        : [];
-
-      const publishRes = await this.social.publish({
-        platform,
-        content: text,
-        mediaPaths,
-      });
-
-      if (postId) {
-        this.db.updateSocialPost(postId, {
-          content: text,
-          status: publishRes.ok ? 'PUBLISHED' : 'FAILED',
-          external_id: publishRes.externalId ?? null,
-          published_at: publishRes.ok ? nowMs() : null,
-        });
-      }
-
-      if (existing.task_id && this.resumeHandler) {
-        void this.resumeHandler({
-          taskId: existing.task_id,
-          approvalId: updated.id,
-          approved: true,
-          finalPayload: { ...finalPayload, publish_result: publishRes },
-        });
-      }
-
-      return {
+    // Registered domain executor flow
+    if (executor) {
+      const taskId = existing.task_id;
+      const resumeHandler = this.resumeHandler;
+      const result = await executor.execute({
         approval: updated,
-        execution: { social_publish: publishRes },
-      };
+        finalPayload,
+        resumeTask:
+          taskId && resumeHandler
+            ? (resumeInput) => {
+                void resumeHandler({
+                  taskId,
+                  approvalId: updated.id,
+                  approved: true,
+                  approvalToken: resumeInput.approvalToken,
+                  finalPayload: resumeInput.finalPayload,
+                });
+              }
+            : undefined,
+      });
+
+      if (!result.handledTaskResume && taskId && resumeHandler) {
+        void resumeHandler({
+          taskId,
+          approvalId: updated.id,
+          approved: true,
+          finalPayload,
+        });
+      }
+
+      return result.execution !== undefined
+        ? { approval: updated, execution: result.execution }
+        : { approval: updated };
     }
 
+    // Unregistered category fallback (preserves legacy behavior verbatim)
     if (existing.task_id && this.resumeHandler) {
       void this.resumeHandler({
         taskId: existing.task_id,
@@ -237,30 +192,5 @@ export class ApprovalService {
     }
 
     return { approval: updated };
-  }
-
-  private extractOpsParams(payload: Record<string, unknown>): Record<string, unknown> {
-    if (payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params)) {
-      const inner = { ...(payload.params as Record<string, unknown>) };
-      if (typeof payload.command === 'string' && !inner.command) {
-        inner.command = payload.command;
-      }
-      if (typeof payload.text === 'string' && typeof inner.command === 'string') {
-        inner.command = payload.text;
-      }
-      return inner;
-    }
-    if (payload.action === 'backup.etckeeper') {
-      return {
-        op: payload.op ?? 'rollback',
-        ...(payload.commit_hash ? { commit_hash: payload.commit_hash } : {}),
-        ...(payload.message ? { message: payload.message } : {}),
-      };
-    }
-    const command = String(payload.text ?? payload.command ?? '');
-    return {
-      command,
-      ...(typeof payload.cwd === 'string' ? { cwd: payload.cwd } : {}),
-    };
   }
 }
