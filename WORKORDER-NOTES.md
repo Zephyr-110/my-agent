@@ -1777,3 +1777,75 @@ Scope: 仅改动 `apps/brain/**` 与 `WORKORDER-NOTES.md`；**`apps/ui/**`、`op
 - **`pnpm --filter @my-agent/ui lint`**：**PASS**（`oxlint`, 45 files, 0 warnings, 0 errors）
 - **`pnpm check:boundaries`**：**PASS**（132 files, 608 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
 - **冻结路径零改动自证**：`git diff 48d962b --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/compaction.ts` → **空（0 行改动）**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（纯前端华丽层 8 项：人格名脸归位 + 场景呼吸 + 暖光 + 悬停 + 发送弹跳 + 入场光标 + ToolCallCard + 宠物标题字体）
+
+Baseline: `05af99e`  
+Scope: **纯前端 UI**，`apps/brain/**`、`packages/shared/**`、`ops-hand/**` 及 `apps/ui/src/index.css`（双主题底色、语义色、气泡通透度）全批 **零改动**；全部新增动效与装饰规则统一收口至独立文件 `apps/ui/src/motion.css`，并逐项支持 `prefers-reduced-motion: reduce` 静态降级。
+
+---
+
+## 1. 逐项提交与实现明细（一事项一提交）
+
+0. **第 0 项 — 人格名脸归位（commit `62fd7f4`）**：
+   - 从现有 `apps/ui/public/backgrounds/kuku/kuku-*.webm` 无损裁切 7 态站立头像 `apps/ui/public/kuku-avatar*.png`（256×256，约 39–52 KB，未新生成图），默认待机帧取站立半阖眼坏笑（`kuku-idle-loop.webm @ 0.0s`）。
+   - 新增 `apps/ui/src/lib/persona.ts`（62 行）集中管理双人格名称/标签/`document.title`/空状态文案/休眠与状态条文案，重构 `PetAvatar.tsx`（446 行 → 220 行）让 `badge` 与 `hero` 均渲染真实人物立绘（运维=酷酷站立半阖眼、宠物=抠抠星星眼）。
+   - 全站联动切换：`App.tsx` 同步 `document.title`（`酷酷 · OPS` ↔ `抠抠 · Coco`）、侧栏与顶栏头像/名称、状态条、`MobileSidebarDrawer`、`ChatView`（空状态/消息名牌/会话新建标题/输入框占位）、`ApprovalsView` 空状态与 `VaultPetView` 描述；全仓检查运维模式下零串名串脸。
+1. **第 1 项 — 场景呼吸（commit `9304e01`）**：
+   - 新增独立 `apps/ui/src/motion.css`（由 `main.tsx` 引入）与 `apps/ui/src/components/AmbientSceneOverlay.tsx`（72 行），叠于场景层（`z-0`）之上、内容层（`z-10`）之下，不改 `StateBackgroundPlayer` 合成与 `scene.webp` 本体；禁止定点矩形 CRT 对位。
+   - 三层大范围柔光：(a) 台灯方位径向暖光 5s 周期 `opacity: 0.25 ↔ 0.4` 呼吸（运维分栏自动锚定 `opsStageBounds` 43%/46%）；(b) 24s 极淡斜向光带扫过（运维峰值压至 `≤ 4.2%`）；(c) 根背景容器 `14s` `brightness(0.97 ↔ 1.03)` 极慢呼吸（`0 × 1.03 = 0`，纯黑底零抬升）。运维 `off`/`pure-black` 模式不叠加台灯暖光；宠物侧更暖更宽。
+2. **第 2 项 — 暖色氛围光与 `--deco-warm-*` 装饰色组（commit `38463ff`）**：
+   - 在 `motion.css` 定义物理隔离的装饰 token 组 `--deco-warm-peach: #ffd9b8`、`--deco-warm-apricot: #ffe6cf`、`--deco-warm-glow-strong`、`--deco-warm-glow-soft`、`--deco-warm-divider`、`--deco-warm-empty-halo`，严禁任何状态/审批样式引用。
+   - **与 L2 黄拉开色相/饱和度差理由**：语义 L2 警示色为高饱和琥珀黄（宠物 `--warning: #a86a0c` `HSL 36°, 87%, 35%`；运维 `--warning: #fbbf24` `HSL 43°, 96%, 56%`）；装饰色取高明度柔和蜜桃→暖杏（`#FFD9B8` `HSL 28°, 100%, 86%` / `#FFE6CF` `HSL 29°, 100%, 91%`），色相偏暖桃红 ~10–15° 且明度极高，视觉上明确归属柔和氛围而非警示信号。
+   - 仅宠物侧**默认背景**（`petBgId === 'default'`）叠加左上/右下角落蜜桃→暖杏渐变（用户自定义背景与非默认预设均不叠加）；空状态光晕与「最终答复」装饰分隔线引用 `--deco-warm-*`；运维侧设为 `transparent` / `var(--border)` / `none`，不另铺暖光。
+3. **第 3 项 — 按钮悬停上浮+发光（commit `ebdb295`）**：
+   - 在 `motion.css` 严格包裹于 `@media (hover: hover) and (pointer: fine)`（触屏设备不触发悬停、不卡态），且限定 `:hover:not(:disabled):not(:active)` 不干扰既有 `:active` 点按反馈。
+   - 悬停 `translateY(-2px)` + 语义柔光，`150ms cubic-bezier(0.16, 1, 0.3, 1)`：运维偏锐青（`--primary`）、宠物偏柔暖白；L3 红（`--danger`）、L2 黄（`--warning`）、通过绿（`--success`）均仅引用既有语义变量放大，不新增含义。
+4. **第 4 项 — 发送弹跳（commit `2ecbd05`）**：
+   - 抽出 `apps/ui/src/components/chat/SendSparkles.tsx`（66 行，落位 `components/chat/`）。点击发送触发按钮 `scale 0.92→1.04→1`（280ms）+ 输入框边框青色闪光（320ms）；宠物侧额外冒出 3 颗像素装饰小星星，动画结束经 `onAnimationEnd` 立即卸载 DOM 节点；通过单 `sendBurstId` 与计时器清理保证连点发送不叠加多份动画。
+5. **第 5 项 — 新消息入场+流式光标（commit `eca4c76`）**：
+   - 新发送用户气泡 `.msg-user-enter` 自右侧 8px 滑入淡入；新到达/流式人格气泡 `.msg-assistant-enter` 自下方 8px 升起淡入 + `::before` 300ms 极淡背景高光扫过；历史消息与向上翻页加载均不加入 `animatedMsgIds`，绝不重播入场动画。
+   - `MarkdownBody.tsx` 新增 `StreamingCursor`：运维侧为清晰像素块闪烁（`steps(2, start)`），宠物侧为像素小爪印闪烁；气泡通透度与 `splitMarkdownSegments` 逻辑零改动。
+6. **第 6 项 — 工具卡升级 `ToolCallCard`（commit `b82aa38`）**：
+   - 从 `ChatView.tsx` 抽出 `apps/ui/src/components/chat/ToolCallCard.tsx`（237 行，`≤ 350`）与 `apps/ui/src/lib/toolCallMeta.ts`（238 行，`≤ 250`），`ChatView.tsx` 净减 **203 行**（全批累计 `2,137 → 1,966` 行，净减 **171 行**）。
+   - 左侧 2px 色条严格映射：运行中=中性灰 + 光流扫过；完成=青（运维 `--primary` / 宠物 `--success`）+ 打勾描边动画；L2 待确认=黄 + 慢呼吸；L3/异常=红 + 慢脉冲；**零橙色**。
+   - 卡头默认折叠，显示「总步数 + 读/写计数」（仅当真实数据存在 `duration_ms` 时展示耗时，缺省则省略、绝不硬造）；展开走 `240ms cubic-bezier(0.16, 1, 0.3, 1)` CSS Grid 面板动效；每步一行含序号、操作名、截断路径，写操作标 `✎`；历史持久化消息与实时流式统一渲染。
+7. **第 7 项 — 宠物侧标题字体点缀（commit `9daefb1`）**：
+   - **字体与授权来源**：选用 **ZCOOL KuaiLe（站酷快乐体）**，上游 [`googlefonts/zcool-kuaile`](https://github.com/googlefonts/zcool-kuaile)，开源协议 **SIL Open Font License 1.1**（允许商业与自托管子集分发）。
+   - **子集化与体积**：仅保留宠物侧人格名、分区标题与空状态标题用到的 **171 个唯一字符**，自托管于 `apps/ui/public/fonts/zcool-kuaile-pet-subset.woff2`，文件体积仅 **`13.32 KB`（`13,636 bytes`）**。
+   - **防跳动与作用域**：`@font-face` 配置 `font-display: swap` 与 `ascent-override: 88% / descent-override: 12% / line-gap-override: 0%`（配合同度量 `PetDisplayFallback` 兜底字体），零闪烁跳动；仅 `[data-theme='pet'] .pet-display-title` 生效并附 1px 暖蜜桃描边投影，正文与运维侧一律不动。
+
+---
+
+## 2. 无头 Chromium 双模式 & 三档尺寸（`1280` / `1440` / `1920` / `390`）实测结论
+
+- **第 0 项（双模式 + `390` 移动端截图核对）**：
+  - 运维模式：`document.title = "酷酷 · OPS"`、侧栏名 `酷酷 OPS` + `/kuku-avatar.png`（站立半阖眼）、聊天消息名牌 `酷酷 · 运维模式` + 酷酷头像、`390` 移动端顶栏头像 `/kuku-avatar.png`；无一处抠抠串名串脸。
+  - 宠物模式：`document.title = "抠抠 · Coco"`、侧栏名 `抠抠 Coco` + `/pet-avatar.png`（星星眼）、聊天名牌 `抠抠 · 营业模式` + 抠抠头像。
+- **第 1 项（`1280×800` / `1440×900` / `1920×1080` / `390×844`）**：
+  - 运维桌面三档 `ambientSplit: "true"`，台灯径向暖光（`ambient-lamp-breathe`, 5s）紧贴右侧台灯方位，斜向光带（`ambient-diagonal-sweep`, 24s）与 `±3%` 呼吸运行正常，左侧与整屏黑位计算值保持纯黑 `rgb(0, 0, 0)`；`390×844` 移动端光晕柔和不突兀、文字清晰可读。
+- **第 2 项（双模式 + 默认/非默认背景对比）**：
+  - 宠物默认背景：`[data-deco-pet-warm-corners="true"]` 生效，`--deco-warm-peach = #ffd9b8`，背景保持 `rgb(250, 246, 240)`；切换非默认背景（`peach-cloud`）后 `decoCornersOnNonDefault: false` 不再叠加；运维模式 `decoCorners: false`。
+- **第 3–5 项（桌面精细指针 + 发送态 + 历史消息不重播）**：
+  - 宠物发送实测：发送瞬间 `btnBounce: "true"`、`flashAttr: "true"`、`sparkleCount: 3`；620ms 后 `sparkleCountAfter: 0`（DOM 节点彻底移除）、`btnBounceAfter: null`。
+  - 历史消息初始加载与翻页：`historyAnimated: 0`（零入场重播）。
+- **第 6 项（`ToolCallCard` 三态 + 展开核验）**：
+  - 运维历史消息两张卡默认折叠（`open: "false"`）：卡 1 完成态青色条 `rgb(34, 211, 238)` 摘要 `共 4 步 · 读 2 / 写 2 已完成`（无硬造耗时），展开后 4 行单行步骤中 `03 ✎ 写记忆`、`04 ✎ 终端命令` 精确标 `✎`；卡 2 L3 红色条 `rgb(248, 113, 113)` `L3 待批`；宠物消息 L2 黄色条 `共 2 步 · 读 1 / 写 1 L2 待确认`。
+- **第 7 项（双模式字体加载核验）**：
+  - `document.fonts` 确认 `PetDisplayRound` `status: "loaded"`；宠物标题计算字体 `PetDisplayRound` + 暖色描边投影，正文 `<p>` 维持 `Inter` 无衬线；运维标题计算字体保持 `Inter` 且 `textShadow: "none"`。
+
+---
+
+## 3. 五项全绿与语义色 / 底色冻结自证
+
+- **五项验收全绿**：
+  - `pnpm check:boundaries`：**PASS**（137 files, 632 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 50 files, 0 warnings, 0 errors）
+  - `pnpm test` + `pnpm --filter @my-agent/ui test`：**PASS**（`@my-agent/shared` **3/3**、`@my-agent/brain` **36/36**、`@my-agent/ui` `node --test` **5/5**；测试用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **语义色与双主题底色 diff 自证（`05af99e..HEAD`）**：
+  - `git diff 05af99e..HEAD --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css` → **空（0 行改动）**——双主题底色、语义色变量、气泡通透度及后端代码均逐字节零改动。
+  - `UI_RULES.md` 纪律自查：新建组件全部 `≤ 350` 行（`AmbientSceneOverlay` 72、`SendSparkles` 66、`ToolCallCard` 237），新建 `lib` 模块全部 `≤ 250` 行（`persona` 62、`toolCallMeta` 238），`ChatView.tsx` 净减 **171 行**，组件 diff 零新增字面量 `transition-duration` / `cubic-bezier` / `scrollIntoView`。
