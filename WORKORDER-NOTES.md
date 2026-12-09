@@ -634,3 +634,62 @@ Scope: **纯素材剪辑与落地批次**——仅新增 `assets/kuku/**` 与 `a
 - **规格达标**：`ffprobe` 全量校验 13/13 条均为 `960×540`、`vp9`、`audioStreams=0`、`24 fps`。
 - **视觉自检**：全部 7 张首尾帧对比图（`assets/kuku/source/cuts/kuku-*-loop-compare.png`）与 `wake-intro` / `done-intro` / `done-wink` 关键帧均已逐张肉眼确认，首尾姿势接近、画质清晰无残影。
 - **边界核对**：仅涉及 `assets/kuku/source/cuts/**`、`apps/ui/public/backgrounds/kuku/**`、`.gitignore`（忽略 `assets/kuku/source/*.mp4`，8 条原始源视频仅留本地不入库不推送）与 `WORKORDER-NOTES.md`，零源码改动、零前端接线。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（运维状态背景播放器接线 + 清理）
+
+Baseline: `d3d3c13`  
+Scope: **纯前端接线 + 源目录清理**；`apps/brain`、`packages/shared`、`ops-hand`、`apps/ui/src/lib/turnStateMachine.ts`、`apps/ui/src/index.css`、`apps/ui/public/backgrounds/kuku/**` 均 **零改动**。
+
+---
+
+## 1. 逐项实现方式、状态映射触发路径与证据
+
+### 1) 顺手清理（commit `b92651d`，独立 chore）
+- `git rm` 移除 `assets/kuku/source/cuts/` 下 7 张首尾帧对比图 PNG；
+- `.gitignore` 将原 `assets/kuku/source/*.mp4` 扩展为 `assets/kuku/source/` 整目录忽略（本地硬盘 8 条 `.mp4` 源视频保留，不入库）。
+
+### 2) 人格解耦双 `<video>` 状态背景播放器与队列状态机（commit `e6abaad`）
+- **复用第五批可见性与减弱动效规矩**：抽取 `apps/ui/src/lib/mediaHooks.ts`（`useDocumentVisible`、`usePrefersReducedMotion`），`PetBackgroundLayer.tsx` 与新组件 `StateBackgroundPlayer.tsx` 共用（宠物侧行为零变化）。
+- **播放队列控制器（`apps/ui/src/lib/stateBackgroundQueue.ts`）**：纯消费 `turnStateMachine.ts` 输出的 `turnPhase: TurnPhase` 与 `isSleeping: boolean`（零改动 `turnStateMachine.ts`），严格按清单 `states[name]` 与 `ambient` 标记编排：
+  - **状态映射实际触发路径**：
+    1. **常态待机（`turnPhase === 'idle' && !isSleeping`）**：首次进入或非回合结束回到 idle → 播放 `idle.loop`（`loop: true`）。
+    2. **长时间无活动休眠（`turnPhase === 'idle' && isSleeping`）**：由 `App.tsx` 既有 5 分钟空闲时钟触发 `isSleeping = true` → 入队 `sleeping.intro`（`loop: false`，播一次）→ `onEnded` 触发 `clip_ended` → `sleeping.loop`（`loop: true`）。
+    3. **回合开始（`turnPhase === 'received'`，服务端 `task.status: PENDING`）**：立即入队 `wake.intro`（播一次）→ `thinking.intro`（播一次）→ `thinking.loop`（循环）；当 `5ms` 后服务端 `task.status: RUNNING(step=0)` 推来 `turnPhase === 'thinking'` 时，检测到当前正处于 `activeGroup === 'wake'` 且正在播 `wake.intro`，**不打断 `wake.intro`**，待其自然播完后无缝衔接 `thinking.intro → thinking.loop`。
+    4. **思考中（`turnPhase === 'thinking'`）**：非紧跟 `wake.intro` 场景（如多轮工具调用后的再次思考 `RUNNING('Thinking')`）→ 播放 `thinking.intro`（播一次）→ `thinking.loop`（循环）。
+    5. **干活 / 流式吐字（`turnPhase === 'working' || turnPhase === 'streaming'`）**：`chat.delta` / `chat.tool_call(started)` / `ops.shell_output` 触发 → 播放 `working.intro`（播一次）→ `working.loop`（循环）；`streaming` 与 `working` 互切保持同一 `working` 组不重播 intro。
+    6. **回合完成（`lastTurnPhase ∈ {'received','thinking','streaming','working'}` → `turnPhase === 'idle'` 且 `!isSleeping`）**：`task.status: COMPLETED` 将 `turnState.phase` 归 `idle` 时触发 → 顺序入队 `done.intro`（播一次）→ `done.wink`（播一次）→ `done.loop`（`loop: false`，播满一整轮）→ 归位 `idle.loop`（`loop: true`）；中途若新回合开始立即抢占切换。注意：从 `error` 手动清除回到 `idle` 不会误播 `done`，直接回 `idle.loop`。
+    7. **注意力状态（`turnPhase === 'waiting_approval' || turnPhase === 'error'`）**：校验清单 `states.waiting.ambient === false` / `states.error.ambient === false` 后**不切换背景**，严格维持当前氛围循环，状态展示归顶栏小头像。
+- **双 `<video>` 交叉淡化组件（`apps/ui/src/components/StateBackgroundPlayer.tsx`）**：
+  - 双 `<video>` 槽位（`slot 0 / 1`）叠放，始终 `muted`、`playsInline`、无音轨；新片段先预加载进非激活槽位，待 `onLoadedData`（或同 URL 已缓冲 `readyState >= 2`）再翻转 `activeSlot`，仅通过 `opacity` 做 **`360ms ease`** 交叉淡入淡出，淡出结束后自动 `.pause()` 旧槽位释放解码器。
+  - 页面隐藏（`document.visibilityState !== 'visible'`）或聊天页不在前台（`!isActiveSurface`）或开关关闭时立即 `.pause()` 两个 `<video>`；恢复可见后继续播放。
+  - `prefers-reduced-motion: reduce` 时通过 `resolveReducedMotionClipFile` 锁定当前氛围态主片段首帧（`currentTime = 0` 且暂停、取消 opacity 过渡），仅展示静态海报。
+  - **可读性暗纱**：视频层之上叠加边缘羽化渐变（使视频 `#081218` 边缘与 `--bg-canvas` `#0b0f14` 在宽屏与 390px 竖屏均无接缝）及与运维底色同色系暗纱 `rgba(11, 15, 20, 0.54)`，零主题色值改动，消息气泡与文字对比度不低于现状。
+- **人格解耦自证**：全 `apps/ui/src/**` 搜索 `kuku`（忽略大小写）仅命中唯一一行：`apps/ui/src/lib/opsStateBackground.ts:6`（清单路径引用 `/backgrounds/kuku/manifest.json`），播放器组件与队列控制器零硬编码人格名，未来宠物侧清单可直接复用同一组件。
+
+### 3) 运维侧对话页接线（commit `f4f0794`）
+- 新增 `apps/ui/src/lib/opsStateBackground.ts`（清单 URL 常量、暗纱色常量、`localStorage` 读写与未来服务端同步扩展位）；
+- `App.tsx` 将既有 `turnState.phase`、`isSleeping` 与 `opsStateBgEnabled` 透传至 `ChatView.tsx`；
+- `ChatView.tsx` 仅在 `currentMode === 'main'` 且 `!isPetTheme && opsStateBgEnabled` 时挂载 `<StateBackgroundPlayer />`，`currentMode === 'pet'` 分支的 `<PetBackgroundLayer />` 零改动。
+
+### 4) 设置页运维归属「状态背景」开关（commit `a416ab4`）
+- 在 `SettingsView.tsx` 外观分区（`/settings?section=appearance`）新增独立「**状态背景**（运维归属）」卡片与无障碍开关（`role="switch"`，默认开启；关闭后运维对话立即回退纯色深底 `#0b0f14`），并补充全局搜索关键词 `状态背景` / `运维背景`（`globalSearch.ts`）。
+- **持久化口径说明（经用户确认）**：现状后端 `GET/PUT /api/settings/appearance` 仅校验并读写 `pet_background_id`（无通用设置键值接口）。为严格遵守第 7 项 `apps/brain` 与 `packages/shared` 零改动冻结线，经用户拍板，本次开关先以 `localStorage`（键 `my_agent_ops_state_bg_enabled`，默认 `true`，刷新保持）落地并在 `opsStateBackground.ts` 预留服务端同步扩展位，待后续后端批次统一扩展 `/api/settings/appearance` 的 `ops_state_bg_enabled` 字段。
+
+---
+
+## 2. 全仓四项验证与无回退自查
+
+- **四项全绿**：
+  - `pnpm build` — **PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿；Vite `index-*.css` 63.91 kB / `index-*.js` 731.65 kB）
+  - `pnpm typecheck` — **PASS**（shared + brain + ui 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint` — **PASS**（`oxlint`, 40 files, 0 warnings, 0 errors）
+  - `pnpm test` — **PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**；沿用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **逻辑单测**：
+  - `stateBackgroundQueue.ts` 实测真实 `/backgrounds/kuku/manifest.json` 覆盖全路径（`idle` → `sleeping` → `received` 播 `wake-intro` 且不被 5ms 后 `thinking` 打断 → `thinking-intro` → `thinking-loop` → `streaming/working` → `waiting_approval`/`error` 保持当前氛围循环不变 → `error→idle` 不误播 `done` → 正常回合结束 `done-intro` → `done-wink` → `done-loop`(1 轮) → `idle-loop` → reduced-motion 静态首帧 → 零 `kuku` 硬编码），全部断言通过。
+  - `globalSearch.ts` 断言验证搜「状态背景」「背景」「备份」均准确命中目标路径。
+- **冻结与无回退核对**：
+  - `git diff d3d3c13 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/index.css apps/ui/public/backgrounds/kuku` — **0 行改动**。
+  - 宠物侧背景画廊（`PetBackgroundLayer` 11 处引用完整保留）、第七批顶栏 7 态头像（`PetAvatar` 42 处引用完整保留）、全局搜索（`GlobalSearchOverlay`）、移动端左侧抽屉（`MobileSidebarDrawer`）、瞬时锚定（`behavior.*smooth|scrollIntoView` **0 匹配**）均无回退。
