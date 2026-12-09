@@ -31,6 +31,10 @@ import {
   type PendingApprovalSummary,
 } from '../lib/approvalSummary';
 import {
+  getStoredOpsLivingPanelCollapsed,
+  setStoredOpsLivingPanelCollapsed,
+} from '../lib/opsLivingPanel';
+import {
   type OptimisticUserMessage,
   promoteOptimisticToPersisted,
   reconcileOptimisticWithPersisted,
@@ -46,7 +50,7 @@ import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
-import { OpsLivingPanel } from './OpsLivingPanel';
+import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
@@ -373,6 +377,11 @@ export function ChatView({
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
+  const [opsLivingCollapsed, setOpsLivingCollapsed] = useState(getStoredOpsLivingPanelCollapsed);
+  const toggleOpsLivingPanel = useCallback((next: boolean) => {
+    setOpsLivingCollapsed(next);
+    setStoredOpsLivingPanelCollapsed(next);
+  }, []);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
@@ -1303,16 +1312,21 @@ export function ChatView({
             </span>
           </div>
 
-          {runningTask && (
-            <button
-              type="button"
-              onClick={() => void handleAbort(runningTask.id)}
-              className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Square className="h-2.5 w-2.5 fill-current" />
-              中止任务 ({runningTask.step_count}/{runningTask.max_steps})
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {runningTask && (
+              <button
+                type="button"
+                onClick={() => void handleAbort(runningTask.id)}
+                className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                中止任务 ({runningTask.step_count}/{runningTask.max_steps})
+              </button>
+            )}
+            {currentMode === 'main' && opsLivingCollapsed && (
+              <OpsLivingExpandButton onExpand={() => toggleOpsLivingPanel(false)} />
+            )}
+          </div>
         </div>
 
         {/* Desktop Permanent Hero Mascot Strip on Pet Persona Chat Header (mobile keeps only top bar + messages + composer) */}
@@ -1332,9 +1346,14 @@ export function ChatView({
         {/* Content Pane: Desktop Ops horizontal split (left workspace + right living zone); mobile & Pet remain single column */}
         <div className="relative flex-1 min-h-0 flex flex-row overflow-hidden">
           <div
+            data-ops-chat-pane={currentMode === 'main' ? (opsLivingCollapsed ? 'expanded' : 'split') : 'pet'}
             className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden ${
               currentMode === 'main'
-                ? 'w-full lg:w-[min(760px,55%)] lg:shrink-0 lg:border-r lg:border-[var(--border)]/50'
+                ? `w-full lg:shrink-0 lg:border-r lg:transition-[width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+                    opsLivingCollapsed
+                      ? 'lg:w-full lg:border-transparent'
+                      : 'lg:w-[min(760px,55%)] lg:border-[var(--border)]/50'
+                  }`
                 : 'flex-1'
             }`}
           >
@@ -1348,7 +1367,9 @@ export function ChatView({
             >
               <div
                 ref={contentRef}
-                className="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-end space-y-4"
+                className={`w-full mx-auto flex-1 flex flex-col justify-end space-y-4 lg:transition-[max-width] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+                  currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+                }`}
               >
                 {hasMore && !isLoading && (
                   <div className="flex justify-center pb-1">
@@ -1908,7 +1929,9 @@ export function ChatView({
                 e.preventDefault();
                 void handleSend();
               }}
-              className="max-w-3xl mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition"
+              className={`mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+                currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+              }`}
             >
               {uploadNotice && (
                 <div className="mx-3.5 mt-3 rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)] flex items-center justify-between gap-2">
@@ -2094,6 +2117,8 @@ export function ChatView({
           {currentMode === 'main' && (
             <OpsLivingPanel
               isActive={isActive && currentMode === 'main'}
+              collapsed={opsLivingCollapsed}
+              onCollapse={() => toggleOpsLivingPanel(true)}
               approvalSummary={approvalSummary}
               draftReviewSignal={draftReviewSignal}
               subscribeWs={subscribeWs}

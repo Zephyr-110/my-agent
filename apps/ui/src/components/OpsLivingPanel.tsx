@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Inbox,
   MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
 } from 'lucide-react';
 import type { SysMetricsData } from '@my-agent/shared';
 import { api } from '../lib/api';
@@ -18,9 +20,12 @@ import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
 const HEALTH_ALERT_THRESHOLD_PCT = 85;
 const DESKTOP_SPLIT_MIN_WIDTH = 1024; // Tailwind `lg` breakpoint
+const SUMMARY_POLL_INTERVAL_MS = 30_000;
 
 interface OpsLivingPanelProps {
   isActive: boolean;
+  collapsed: boolean;
+  onCollapse: () => void;
   approvalSummary: PendingApprovalSummary;
   draftReviewSignal: number;
   subscribeWs: WsSubscribeFn;
@@ -28,6 +33,22 @@ interface OpsLivingPanelProps {
   onJumpOpsHealth: () => void;
   onJumpPetReviews: () => void;
   onStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
+}
+
+export function OpsLivingExpandButton({ onExpand }: { onExpand: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onExpand}
+      data-ops-living-toggle="expand"
+      aria-label="展开右侧生活区"
+      title="展开右侧生活区（恢复左右分栏）"
+      className="hidden lg:inline-flex btn-tactile h-8 px-3 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+    >
+      <PanelRightOpen className="h-3.5 w-3.5 text-[var(--primary)] shrink-0" />
+      <span>展开生活区</span>
+    </button>
+  );
 }
 
 function boundsEqual(
@@ -53,6 +74,8 @@ function boundsEqual(
  */
 export function OpsLivingPanel({
   isActive,
+  collapsed,
+  onCollapse,
   approvalSummary,
   draftReviewSignal,
   subscribeWs,
@@ -67,6 +90,8 @@ export function OpsLivingPanel({
     typeof window !== 'undefined' && window.innerWidth >= DESKTOP_SPLIT_MIN_WIDTH
   );
   const activeRef = useRef(isActive);
+  const collapsedRef = useRef(collapsed);
+  const lastLoadedAtRef = useRef(0);
   const loadSeqRef = useRef(0);
 
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
@@ -78,11 +103,17 @@ export function OpsLivingPanel({
   }, [isActive]);
 
   useEffect(() => {
+    collapsedRef.current = collapsed;
+  }, [collapsed]);
+
+  useEffect(() => {
     metricsRef.current = metrics;
   }, [metrics]);
 
   const loadSummaries = useCallback(() => {
-    if (!activeRef.current || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
+    if (!activeRef.current || collapsedRef.current || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) {
+      return;
+    }
     const seq = ++loadSeqRef.current;
     void Promise.all([
       api.getMetrics().catch(() => null),
@@ -91,6 +122,7 @@ export function OpsLivingPanel({
       if (!activeRef.current || loadSeqRef.current !== seq) return;
       if (m) {
         metricsRef.current = m;
+        lastLoadedAtRef.current = Date.now();
         setMetrics(m);
       }
       if (drafts) setPendingDraftCount(drafts.length);
@@ -108,7 +140,7 @@ export function OpsLivingPanel({
 
   // Measure open living stage rect & immediately hydrate summaries when widening across 1024px
   useEffect(() => {
-    if (!isActive) {
+    if (!isActive || collapsed) {
       emitBounds(null);
       return;
     }
@@ -124,7 +156,7 @@ export function OpsLivingPanel({
       }
 
       const el = stageSlotRef.current;
-      if (!el || !isWideNow) {
+      if (!el || !isWideNow || collapsedRef.current) {
         emitBounds(null);
         return;
       }
@@ -153,17 +185,23 @@ export function OpsLivingPanel({
       window.removeEventListener('resize', measure);
       emitBounds(null);
     };
-  }, [emitBounds, isActive, loadSummaries]);
+  }, [collapsed, emitBounds, isActive, loadSummaries]);
 
   // Fetch existing host health & pending pet draft summaries on desktop wide screen (zero new endpoints)
+  // Expanding from collapsed reuses cached state with zero loading flicker and skips redundant fetches within 30s.
   useEffect(() => {
-    if (!isActive) return;
-    loadSummaries();
-    const timer = window.setInterval(loadSummaries, 30_000);
+    if (!isActive || collapsed) return;
+    if (
+      metricsRef.current === null ||
+      Date.now() - lastLoadedAtRef.current >= SUMMARY_POLL_INTERVAL_MS
+    ) {
+      loadSummaries();
+    }
+    const timer = window.setInterval(loadSummaries, SUMMARY_POLL_INTERVAL_MS);
     return () => {
       window.clearInterval(timer);
     };
-  }, [isActive, loadSummaries]);
+  }, [collapsed, isActive, loadSummaries]);
 
   // Keep pending pet drafts count synced when reviews happen on PetView (same signal as OpsView)
   useEffect(() => {
@@ -232,13 +270,41 @@ export function OpsLivingPanel({
   return (
     <aside
       aria-label="酷酷的生活区与要紧事摘要"
-      className="hidden lg:flex flex-1 min-w-0 min-h-0 flex-col justify-between overflow-hidden"
+      aria-hidden={collapsed || undefined}
+      inert={collapsed || undefined}
+      data-ops-living-panel="true"
+      data-ops-living-collapsed={collapsed ? 'true' : 'false'}
+      className={`relative hidden lg:flex flex-1 min-w-0 min-h-0 flex-col justify-between overflow-hidden transition-[opacity] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+        collapsed ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+      }`}
     >
+      {/* Top-right collapse switch in upper breathing space of living zone */}
+      <button
+        type="button"
+        onClick={onCollapse}
+        data-ops-living-toggle="collapse"
+        aria-label="收起右侧生活区"
+        title="收起右侧生活区（舞台切为全屏背景）"
+        className="btn-tactile absolute top-3 right-3 xl:right-4 z-20 h-8 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',
+          backdropFilter: 'blur(10px)',
+          WebkitBackdropFilter: 'blur(10px)',
+        }}
+      >
+        <PanelRightClose className="h-3.5 w-3.5 shrink-0" />
+        <span>收起</span>
+      </button>
+
       {/* Upper Open Stage: unobstructed showcase window for the root nook + character layer */}
       <div ref={stageSlotRef} className="flex-1 min-h-[220px] w-full" aria-hidden="true" />
 
       {/* Bottom Dock: Compact High-Signal Ops Summaries (reusing Batch 6 data & routes) */}
-      <div className="relative z-10 px-4 xl:px-5 pb-3.5 pt-2 shrink-0 space-y-2">
+      <div
+        className={`relative z-10 min-w-[260px] px-4 xl:px-5 pb-3.5 pt-2 shrink-0 space-y-2 transition-[opacity,transform] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+          collapsed ? 'opacity-0 translate-x-3' : 'opacity-100 translate-x-0'
+        }`}
+      >
         <div className="flex items-center justify-between px-0.5 text-[10.5px] font-mono text-[var(--text-muted)] tracking-wider">
           <span>要紧事</span>
           <span>OPS BRIEF</span>

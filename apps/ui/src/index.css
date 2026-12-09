@@ -237,6 +237,8 @@
 @layer base {
   :root {
     --bottom-nav-h: 4.75rem;
+    --motion-ease-signature: cubic-bezier(0.16, 1, 0.3, 1);
+    --motion-duration-panel: 240ms;
   }
 
   html,
