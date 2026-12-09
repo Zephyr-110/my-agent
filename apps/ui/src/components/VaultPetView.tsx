@@ -22,6 +22,8 @@ import {
 import type { BackupStatusDto, SkillMeta, VaultFileEntry } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
+import { getPersonaIdentity } from '../lib/persona';
+import type { AppTheme } from '../lib/theme';
 import { describeVaultFile } from '../lib/vaultMeta';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -29,6 +31,7 @@ import { PageHeader, SegmentedTabs } from './PageHeader';
 export type VaultSubTab = 'vault' | 'skills' | 'backup';
 
 interface VaultPetViewProps {
+  activeTheme?: AppTheme;
   isActive?: boolean;
   activeSubTab?: VaultSubTab;
   onSubTabChange?: (tab: VaultSubTab) => void;
@@ -80,6 +83,7 @@ const FEATURED_CARDS = [
 ];
 
 export function VaultPetView({
+  activeTheme = 'pet',
   isActive = true,
   activeSubTab,
   onSubTabChange,
@@ -311,7 +315,7 @@ export function VaultPetView({
         <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆"
-          description="查看与编辑抠抠的长期记忆档案、技能指令开关以及记忆与数据库备份恢复"
+          description={`查看与编辑${getPersonaIdentity(activeTheme).name}的长期记忆档案、技能指令开关以及记忆与数据库备份恢复`}
           actions={
             <button
               type="button"
@@ -931,7 +935,7 @@ export function VaultPetView({
                   rows={4}
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
-                  placeholder="写下希望抠抠长期记住的内容…"
+                  placeholder={`写下希望${getPersonaIdentity(activeTheme).name}长期记住的内容…`}
                   className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                 />
               </div>

@@ -39,7 +39,9 @@ import {
   promoteOptimisticToPersisted,
   reconcileOptimisticWithPersisted,
 } from '../lib/optimisticMessages';
+import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
+import type { AppTheme } from '../lib/theme';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -1133,7 +1135,7 @@ export function ChatView({
   const handleCreateSession = async (kind: 'main' | 'pet') => {
     const created = await api.createSession(
       kind,
-      kind === 'pet' ? '抠抠 · 营业对话' : '抠抠 · 运维对话'
+      getPersonaIdentity(kind === 'pet' ? 'pet' : 'ops').newSessionTitle
     );
     const list = await api.listSessions();
     updateSessions(list);
@@ -1195,6 +1197,9 @@ export function ChatView({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
   }, [input]);
+
+  const chatPersona: AppTheme = currentMode === 'pet' ? 'pet' : 'ops';
+  const chatIdentity = getPersonaIdentity(chatPersona);
 
   return (
     <div className="h-full flex overflow-hidden relative">
@@ -1333,7 +1338,7 @@ export function ChatView({
         {currentMode === 'pet' && (
           <div className="hidden md:block px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
             <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
-              <PetAvatar variant="hero" size="md" interactive state={petState} />
+              <PetAvatar persona="pet" variant="hero" size="md" interactive state={petState} />
               <div className="min-w-0 flex-1">
                 <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
                   抠抠 · Coco
@@ -1401,11 +1406,15 @@ export function ChatView({
                   sessionTurnAvatarState !== 'awake' &&
                   sessionTurnAvatarState !== 'thinking' && (
                   <div className="my-auto py-8 flex flex-col items-center text-center">
-                    <PetAvatar variant="hero" size="lg" interactive state={petState} />
+                    <PetAvatar
+                      persona={chatPersona}
+                      variant="hero"
+                      size="lg"
+                      interactive
+                      state={petState}
+                    />
                     <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
-                      {currentMode === 'pet'
-                        ? '营业模式已就绪，今天想写什么动态？'
-                        : '抠抠已就绪，随时听你差遣'}
+                      {chatIdentity.readyHeadline}
                     </h2>
                     <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
                       {currentMode === 'pet'
@@ -1465,6 +1474,7 @@ export function ChatView({
                       return (
                         <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
                           <PetAvatar
+                            persona={chatPersona}
                             variant="badge"
                             size="xs"
                             state={msgAvatarState}
@@ -1540,6 +1550,7 @@ export function ChatView({
                       return (
                         <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
                           <PetAvatar
+                            persona={chatPersona}
                             variant="badge"
                             size="xs"
                             state={msgAvatarState}
@@ -1573,7 +1584,7 @@ export function ChatView({
                                     ? '系统消息'
                                     : activeSession?.kind === 'subagent'
                                       ? '后台子代理'
-                                      : '抠抠'}
+                                      : chatIdentity.name}
                                 </span>
                                 <span>·</span>
                                 <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
@@ -1600,6 +1611,7 @@ export function ChatView({
                     return (
                       <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
                         <PetAvatar
+                          persona={chatPersona}
                           variant="badge"
                           size="xs"
                           state={msgAvatarState}
@@ -1608,7 +1620,9 @@ export function ChatView({
                         <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                           {/* Single sender nameplate above the first bubble of the group */}
                           <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-                            <span className="font-semibold text-[var(--text-secondary)]">抠抠</span>
+                            <span className="font-semibold text-[var(--text-secondary)]">
+                              {chatIdentity.name}
+                            </span>
                             <span>·</span>
                             <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
                           </div>
@@ -1818,7 +1832,12 @@ export function ChatView({
                       data-live-turn-avatar={sessionTurnAvatarState}
                       className="bubble-enter flex items-start gap-2.5 py-0.5"
                     >
-                      <PetAvatar variant="hero" size="sm" state={sessionTurnAvatarState} />
+                      <PetAvatar
+                        persona={chatPersona}
+                        variant="hero"
+                        size="sm"
+                        state={sessionTurnAvatarState}
+                      />
                     </div>
                   )}
 
@@ -1826,6 +1845,7 @@ export function ChatView({
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) && (
                   <div className="flex items-start gap-2.5">
                     <PetAvatar
+                      persona={chatPersona}
                       variant="badge"
                       state={sessionTurnAvatarState ?? 'working'}
                       size="xs"
@@ -1834,7 +1854,7 @@ export function ChatView({
                     <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                       <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
                         <span className="font-semibold text-[var(--text-secondary)]">
-                          {activeSession?.kind === 'subagent' ? '后台子代理' : '抠抠'}
+                          {activeSession?.kind === 'subagent' ? '后台子代理' : chatIdentity.name}
                         </span>
                         <span>·</span>
                         <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
@@ -2048,9 +2068,7 @@ export function ChatView({
                     void handleSend();
                   }
                 }}
-                placeholder={
-                  currentMode === 'pet' ? '和抠抠聊点什么…' : '发消息或输入 /shell…'
-                }
+                placeholder={chatIdentity.composerPlaceholder}
                 className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto"
               />
 

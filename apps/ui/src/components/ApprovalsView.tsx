@@ -12,10 +12,12 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto } from '@my-agent/shared';
 import { api } from '../lib/api';
+import type { AppTheme } from '../lib/theme';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
 interface ApprovalsViewProps {
+  activeTheme?: AppTheme;
   refreshSignal: number;
   focusApprovalId?: string | null;
   onChanged: () => void;
@@ -58,6 +60,7 @@ function formatStatusLabel(status: ApprovalDto['status']): { text: string; tone:
 }
 
 export function ApprovalsView({
+  activeTheme = 'pet',
   refreshSignal,
   focusApprovalId,
   onChanged,
@@ -204,7 +207,7 @@ export function ApprovalsView({
           </div>
         ) : visibleItems.length === 0 ? (
           <div className="muse-card px-6 py-12 flex flex-col items-center text-center">
-            <PetAvatar variant="hero" size="lg" interactive state="idle" />
+            <PetAvatar persona={activeTheme} variant="hero" size="lg" interactive state="idle" />
             <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
               {filter === 'PENDING' ? '当前没有待审批操作' : '还没有历史审批记录'}
             </h3>

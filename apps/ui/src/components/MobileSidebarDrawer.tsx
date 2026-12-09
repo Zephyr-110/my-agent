@@ -8,6 +8,7 @@ import {
   shouldCloseSidebarOnSwipe,
   type SwipePoint,
 } from '../lib/mobileSwipe';
+import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
 import type { TabKey } from '../lib/routes';
 import { PetAvatar } from './PetAvatar';
@@ -78,6 +79,7 @@ export function MobileSidebarDrawer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  const activePersona = getPersonaIdentity(activeTheme);
   if (!open) return null;
 
   return (
@@ -122,14 +124,17 @@ export function MobileSidebarDrawer({
         {/* Header: Brand + Live Pet Avatar + Close */}
         <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <PetAvatar variant="badge" size="sm" state={petState} />
+            <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-[15px] font-bold text-[var(--text-primary)] leading-tight">
-                  抠抠
+                <span
+                  data-persona-brand-name="mobile"
+                  className="text-[15px] font-bold text-[var(--text-primary)] leading-tight"
+                >
+                  {activePersona.name}
                 </span>
                 <span className="text-xs font-mono text-[var(--text-muted)]">
-                  {activeTheme === 'ops' ? 'OPS' : 'Coco'}
+                  {activePersona.badgeTag}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-secondary)]">

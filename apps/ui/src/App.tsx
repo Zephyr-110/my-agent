@@ -52,6 +52,10 @@ import {
   type PetBackgroundId,
   setStoredPetBackgroundId,
 } from './lib/petBackgrounds';
+import {
+  formatTurnSummaryForPersona,
+  getPersonaIdentity,
+} from './lib/persona';
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
   deriveAvatarState,
@@ -162,10 +166,13 @@ export function App() {
             : 'ops'
           : lastPersonaTheme;
 
-  // Sync theme attribute on <html> and mobile status-bar theme-color
+  const activePersona = getPersonaIdentity(activeTheme);
+
+  // Sync theme attribute on <html>, browser tab document.title, and mobile status-bar theme-color
   useEffect(() => {
     const resolved: AppTheme = authed ? activeTheme : 'pet';
     document.documentElement.dataset.theme = resolved;
+    document.title = getPersonaIdentity(resolved).pageTitle;
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.content = resolved === 'ops' ? '#000000' : '#FAF6F0';
@@ -487,15 +494,16 @@ export function App() {
 
   const isWaitingDanger = petState === 'waiting_approval' && approvalSummary.tone === 'danger';
 
+  const formattedTurnSummary = formatTurnSummaryForPersona(turnState.summaryText, activeTheme);
   const statusText =
     petState === 'alert'
-      ? turnState.summaryText
+      ? formattedTurnSummary
       : petState === 'waiting_approval'
-        ? turnState.summaryText
+        ? formattedTurnSummary
         : petState === 'working' || petState === 'thinking' || petState === 'awake'
-          ? turnState.summaryText
+          ? formattedTurnSummary
           : petState === 'sleeping'
-            ? '抠抠正在打盹，发条消息就能叫醒它…'
+            ? activePersona.sleepingStatus
             : connected
               ? '运行正常 · 随时待命'
               : '正在重连服务端…';
@@ -581,7 +589,7 @@ export function App() {
       try {
         const created = await api.createSession(
           kind,
-          kind === 'pet' ? '抠抠 · 营业对话' : '抠抠 · 运维对话'
+          getPersonaIdentity(kind === 'pet' ? 'pet' : 'ops').newSessionTitle
         );
         const list = await api.listSessions();
         setSessions(list);
@@ -784,14 +792,17 @@ export function App() {
       {/* Desktop Flat Sidebar (single component skinned by CSS variables) */}
       <aside className="relative z-10 hidden md:flex w-[224px] shrink-0 flex-col app-sidebar-surface border-r border-[var(--border)]">
         <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
-          <PetAvatar variant="badge" size="sm" state={petState} />
+          <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-[16px] font-bold text-[var(--text-primary)] leading-tight">
-                抠抠
+              <span
+                data-persona-brand-name="desktop"
+                className="text-[16px] font-bold text-[var(--text-primary)] leading-tight"
+              >
+                {activePersona.name}
               </span>
               <span className="text-xs font-mono text-[var(--text-muted)]">
-                {activeTheme === 'ops' ? 'OPS' : 'Coco'}
+                {activePersona.badgeTag}
               </span>
             </div>
             <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
@@ -880,7 +891,7 @@ export function App() {
               title="打开导航与会话边栏"
               className="md:hidden btn-tactile h-10 px-2 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <PetAvatar variant="badge" size="xs" state={petState} />
+              <PetAvatar persona={activeTheme} variant="badge" size="xs" state={petState} />
               <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             </button>
 
@@ -1017,6 +1028,7 @@ export function App() {
               className={`page-pane ${tab === 'approvals' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <ApprovalsView
+                activeTheme={activeTheme}
                 refreshSignal={approvalSignal}
                 focusApprovalId={focusApprovalId}
                 onChanged={() => void refreshPendingCount()}
@@ -1050,6 +1062,7 @@ export function App() {
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
+                activeTheme={activeTheme}
                 isActive={tab === 'vault'}
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
