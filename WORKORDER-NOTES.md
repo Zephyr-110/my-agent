@@ -1153,3 +1153,46 @@ Scope: **纯结构改造，零功能变更、零常量/节拍/阈值/冷却变�
 - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
 - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
 - **冻结核查**：`git diff 557de93 --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary/pet-boundary.ts apps/brain/src/persona/pet.ts apps/brain/src/brain.test.ts` — **0 行改动**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 6 批：`engine.ts` 拆分——工具注册表 + 领域工具搬家 + 宠物回合钩子 + `AUDIT-2.1` 清零）
+
+Baseline: `4bdffa7`（`apps/brain/src/runtime/engine.ts` 基线行数：**1,822 行**）  
+Scope: **纯结构拆分，零主循环重写、零功能变更、零消毒规则/数据库变更**；`apps/ui/**`、`ops-hand/**`、`packages/shared/**`、`apps/brain/src/memory/sanitizer.ts`、`apps/brain/src/boundary/**`、`apps/brain/src/persona/pet.ts` 与所有测试文件均 **零改动**。
+
+---
+
+## 0. 第 0 步：`runtime/engine.ts` 全量盘点冻结
+
+### 0.1 现状内联工具盘点表（`buildToolsForTask` L1438–L1756，共 13 个工具）
+
+| # | 工具名 | 可用模式 | 归属层与目标文件 | 实际调用依赖 | 关键行为与安全边界 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `read_memory` | 双模式（`pet_social` & 非宠物） | 底座记忆：`runtime/base-tools.ts` | `vault.readMemory(path, { petMode: isPetMode })` | 描述按 `isPetMode` 区分；宠物模式下物理限制仅读公开层 |
+| 2 | `write_memory` | 非宠物仅限 | 底座记忆：`runtime/base-tools.ts` | `vault.writeMemory(..., { petMode: false })`；写 `daily/` 时经 `boundary/pet-boundary` (`crossPetSanitizationGate`) 写入 `db.addPetSnippet` | 严格走 `pet-boundary`（满足 R5） |
+| 3 | `search_sessions` | 非宠物仅限 | 底座会话：`runtime/base-tools.ts` | `db.searchSessionsFts(query, limit ?? 8)` | 只读 FTS5 跨会话检索 |
+| 4 | `read_session` | 非宠物仅限 | 底座会话：`runtime/base-tools.ts` | `db.listMessages(session_id, limit ?? 15)` | 跨会话读最近消息 |
+| 5 | `spawn_task` | 非宠物仅限 | 底座运行：`runtime/base-tools.ts` | `ctx.spawnSubagentTask(...)` | 复用引擎子任务派发能力 |
+| 6 | `exec_shell` | 非宠物仅限 | 运维侧：`ops/ops-tools.ts` | `hand.execShell`、`approvals.createPending`、`computeParamsSha256`、抛 `ApprovalPauseSignal` | L3 命令自动建单并抛暂停信号保存断点 |
+| 7 | `etckeeper_commit` | 非宠物仅限 | 运维侧：`ops/ops-tools.ts` | `hand.etckeeper({ op: 'commit', message }, { taskId })` | 提交 `/etc` 快照 |
+| 8 | `record_daily_note` | 非宠物仅限（有 `opsPetBridge` 时） | 运维治理：`ops/ops-tools.ts` | `opsPetBridge.recordOpsDailyNote(...)` | Ops → Pet 脱敏投递 |
+| 9 | `list_pet_drafts` | 非宠物仅限（有 `opsPetBridge` 时） | 运维治理：`ops/ops-tools.ts` | `opsPetBridge.listPetDraftsForOps(...)` | 查宠物待审草稿队列 |
+| 10 | `review_pet_draft` | 非宠物仅限（有 `opsPetBridge` 时） | 运维治理：`ops/ops-tools.ts` | `opsPetBridge.reviewPetDraft(...)` | 运维初审点评（永不自动发布） |
+| 11 | `list_pet_snippets` | `pet_social` 仅限 | 宠物侧：`persona/pet-tools.ts` | 改经 `PetCapabilityPort.listSanitizedSnippets({ unusedOnly, limit })`（不新增端口方法，零 `persona->db`） | 仅读脱敏素材池 |
+| 12 | `draft_pet_daily` | `pet_social` 仅限 | 宠物侧：`persona/pet-tools.ts` | `pet.draftDailyPost({ platform, autoPublish: false, hint })` | 返 `{ post_id, review_id, review_status, approval_id, snippet_id, content }` |
+| 13 | `draft_pet_promo` | 双模式（`pet_social` 与非宠物均可用） | 宠物侧：`persona/pet-tools.ts` | `pet.draftPromoRoast({ platform, userInstruction, taskId })` | 按 `isPetMode` 保持两套现行描述与返回键形状不变 |
+
+### 0.2 宠物与跨界介入回合挂点盘点（共 3 处）
+
+| # | 挂点位置（行号） | 触发条件 | 现行行为 | 抽象为回合钩子与归属 |
+| --- | --- | --- | --- | --- |
+| 1 | `executeTask` L589–L611（前置意图拦截） | `!restoredMessages && pet.isPromoIntent(task.goal)`（在 `/shell` 之后、`hasConfiguredRole` 之前） | 调 `pet.draftPromoRoast` 生成软广草稿并建 L2 审批；写入助手回复、广播 `chat.delta`、置 `COMPLETED` 并广播 `task.status` 后提前结束回合 | `TurnHook.beforeTurn` → 宠物侧 `apps/brain/src/persona/pet-turn-hooks.ts` |
+| 2 | `executeTask` L647–L650（系统提示词装配） | `task.mode === 'pet_social'` | 使用 `pet.buildPetSystemPrompt()` 替代 `buildOpsSystemPrompt(session.summary)` | `TurnHook.buildSystemPrompt` → 宠物侧 `apps/brain/src/persona/pet-turn-hooks.ts` |
+| 3 | `executeTask` L858–L876（完成态脱敏片段入池） | `finalStatus === 'COMPLETED' && !isPetMode && !hasCurrentAttachments && finalText.length > 20` | 读 `public-memory.md`、经 `boundary/pet-boundary` (`crossPetSanitizationGate`) 脱敏、有结果则 `db.addPetSnippet`（用户传图/附件回合严禁入池） | `TurnHook.onTurnCompleted` → 运维侧 `apps/brain/src/ops/ops-turn-hooks.ts`（走 `pet-boundary`，严守 R5） |
+
+### 0.3 主循环核心职责边界（保留在 `runtime/engine.ts`）
+- 会话与任务生命周期入口：`enqueueUserMessage`（含「继续」断点自动续跑）、`continueTask`、`resumeStepLimitedTask`、`spawnSubagentTask`（含 `subagentSemaphore`）、`abortTask`、`resumeTaskAfterApproval`。
+- 可恢复主循环 `executeTask`：`PENDING` → `RUNNING` 精确事件序、`/shell` 直通快捷路径、按序触发 `beforeTurn` / `buildSystemPrompt` / `onTurnCompleted` 钩子、LLM 就绪引导、多模态附件装载与降级、从 `ToolRegistry` 组装工具、断点续跑剩余工具调用、达步数上限总结与 `WAITING_CONTINUE` 存档、后续轮次重发 `Thinking`、流式吐字与步数计数、收尾落库与 `maybeCompactSession`。
+- 工具执行与熔断控制 `executeTurnToolCalls`：双阶段死循环检测（`computeToolCallSignature` 软提醒 + 4 次硬熔断）、`ApprovalPauseSignal` 断点挂起、连续重复报错与 `ops-hand` 致命鉴权/断连熔断。
+- **能力核验结论**：宠物工具与宠物回合钩子全部复用既有 `PetCapabilityPort.listSanitizedSnippets` 与 `PetPersonaService` 既有公开方法，**无需改动 `persona/pet.ts` 或 `packages/shared`**。
