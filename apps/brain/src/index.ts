@@ -27,10 +27,13 @@ import { VaultManager } from './memory/vault.js';
 import { createEtckeeperApprovalExecutor } from './ops/etckeeper-approval-executor.js';
 import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
+import { createOpsTools } from './ops/ops-tools.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { PetPersonaService } from './persona/pet.js';
 import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
+import { createPetTools } from './persona/pet-tools.js';
 import { SkillRegistry } from './persona/skills.js';
+import { createBaseTools } from './runtime/base-tools.js';
 import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler } from './runtime/heartbeat.js';
 import { createHeartbeatChecklistJob } from './runtime/heartbeat-checklist-job.js';
@@ -71,9 +74,13 @@ export function bootstrapBrain(
     mainMaxSteps: config.mainMaxSteps,
     subagentMaxSteps: config.subagentMaxSteps,
     handHmacSecret: config.handHmacSecret,
-    opsPetBridge,
     uploads,
   });
+  runtime.registerTools([
+    ...createBaseTools({ db, vault, llm, enableDailySanitizeFeed: true }),
+    ...createOpsTools({ hand, approvals, opsPetBridge }),
+    ...createPetTools({ port: petCapabilityPort, pet }),
+  ]);
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(db, runtime);

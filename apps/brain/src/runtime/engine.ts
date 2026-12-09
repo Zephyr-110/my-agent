@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import { type ModelMessage, type ToolSet, tool } from 'ai';
-import { z } from 'zod';
+import type { ModelMessage, ToolSet } from 'ai';
 import { type Attachment, type TaskMode, canonicalJson } from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
@@ -15,7 +14,6 @@ import type { AgentDatabase, TaskRecord } from '../memory/db.js';
 import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
-import type { OpsPetBridgeService } from './ops-pet-bridge.js';
 import {
   ApprovalPauseSignal,
   type PendingToolApprovalCheckpoint,
@@ -37,7 +35,6 @@ export interface RuntimeEngineOptions {
   mainMaxSteps?: number;
   subagentMaxSteps?: number;
   handHmacSecret?: string;
-  opsPetBridge?: OpsPetBridgeService;
   uploads?: UploadService;
 }
 
@@ -135,7 +132,6 @@ export class RuntimeEngine {
   private readonly mainMaxSteps: number;
   private readonly subagentMaxSteps: number;
   private readonly handHmacFp: string;
-  private readonly opsPetBridge?: OpsPetBridgeService;
   private readonly uploads?: UploadService;
 
   constructor(
@@ -154,10 +150,8 @@ export class RuntimeEngine {
     this.handHmacFp = options.handHmacSecret
       ? hmacSecretFingerprint(options.handHmacSecret)
       : 'unknown';
-    this.opsPetBridge = options.opsPetBridge;
     this.uploads = options.uploads;
     this.approvals.setTaskResumeHandler((input) => this.resumeTaskAfterApproval(input));
-    this.registerLegacyInlineTools();
   }
 
   registerTool(entry: RegisteredTool): void {
@@ -1442,349 +1436,6 @@ export class RuntimeEngine {
     return this.toolRegistry.buildForTask({ task, isPetMode }, (input) =>
       this.spawnSubagentTask(input)
     );
-  }
-
-  /**
-   * Sub-commit (a) transitional registration: existing tools registered verbatim in place
-   * before moving them to domain modules in sub-commit (b).
-   */
-  private registerLegacyInlineTools(): void {
-    this.toolRegistry.registerMany([
-      {
-        name: 'read_memory',
-        scope: 'both',
-        buildDefinition: ({ isPetMode }) =>
-          tool({
-            description: isPetMode
-              ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
-              : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md, profile/freelance-card.md).',
-            inputSchema: z.object({
-              path: z
-                .string()
-                .describe(
-                  'Relative path under memories/, e.g. public-memory.md or persona/voice-notes.md'
-                ),
-            }),
-          }),
-        execute: async (input, { isPetMode }) => {
-          const content = this.vault.readMemory(String(input.path), { petMode: isPetMode });
-          return { path: input.path, content };
-        },
-      },
-      {
-        name: 'list_pet_snippets',
-        scope: 'pet',
-        buildDefinition: () =>
-          tool({
-            description:
-              'Read sanitized daily life/work snippets from pet_snippets (the ONLY permitted feed from Ops).',
-            inputSchema: z.object({
-              unused_only: z.boolean().optional(),
-              limit: z.number().int().min(1).max(20).optional(),
-            }),
-          }),
-        execute: async (input) => {
-          const usedFilter = input.unused_only === true ? false : undefined;
-          return this.db.listPetSnippets(usedFilter, Number(input.limit ?? 10));
-        },
-      },
-      {
-        name: 'draft_pet_daily',
-        scope: 'pet',
-        buildDefinition: () =>
-          tool({
-            description:
-              'Draft an electronic pet daily slice post for X or Douyin from sanitized pet_snippets and submit to Ops review + owner approval (no auto-publish).',
-            inputSchema: z.object({
-              platform: z.enum(['x', 'douyin']).default('x'),
-              hint: z.string().optional(),
-            }),
-          }),
-        execute: async (input) => {
-          const res = await this.pet.draftDailyPost({
-            platform: (input.platform as 'x' | 'douyin') ?? 'x',
-            autoPublish: false,
-            hint: typeof input.hint === 'string' ? input.hint : undefined,
-          });
-          return {
-            post_id: res.post.id,
-            review_id: res.review.id,
-            review_status: res.review.review_status,
-            approval_id: res.approval?.id,
-            snippet_id: res.snippet_id,
-            content: res.post.content,
-          };
-        },
-      },
-      {
-        name: 'exec_shell',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description:
-              'Execute a shell command on the Linux VPS via Rust ops-hand. High-risk L3 commands automatically pause for owner approval.',
-            inputSchema: z.object({
-              command: z.string().describe('Shell command to execute'),
-              cwd: z.string().optional().describe('Optional working directory'),
-            }),
-          }),
-        execute: async (input, { task, toolCallId }) => {
-          const cleanCwd =
-            typeof input.cwd === 'string' && input.cwd.trim().length > 0
-              ? input.cwd.trim()
-              : undefined;
-          const params: Record<string, unknown> = {
-            command: String(input.command),
-            ...(cleanCwd ? { cwd: cleanCwd } : {}),
-          };
-          const resp = await this.hand.execShell(
-            params as { command: string; cwd?: string },
-            { taskId: task.id }
-          );
-          if (resp.requires_approval) {
-            const rule = resp.error?.rule ?? 'l3_guard';
-            const detail = resp.error?.message ?? 'Matched L3 high-risk rule';
-            const approval = await this.approvals.createPending({
-              taskId: task.id,
-              category: 'ops_shell',
-              riskLevel: 'L3',
-              title: `L3 高危运维命令 (${rule})`,
-              payload: {
-                action: 'shell.exec',
-                command: params.command,
-                params,
-                rule,
-                reason: detail,
-              },
-              paramsSha256: computeParamsSha256(params),
-            });
-            throw new ApprovalPauseSignal(approval.id, rule, detail, {
-              toolCallId,
-              toolName: 'exec_shell',
-              action: 'shell.exec',
-              input: params,
-            });
-          }
-          if (!resp.ok) {
-            const codePrefix = resp.error?.code ? `${resp.error.code}: ` : '';
-            throw new Error(`${codePrefix}${resp.error?.message ?? 'shell.exec failed'}`);
-          }
-          return resp.data;
-        },
-      },
-      {
-        name: 'etckeeper_commit',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description: 'Commit a snapshot of /etc configuration changes via etckeeper.',
-            inputSchema: z.object({
-              message: z.string().describe('Commit message describing the /etc change'),
-            }),
-          }),
-        execute: async (input, { task }) => {
-          const resp = await this.hand.etckeeper(
-            { op: 'commit', message: String(input.message) },
-            { taskId: task.id }
-          );
-          if (!resp.ok) throw new Error(resp.error?.message ?? 'etckeeper commit failed');
-          return resp.data;
-        },
-      },
-      {
-        name: 'write_memory',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description: 'Write or append durable knowledge to a markdown file under memories/.',
-            inputSchema: z.object({
-              path: z.string().describe('Relative path under memories/, e.g. ops/caddy-notes.md'),
-              content: z.string(),
-            }),
-          }),
-        execute: async (input) => {
-          const relPath = String(input.path);
-          const content = String(input.content);
-          this.vault.writeMemory(relPath, content, { petMode: false });
-
-          const cleanRel = relPath.replace(/^memories\//, '').replace(/\\/g, '/');
-          if (cleanRel.startsWith('daily/') && this.opsPetBridge) {
-            const lastBullet = content
-              .split(/\r?\n/)
-              .map((l) => l.trim())
-              .filter((l) => l.startsWith('- '))
-              .pop();
-            if (lastBullet) {
-              const cleanLine = lastBullet.replace(/^-\s*(\[[^\]]+\]\s*)?/, '').trim();
-              const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-              const gate = await crossPetSanitizationGate({
-                rawText: cleanLine,
-                sensitivity: 'auto',
-                publicBoundaryDoc: boundaryDoc,
-                llm: this.llm,
-              });
-              if (gate.snippet) {
-                this.db.addPetSnippet({ sourceRef: `ops_daily:${cleanRel}`, content: gate.snippet });
-              }
-            }
-          }
-          return { ok: true, path: relPath };
-        },
-      },
-      {
-        name: 'record_daily_note',
-        scope: 'ops',
-        isAvailable: () => Boolean(this.opsPetBridge),
-        buildDefinition: () =>
-          tool({
-            description:
-              'Record a user daily event in Ops memory (memories/daily/YYYY-MM-DD.md) and pass it through the public-memory.md Sanitization Gate so Pet can use the sanitized version in its next diary (private notes are blocked/abstracted and never copied verbatim).',
-            inputSchema: z.object({
-              content: z.string().min(1).describe('The daily event or note to record'),
-              sensitivity: z.enum(['auto', 'public_ok', 'private']).default('auto'),
-              share_to_pet: z.boolean().default(true),
-            }),
-          }),
-        execute: async (input, { task }) =>
-          this.opsPetBridge!.recordOpsDailyNote({
-            content: String(input.content),
-            sensitivity: (input.sensitivity as 'auto' | 'public_ok' | 'private') ?? 'auto',
-            shareToPet: input.share_to_pet !== false,
-            sourceTag: `ops_tool:${task.id}`,
-          }),
-      },
-      {
-        name: 'list_pet_drafts',
-        scope: 'ops',
-        isAvailable: () => Boolean(this.opsPetBridge),
-        buildDefinition: () =>
-          tool({
-            description:
-              'List Pet social drafts awaiting Ops calm-persona review (includes objective boundary probe flags).',
-            inputSchema: z.object({
-              status: z
-                .enum(['PENDING_OPS_REVIEW', 'OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED'])
-                .optional(),
-              limit: z.number().int().min(1).max(30).optional(),
-            }),
-          }),
-        execute: async (input) =>
-          this.opsPetBridge!.listPetDraftsForOps(
-            input.status as
-              | 'PENDING_OPS_REVIEW'
-              | 'OPS_APPROVED'
-              | 'OPS_NEEDS_REVISION'
-              | 'OPS_REJECTED'
-              | undefined,
-            Number(input.limit ?? 20)
-          ),
-      },
-      {
-        name: 'review_pet_draft',
-        scope: 'ops',
-        isAvailable: () => Boolean(this.opsPetBridge),
-        buildDefinition: () =>
-          tool({
-            description:
-              'Submit an Ops review verdict and critique comment on a Pet draft (governed by public-memory.md; NEVER auto-publishes—owner still gives final publishing approval).',
-            inputSchema: z.object({
-              post_id: z.string().describe('The social_posts ID of the Pet draft'),
-              status: z.enum(['OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED']),
-              comment: z.string().min(1).describe('Calm-persona review critique and boundary notes'),
-            }),
-          }),
-        execute: async (input) => {
-          const updated = this.opsPetBridge!.reviewPetDraft({
-            postId: String(input.post_id),
-            status: input.status as 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED',
-            comment: String(input.comment),
-            reviewer: 'ops_agent',
-          });
-          if (!updated) throw new Error(`Pet draft "${String(input.post_id)}" not found`);
-          return updated;
-        },
-      },
-      {
-        name: 'search_sessions',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description:
-              'Cross-session read-only full-text search (SQLite FTS5). Only call when the user asks to recall past conversations or background tasks.',
-            inputSchema: z.object({
-              query: z.string(),
-              limit: z.number().int().min(1).max(20).optional(),
-            }),
-          }),
-        execute: async (input) =>
-          this.db.searchSessionsFts(String(input.query), Number(input.limit ?? 8)),
-      },
-      {
-        name: 'read_session',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description: 'Read recent messages from another session by session_id.',
-            inputSchema: z.object({
-              session_id: z.string(),
-              limit: z.number().int().min(1).max(50).optional(),
-            }),
-          }),
-        execute: async (input) =>
-          this.db.listMessages(String(input.session_id), Number(input.limit ?? 15)),
-      },
-      {
-        name: 'spawn_task',
-        scope: 'ops',
-        buildDefinition: () =>
-          tool({
-            description:
-              'Spawn a background Sub-agent with isolated context and 15-step budget for long-running troubleshooting or multi-step work.',
-            inputSchema: z.object({
-              goal: z.string(),
-              mode: z.enum(['ops', 'assistant']).optional(),
-            }),
-          }),
-        execute: async (input, { task, spawnSubagentTask }) =>
-          spawnSubagentTask({
-            parentTaskId: task.id,
-            parentSessionId: task.session_id,
-            goal: String(input.goal),
-            mode: (input.mode as 'ops' | 'assistant') ?? 'ops',
-          }),
-      },
-      {
-        name: 'draft_pet_promo',
-        scope: 'both',
-        buildDefinition: ({ isPetMode }) =>
-          tool({
-            description: isPetMode
-              ? 'Draft a dialogue-triggered "roast owner + promote freelance" soft-ad post and submit to Ops review + owner approval.'
-              : 'Route an explicit owner promo request to the isolated pet persona pipeline to draft a soft-ad for approval.',
-            inputSchema: z.object({
-              platform: z.enum(['x', 'douyin']).default('x'),
-              instruction: z.string(),
-            }),
-          }),
-        execute: async (input, { task, isPetMode }) => {
-          const res = await this.pet.draftPromoRoast({
-            platform: (input.platform as 'x' | 'douyin') ?? 'x',
-            userInstruction: String(input.instruction),
-            taskId: task.id,
-          });
-          if (isPetMode) {
-            return {
-              post_id: res.post.id,
-              review_id: res.review.id,
-              review_status: res.review.review_status,
-              approval_id: res.approval.id,
-              content: res.post.content,
-            };
-          }
-          return { post_id: res.post.id, approval_id: res.approval.id, content: res.post.content };
-        },
-      },
-    ]);
   }
 
   private async summarizeAtStepLimit(input: {
