@@ -1196,3 +1196,54 @@ Scope: **纯结构拆分，零主循环重写、零功能变更、零消毒规�
 - 可恢复主循环 `executeTask`：`PENDING` → `RUNNING` 精确事件序、`/shell` 直通快捷路径、按序触发 `beforeTurn` / `buildSystemPrompt` / `onTurnCompleted` 钩子、LLM 就绪引导、多模态附件装载与降级、从 `ToolRegistry` 组装工具、断点续跑剩余工具调用、达步数上限总结与 `WAITING_CONTINUE` 存档、后续轮次重发 `Thinking`、流式吐字与步数计数、收尾落库与 `maybeCompactSession`。
 - 工具执行与熔断控制 `executeTurnToolCalls`：双阶段死循环检测（`computeToolCallSignature` 软提醒 + 4 次硬熔断）、`ApprovalPauseSignal` 断点挂起、连续重复报错与 `ops-hand` 致命鉴权/断连熔断。
 - **能力核验结论**：宠物工具与宠物回合钩子全部复用既有 `PetCapabilityPort.listSanitizedSnippets` 与 `PetPersonaService` 既有公开方法，**无需改动 `persona/pet.ts` 或 `packages/shared`**。
+
+---
+
+## 1. 子提交 (a)：`ToolRegistry` 接缝落地（commit `58b9d7a`）
+
+- 新增 `apps/brain/src/runtime/tool-registry.ts`，定义领域中立的 `RegisteredTool`（`name`、`scope: 'pet' | 'ops' | 'both'`、可选 `isAvailable`、`buildDefinition` 沿用现有 AI SDK `tool(...)` 形状、`execute`）、`ToolRegistry`、`ApprovalPauseSignal` 与 `PendingToolApprovalCheckpoint`。
+- `RuntimeEngine` 改为通过 `this.toolRegistry.buildForTask(...)` 构造任务工具集，13 个既有工具先原地登记，五项校验全绿。
+
+---
+
+## 2. 子提交 (b)：13 个工具按所属层搬家与登记（commit `078c499`）
+
+- **工具归属清单**：
+  - 底座层 `apps/brain/src/runtime/base-tools.ts`（5 个）：`read_memory`、`write_memory`（写 `daily/` 仍经 `boundary/pet-boundary` 走 R5 消毒门）、`search_sessions`、`read_session`、`spawn_task`
+  - 运维侧 `apps/brain/src/ops/ops-tools.ts`（5 个）：`exec_shell`（含 L3 建单、HMAC 摘要与 `ApprovalPauseSignal`）、`etckeeper_commit`、`record_daily_note`、`list_pet_drafts`、`review_pet_draft`
+  - 宠物侧 `apps/brain/src/persona/pet-tools.ts`（3 个）：`list_pet_snippets`（改经 `PetCapabilityPort.listSanitizedSnippets`，零 `persona->db`）、`draft_pet_daily`、`draft_pet_promo`（按 `isPetMode` 保持两套现行描述与返回形状）；仅依赖 `ai`、`zod`、`@my-agent/shared` 与同层 `./pet.js`，零跨层 import
+- 在 `apps/brain/src/index.ts`（`bootstrapBrain`）统一登记全部 13 个工具；`engine.ts` 清除 `tool`、`z`、`OpsPetBridgeService` 及全部具体工具实现，五项校验全绿。
+
+---
+
+## 3. 子提交 (c)：回合钩子抽离 + `AUDIT-2.1` 清零（本提交）
+
+- 新增 `apps/brain/src/runtime/turn-hooks.ts`，定义 `TurnHook`（`beforeTurn` / `buildSystemPrompt` / `onTurnCompleted`）与 `TurnHookRegistry`。
+- **钩子归属清单**：
+  - 宠物侧 `apps/brain/src/persona/pet-turn-hooks.ts`（`createPetTurnHook`）：承接 `beforeTurn`（对话触发推广意图拦截）与 `buildSystemPrompt`（`pet_social` 系统提示词）；仅导入同层 `./pet.js`，零跨层依赖。
+  - 运维侧 `apps/brain/src/ops/ops-turn-hooks.ts`（`createOpsTurnSnippetHook`）：承接 `onTurnCompleted`（完成态非宠物且无用户附件的回复摘要，经 `boundary/pet-boundary` 脱敏入 `pet_snippets`），严守 R5。
+- `apps/brain/src/runtime/engine.ts` 删除 `PetPersonaService` 与 `crossPetSanitizationGate` 导入，在 `index.ts` 统一注册两类回合钩子。
+- **行数对比**：`apps/brain/src/runtime/engine.ts` 由基线 **1,822 行**降至 **1,495 行**（净减 **327 行**；所有 13 个工具实现与 3 处宠物/桥接钩子已全部剥离，主循环与错误处理逐行保真）。
+- **白名单例外条数变化**：从 `scripts/boundaries.allowlist.json` 删除 `AUDIT-2.1`（`runtime/engine.ts -> persona/pet.ts`），例外总数由 **13 → 12**（**0 新增、0 过期**，12/12 全命中）。至此，**Gemini 审查报告第 2 节全部 8 条 `AUDIT-2.1`–`AUDIT-2.8` 已 100% 清零**（剩余 12 条均为 `EXTRA-*` 传输/底座直连项）。
+
+---
+
+## 4. 报告外发现（本批严格只记不修）
+
+1. `spawn_task` 工具描述文案仍写着 `15-step budget`（原 `engine.ts:1723`），而实际 `DEFAULT_SUBAGENT_MAX_STEPS` 为 `50`（原 `engine.ts:21`）；搬家至 `runtime/base-tools.ts` 时原样保留未改动。
+2. `draft_pet_promo` 在 `pet_social` 模式下返回 `{ post_id, review_id, review_status, approval_id, content }`，而在非宠物模式下仅返回 `{ post_id, approval_id, content }`（原 `engine.ts:1517-1523` vs `L1752`）；搬家至 `persona/pet-tools.ts` 时按 `isPetMode` 原样保持两种返回形状未改动。
+
+---
+
+## 5. 验收自证与五项全绿
+
+- **Grep 自证**：
+  - `engine.ts` 中 `persona/pet` / `PetPersonaService` / 具体工具定义（`inputSchema`、`record_daily_note`、`draft_pet_daily`、`draft_pet_promo`、`list_pet_snippets`、`etckeeper_commit`、`search_sessions`、`read_session`、`spawn_task`、`write_memory`、`read_memory`）均为 **0 匹配**。
+  - 全仓非测试生产文件中 `from '...sanitizer'` 仍仅剩 `apps/brain/src/boundary/pet-boundary.ts` 唯一 1 处（R5 0 违规）。
+- **五项全绿**：
+  - `pnpm check:boundaries`：**PASS**（106 files, 473 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched, 0 stale）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`，UI 产包哈希 `index-D1mykKb7.js` 逐字节无变化）
+  - `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+  - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，含 `PENDING -> RUNNING -> chat.delta -> COMPLETED` 顺序与工具集合断言，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff 4bdffa7 --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary apps/brain/src/persona/pet.ts apps/brain/src/brain.test.ts` — **0 行改动**。

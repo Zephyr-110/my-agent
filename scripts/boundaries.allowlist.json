@@ -3,13 +3,6 @@
   "exceptions": [
     {
       "rule": "R4",
-      "file": "apps/brain/src/runtime/engine.ts",
-      "target": "apps/brain/src/persona/pet.ts",
-      "auditRef": "AUDIT-2.1",
-      "reason": "Legacy runtime engine directly invokes Pet persona prompt & draft helpers (engine->pet); to be decoupled behind persona port."
-    },
-    {
-      "rule": "R4",
       "file": "apps/brain/src/persona/pet.ts",
       "target": "apps/brain/src/adapters/llm.ts",
       "auditRef": "EXTRA-1",

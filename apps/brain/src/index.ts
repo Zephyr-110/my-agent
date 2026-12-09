@@ -28,10 +28,12 @@ import { createEtckeeperApprovalExecutor } from './ops/etckeeper-approval-execut
 import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { createOpsTools } from './ops/ops-tools.js';
+import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { PetPersonaService } from './persona/pet.js';
 import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
 import { createPetTools } from './persona/pet-tools.js';
+import { createPetTurnHook } from './persona/pet-turn-hooks.js';
 import { SkillRegistry } from './persona/skills.js';
 import { createBaseTools } from './runtime/base-tools.js';
 import { RuntimeEngine } from './runtime/engine.js';
@@ -70,7 +72,7 @@ export function bootstrapBrain(
   const pet = new PetPersonaService(petCapabilityPort, skills, llm);
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
   const uploads = new UploadService(config, db);
-  const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub, {
+  const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, notify, wsHub, {
     mainMaxSteps: config.mainMaxSteps,
     subagentMaxSteps: config.subagentMaxSteps,
     handHmacSecret: config.handHmacSecret,
@@ -81,6 +83,8 @@ export function bootstrapBrain(
     ...createOpsTools({ hand, approvals, opsPetBridge }),
     ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
+  runtime.registerTurnHook(createPetTurnHook(pet));
+  runtime.registerTurnHook(createOpsTurnSnippetHook({ db, vault, llm }));
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(db, runtime);

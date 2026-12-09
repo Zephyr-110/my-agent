@@ -7,12 +7,10 @@ import type { NotifyAdapter } from '../adapters/notify.js';
 import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
-import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { UploadService } from '../media/uploads.js';
 import { maybeCompactSession } from '../memory/compaction.js';
 import type { AgentDatabase, TaskRecord } from '../memory/db.js';
 import type { VaultManager } from '../memory/vault.js';
-import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
 import {
   ApprovalPauseSignal,
@@ -20,6 +18,7 @@ import {
   type RegisteredTool,
   ToolRegistry,
 } from './tool-registry.js';
+import { type TurnHook, TurnHookRegistry } from './turn-hooks.js';
 
 const DEFAULT_MAIN_MAX_STEPS = 30;
 const DEFAULT_SUBAGENT_MAX_STEPS = 50;
@@ -129,6 +128,7 @@ export class RuntimeEngine {
   public readonly subagentSemaphore = new AsyncSemaphore(3);
   private readonly runningControllers = new Map<string, AbortController>();
   private readonly toolRegistry = new ToolRegistry();
+  private readonly turnHooks = new TurnHookRegistry();
   private readonly mainMaxSteps: number;
   private readonly subagentMaxSteps: number;
   private readonly handHmacFp: string;
@@ -140,7 +140,6 @@ export class RuntimeEngine {
     private readonly llm: LlmRouter,
     private readonly hand: HandClientLike,
     private readonly approvals: ApprovalService,
-    private readonly pet: PetPersonaService,
     private readonly notify: NotifyAdapter,
     private readonly wsHub: WsHub,
     options: RuntimeEngineOptions = {}
@@ -160,6 +159,10 @@ export class RuntimeEngine {
 
   registerTools(entries: readonly RegisteredTool[]): void {
     this.toolRegistry.registerMany(entries);
+  }
+
+  registerTurnHook(hook: TurnHook): void {
+    this.turnHooks.register(hook);
   }
 
   /**
@@ -577,27 +580,26 @@ export class RuntimeEngine {
         return;
       }
 
-      // 2. Explicit dialogue-triggered promo intent ("帮我去发个广子" / "宣传一下")
-      if (!restoredMessages && this.pet.isPromoIntent(task.goal)) {
-        const { post, approval } = await this.pet.draftPromoRoast({
-          userInstruction: task.goal,
-          taskId: task.id,
-        });
-        const reply = `已切入电子宠物吐槽广子管线，读取了 \`profile/freelance-card.md\` 与近期日记，生成 **${post.platform.toUpperCase()}** 软广草稿并送入审批箱（\`${approval.id}\`）：\n\n> ${post.content}\n\n请前往审批箱确认、修改或拒绝。`;
+      // 2. Registered pre-turn hooks (e.g. dialogue-triggered promo intent)
+      const intercepted = await this.turnHooks.runBeforeTurn({
+        task,
+        isRestored: Boolean(restoredMessages),
+      });
+      if (intercepted) {
         this.db.addMessage({
           sessionId: task.session_id,
           role: 'assistant',
-          content: reply,
+          content: intercepted.reply,
         });
         this.wsHub.broadcast({
           type: 'chat.delta',
-          payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
+          payload: { session_id: task.session_id, task_id: task.id, delta_text: intercepted.reply },
         });
         const done = this.db.updateTask(task.id, {
           status: 'COMPLETED',
-          result_summary: `Generated promo draft (${approval.id})`,
+          result_summary: intercepted.resultSummary,
         })!;
-        this.broadcastTaskStatus(done, 'Promo draft queued for approval');
+        this.broadcastTaskStatus(done, intercepted.statusSummary);
         return;
       }
 
@@ -636,9 +638,9 @@ export class RuntimeEngine {
       }
 
       const isPetMode = task.mode === 'pet_social';
-      const systemPrompt = isPetMode
-        ? this.pet.buildPetSystemPrompt()
-        : this.buildOpsSystemPrompt(session.summary);
+      const systemPrompt =
+        this.turnHooks.resolveSystemPrompt({ task, sessionSummary: session.summary }) ??
+        this.buildOpsSystemPrompt(session.summary);
 
       const loadedContext = restoredMessages
         ? {
@@ -846,25 +848,14 @@ export class RuntimeEngine {
             finalStatus === 'FAILED' ? 'Failed due to tool errors' : 'Completed'
           );
 
-          // Feed sanitized work snippet to electronic pet pool via Sanitization Gate (NEVER raw copy!)
-          // REDLINE: NEVER feed any turn with user-uploaded attachments/images into pet_snippets!
-          if (
-            finalStatus === 'COMPLETED' &&
-            !isPetMode &&
-            !loadedContext.hasCurrentAttachments &&
-            finalText.length > 20
-          ) {
-            const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-            const gate = await crossPetSanitizationGate({
-              rawText: `${task.goal} -> ${finalText.slice(0, 140)}`,
-              sensitivity: 'auto',
-              publicBoundaryDoc: boundaryDoc,
-              llm: this.llm,
-            });
-            if (gate.snippet) {
-              this.db.addPetSnippet({ sourceRef: `task:${task.id}`, content: gate.snippet });
-            }
-          }
+          // Post-turn hooks (e.g. Ops -> Pet sanitized snippet feed via boundary/pet-boundary)
+          await this.turnHooks.runOnTurnCompleted({
+            task,
+            isPetMode,
+            finalStatus,
+            finalText,
+            hasCurrentAttachments: loadedContext.hasCurrentAttachments,
+          });
           void maybeCompactSession({
             sessionId: task.session_id,
             db: this.db,
@@ -1423,8 +1414,7 @@ export class RuntimeEngine {
   /**
    * Builds task-scoped tool definitions and executors from `ToolRegistry`.
    * CRITICAL SECURITY BOUNDARY:
-   * When `isPetMode === true`, all `scope: 'ops'` tools (`exec_shell`, `etckeeper_commit`,
-   * `search_sessions`, `read_session`, `spawn_task`, etc.) are PHYSICALLY OMITTED!
+   * When `isPetMode === true`, all `scope: 'ops'` tools are PHYSICALLY OMITTED by `ToolRegistry`.
    */
   private buildToolsForTask(
     task: TaskRecord,
