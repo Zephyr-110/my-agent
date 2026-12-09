@@ -414,7 +414,7 @@ export function StateBackgroundPlayer({
 
   // Localized pure-black readability gradient over text regions only (replaces uniform 0.54 scrim)
   const localReadabilityGradient = isSplitStage
-    ? 'linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.52) 18%, rgba(0, 0, 0, 0) 38%), linear-gradient(to right, #000000 0%, rgba(0, 0, 0, 0.55) 4%, rgba(0, 0, 0, 0) 14%)'
+    ? 'linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 22%), linear-gradient(to right, #000000 0%, rgba(0, 0, 0, 0.42) 4%, rgba(0, 0, 0, 0) 12%)'
     : surfaceContext === 'chat-full'
       ? 'linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.62) 28%, rgba(0, 0, 0, 0.24) 58%, rgba(0, 0, 0, 0.46) 100%)'
       : 'radial-gradient(ellipse 68% 82% at 50% 50%, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.26) 66%, rgba(0, 0, 0, 0.14) 100%)';

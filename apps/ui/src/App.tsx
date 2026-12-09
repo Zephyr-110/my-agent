@@ -22,7 +22,10 @@ import { PetAvatar } from './components/PetAvatar';
 import { PetBackgroundLayer } from './components/PetBackgroundLayer';
 import { PetView } from './components/PetView';
 import { SettingsView } from './components/SettingsView';
-import { StateBackgroundPlayer } from './components/StateBackgroundPlayer';
+import {
+  StateBackgroundPlayer,
+  type StateBackgroundStageBounds,
+} from './components/StateBackgroundPlayer';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { subscribeGlobalToast } from './lib/clipboard';
@@ -127,6 +130,8 @@ export function App() {
   const [opsStateBgEnabled, setOpsStateBgEnabled] = useState<boolean>(() =>
     getStoredOpsStateBgEnabled()
   );
+  // Desktop wide-screen right living zone rect reported by OpsLivingPanel inside ChatView
+  const [opsStageBounds, setOpsStageBounds] = useState<StateBackgroundStageBounds | null>(null);
 
   // Real-event turn state machine & avatar signals (zero client-side fake timers)
   const [pendingCount, setPendingCount] = useState(0);
@@ -715,6 +720,9 @@ export function App() {
     navItems.findIndex((item) => item.key === tab)
   );
 
+  const isDesktopOpsChatSplit =
+    tab === 'chat' && activeTheme === 'ops' && Boolean(opsStageBounds && opsStageBounds.width > 0);
+
   return (
     <div
       data-theme={activeTheme}
@@ -741,7 +749,14 @@ export function App() {
             isSleeping={isSleeping}
             enabled={opsStateBgEnabled}
             isActiveSurface={authed}
-            surfaceContext={tab === 'chat' ? 'chat-full' : 'panel'}
+            surfaceContext={
+              isDesktopOpsChatSplit
+                ? 'chat-desktop-split'
+                : tab === 'chat'
+                  ? 'chat-full'
+                  : 'panel'
+            }
+            stageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
           />
         )}
       </div>
@@ -920,6 +935,9 @@ export function App() {
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
                 sessionTurnAvatarState={sessionTurnAvatarState}
+                pendingApprovalsCount={pendingCount}
+                draftReviewSignal={draftReviewSignal}
+                onOpsStageBoundsChange={setOpsStageBounds}
                 onUserMessageSent={handleUserMessageSent}
                 onActiveTaskDetected={handleActiveTaskDetected}
                 onJumpApprovals={(approvalId) => {

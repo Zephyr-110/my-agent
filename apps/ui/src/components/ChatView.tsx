@@ -42,8 +42,10 @@ import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
+import { OpsLivingPanel } from './OpsLivingPanel';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
+import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
 interface ToolCallItem {
   tool: string;
@@ -88,6 +90,9 @@ interface ChatViewProps {
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
+  pendingApprovalsCount?: number;
+  draftReviewSignal?: number;
+  onOpsStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
   onUserMessageSent?: () => void;
   onActiveTaskDetected?: (task: TaskDto | null, sessionId: string) => void;
 }
@@ -332,6 +337,9 @@ export function ChatView({
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
+  pendingApprovalsCount = 0,
+  draftReviewSignal = 0,
+  onOpsStageBoundsChange,
   onUserMessageSent,
   onActiveTaskDetected,
 }: ChatViewProps) {
@@ -1317,8 +1325,15 @@ export function ChatView({
           </div>
         )}
 
-        {/* Content Pane: floats over unified App-root background layer */}
-        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* Content Pane: Desktop Ops horizontal split (left workspace + right living zone); mobile & Pet remain single column */}
+        <div className="relative flex-1 min-h-0 flex flex-row overflow-hidden">
+          <div
+            className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden ${
+              currentMode === 'main'
+                ? 'w-full lg:w-[min(760px,55%)] lg:shrink-0 lg:border-r lg:border-[var(--border)]/50'
+                : 'flex-1'
+            }`}
+          >
 
           {/* Message Stream Container (relative wrapper for floating "有新消息 ↓" pill) */}
           <div className="relative z-10 flex-1 min-h-0 flex flex-col">
@@ -2070,6 +2085,20 @@ export function ChatView({
               </div>
             </form>
           </div>
+          </div>
+
+          {currentMode === 'main' && (
+            <OpsLivingPanel
+              isActive={isActive && currentMode === 'main'}
+              pendingApprovalsCount={pendingApprovalsCount}
+              draftReviewSignal={draftReviewSignal}
+              subscribeWs={subscribeWs}
+              onJumpApprovals={() => onJumpApprovals()}
+              onJumpOpsHealth={() => onNavigatePath('/ops#health')}
+              onJumpPetReviews={() => onNavigatePath('/pet?tab=reviews')}
+              onStageBoundsChange={onOpsStageBoundsChange}
+            />
+          )}
         </div>
       </div>
 
