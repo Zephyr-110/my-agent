@@ -693,3 +693,99 @@ Scope: **纯前端接线 + 源目录清理**；`apps/brain`、`packages/shared`�
 - **冻结与无回退核对**：
   - `git diff d3d3c13 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/index.css apps/ui/public/backgrounds/kuku` — **0 行改动**。
   - 宠物侧背景画廊（`PetBackgroundLayer` 11 处引用完整保留）、第七批顶栏 7 态头像（`PetAvatar` 42 处引用完整保留）、全局搜索（`GlobalSearchOverlay`）、移动端左侧抽屉（`MobileSidebarDrawer`）、瞬时锚定（`behavior.*smooth|scrollIntoView` **0 匹配**）均无回退。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 1 批：断环、契约分层、边界守卫骨架）
+
+Baseline: `6e47b04`  
+Scope: **纯结构改造，零业务变动、零运行期行为变更**；`apps/brain/**`、`ops-hand/**` 与 `packages/shared/src/index.test.ts` 均 **零文件改动**。
+
+---
+
+## 1. 第 1 项：消除前端依赖环与方向倒置（commit `8ba6f9d`）
+
+- **断环（`../App`）**：新建 `apps/ui/src/lib/theme.ts` 承载 `export type AppTheme = 'pet' | 'ops'`；`apps/ui/src/App.tsx` 与 `apps/ui/src/components/MobileSidebarDrawer.tsx` 均改为从 `lib/theme` 引用（`App.tsx` 保留 `export type { AppTheme, TabKey }` 向下兼容）。
+- **消除 `lib → components` 方向倒置**：将 `SettingsSection` 类型从 `apps/ui/src/components/SettingsView.tsx` 迁入 `apps/ui/src/lib/routes.ts`；`SettingsView.tsx` 改为从 `../lib/routes` 引用并透传 `export type { SettingsSection }`；`App.tsx` 同步改由 `./lib/routes` 引入 `SettingsSection`。
+- **验收自证**：全仓 Grep `from '../App'` 为 **0 匹配**，`apps/ui/src/lib/**` 引用 `components/` 为 **0 匹配**；Vite 产包 JS 哈希与大小（`731.65 kB` / gzip `212.00 kB`）逐字节无变化。
+
+---
+
+## 2. 第 2 项：共享契约包内部分层（commit `5dfb71a`，对外导出零变化）
+
+在 `packages/shared/src/` 下新建 `core/`、`ops/`、`pet/` 三个子目录，原 `enums.ts`、`uds.ts`、`api.ts` 改为纯重导出桶文件，`ws.ts` 作为顶层组合入口聚合 `WsServerEventSchema` / `WsClientMessageSchema`（避免 `core/` 反向依赖 `ops/` 或 `pet/`），`index.ts` 与 `index.test.ts` 一字未改；`apps/brain` 与 `apps/ui` 零适配。
+
+### 完整声明归位清单（83 项运行时导出 + 全部对应 TypeScript 类型）
+
+| 分层文件 | 归位声明（Schema / 常量 / 函数 / 类型） |
+| --- | --- |
+| `packages/shared/src/core/enums.ts` | `SessionKindSchema`/`SessionKind`、`MessageRoleSchema`/`MessageRole`、`TaskModeSchema`/`TaskMode`、`TaskStatusSchema`/`TaskStatus`、`ApprovalCategorySchema`/`ApprovalCategory`、`RiskLevelSchema`/`RiskLevel`、`ApprovalStatusSchema`/`ApprovalStatus`、`ApprovalDecisionSchema`/`ApprovalDecision`、`LlmProtocolSchema`/`LlmProtocol`、`LlmRoleSchema`/`LlmRole`、`UploadKindSchema`/`UploadKind`、`UploadPurposeSchema`/`UploadPurpose`、`VisionModeSchema`/`VisionMode`、`ErrorCodeSchema`/`ErrorCode` |
+| `packages/shared/src/core/api.ts` | 通用上传配额常量：`UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE`、`UPLOAD_MAX_IMAGE_BYTES`、`UPLOAD_MAX_VIDEO_BYTES`、`UPLOAD_MAX_FILE_BYTES`、`UPLOAD_MAX_TOTAL_BYTES`、`UPLOAD_DISK_MAX_USED_PCT`；通用请求与 DTO：`LoginBodySchema`/`LoginBody`、`CreateSessionBodySchema`/`CreateSessionBody`、`AttachmentSchema`/`Attachment`、`UploadDtoSchema`/`UploadDto`、`SendMessageBodySchema`/`SendMessageBody`、`DecideApprovalBodySchema`/`DecideApprovalBody`、`PutVaultFileBodySchema`/`PutVaultFileBody`、`PatchSkillBodySchema`/`PatchSkillBody`、`UpsertProviderBodySchema`/`UpsertProviderBody`、`TestProviderBodySchema`/`TestProviderBody`、`UpsertRoleRouteBodySchema`/`UpsertRoleRouteBody`、`SessionDtoSchema`/`SessionDto`、`MessageDtoSchema`/`MessageDto`、`TaskDtoSchema`/`TaskDto`、`ApprovalDtoSchema`/`ApprovalDto`、`VaultFileEntrySchema`/`VaultFileEntry`、`SkillMetaSchema`/`SkillMeta`、`LlmProviderPublicDtoSchema`/`LlmProviderPublicDto`、`LlmRoleRouteDtoSchema`/`LlmRoleRouteDto`；通用响应信封：`ApiSuccess<T>`、`ApiFailure`、`ApiResponse<T>` |
+| `packages/shared/src/core/ws.ts` | `WsChatDeltaEventSchema`、`WsChatToolCallEventSchema`、`WsTaskStatusEventSchema`、`WsApprovalCreatedEventSchema`、`WsPongEventSchema` |
+| `packages/shared/src/core/index.ts` | 桶汇总导出 `./enums.js`、`./api.js`、`./ws.js`（**零 import `../ops/**` 或 `../pet/**`**） |
+| `packages/shared/src/ops/uds.ts` | 原 `uds.ts` 整体迁入：`UdsActionSchema`/`UdsAction`、`SysMetricsParamsSchema`/`SysMetricsParams`、`SysMetricsDataSchema`/`SysMetricsData`、`ShellExecParamsSchema`/`ShellExecParams`、`ShellExecDataSchema`/`ShellExecData`、`BackupEtckeeperParamsSchema`/`BackupEtckeeperParams`、`EtckeeperCommitSchema`/`EtckeeperCommit`、`BackupEtckeeperDataSchema`/`BackupEtckeeperData`、`UdsRequestSchema`/`UdsRequest`、`UdsErrorSchema`/`UdsError`、`UdsResponseSchema`/`UdsResponse`、`HmacTokenPayloadSchema`/`HmacTokenPayload`、`canonicalJson` |
+| `packages/shared/src/ops/api.ts` | `EtckeeperRollbackBodySchema`/`EtckeeperRollbackBody`、`OpsAuditLogDtoSchema`/`OpsAuditLogDto`、`BackupManifestFileSchema`/`BackupManifestFile`、`BackupSecretAuditSchema`/`BackupSecretAudit`、`BackupManifestSchema`/`BackupManifest`、`BackupStatusDtoSchema`/`BackupStatusDto` |
+| `packages/shared/src/ops/ws.ts` | `WsOpsShellOutputEventSchema`、`WsOpsMetricsEventSchema` |
+| `packages/shared/src/ops/index.ts` | 桶汇总导出 `./uds.js`、`./api.js`、`./ws.js` |
+| `packages/shared/src/pet/enums.ts` | `SocialPlatformSchema`/`SocialPlatform`、`SocialPostTypeSchema`/`SocialPostType`、`SocialPostStatusSchema`/`SocialPostStatus`、`PetDraftReviewStatusSchema`/`PetDraftReviewStatus` |
+| `packages/shared/src/pet/api.ts` | 宠物背景常量与外观：`UPLOAD_MAX_BACKGROUND_BYTES`、`UPLOAD_MAX_CUSTOM_BACKGROUNDS`、`UiAppearanceSettingsDtoSchema`/`UiAppearanceSettingsDto`、`UpdateUiAppearanceBodySchema`/`UpdateUiAppearanceBody`；宠物社媒与脱敏过审通道：`TriggerDailyBodySchema`/`TriggerDailyBody`、`OpsDailyNoteBodySchema`/`OpsDailyNoteBody`、`ReviewPetDraftBodySchema`/`ReviewPetDraftBody`、`PetSnippetDtoSchema`/`PetSnippetDto`、`SocialPostDtoSchema`/`SocialPostDto`、`PetDraftReviewDtoSchema`/`PetDraftReviewDto`、`OpsDailyNoteResultDtoSchema`/`OpsDailyNoteResultDto` |
+| `packages/shared/src/pet/ws.ts` | `WsPetDraftSubmittedEventSchema` |
+| `packages/shared/src/pet/index.ts` | 桶汇总导出 `./enums.js`、`./api.js`、`./ws.js` |
+| `packages/shared/src/{enums,uds,api,ws,index}.ts` | 顶层重导出桶；`ws.ts` 顶层组合 `WsServerEventSchema`/`WsServerEvent` 与 `WsClientMessageSchema`/`WsClientMessage`，使 `core/` 与 `ops/`/`pet/` 零反向/横向依赖 |
+
+- **等价性自证**：比对重构前后 `packages/shared/dist/index.js` 运行时导出键集合，**83/83 逐名完全一致**；`packages/shared/src/index.test.ts` 一字未改 3/3 通过。
+
+---
+
+## 3. 第 3 项：边界守卫骨架与 CI 接入（commit `dd069fc`）
+
+- **守卫脚本**：新增零依赖脚本 `scripts/check-boundaries.mjs`，扫描 `packages/shared/src`、`apps/ui/src`、`apps/brain/src`（去除注释保留原始行号，解析静态 `import`/`export ... from` 与动态 `import()` 并解析相对路径）：
+  - **R1（零例外）**：`packages/shared/src/core/**` 禁止引用 `../ops/**` 或 `../pet/**`。
+  - **R2（零例外）**：`apps/ui/src/**`（除根挂载入口 `main.tsx`）禁止引用 `App` 或 `components/App`。
+  - **R3（零例外）**：`apps/ui/src/lib/**` 禁止引用 `apps/ui/src/components/**`。
+  - **R4（白名单登记制）**：`apps/brain/src/**` 跨层直连规则（`runtime→persona|gateway`、`persona→memory|approval|adapters|gateway|runtime|media`、`approval→adapters|gateway|memory|persona|runtime|media`、`adapters→gateway|memory|runtime|persona|approval|media`、`memory→adapters|gateway|runtime|persona|approval|media`）；现存违规登记在 `scripts/boundaries.allowlist.json`，新增任何未登记跨层 import 立即判红。
+- **CI 接入**：根 `package.json` 增加 `"check:boundaries": "node scripts/check-boundaries.mjs"`；`.github/workflows/ci-release.yml` 的 `test-ts` job 在 `pnpm build` 前增加 `- run: pnpm check:boundaries`。
+- **例外登记总条数**：共 **23 条**（均为 R4，全部命中 `23/23`，零过期条目）：
+  - **审计报告第 2 节清单（8 条，`AUDIT-2.1`–`AUDIT-2.8`）**：
+    1. `runtime/engine.ts` → `persona/pet.ts`（`engine→pet`）
+    2. `runtime/heartbeat.ts` → `persona/pet.ts`（`heartbeat→pet`）
+    3. `persona/pet.ts` → `memory/db.ts`（`pet→db`）
+    4. `persona/pet.ts` → `memory/vault.ts`（`pet→vault`）
+    5. `persona/pet.ts` → `approval/service.ts`（`pet→approval`）
+    6. `persona/pet.ts` → `adapters/social.ts`（`pet→social`）
+    7. `approval/service.ts` → `adapters/hand-client.ts`（`approval→hand`）
+    8. `approval/service.ts` → `adapters/social.ts`（`approval→social`）
+  - **报告外新发现（15 条，`EXTRA-1`–`EXTRA-15`）**：
+    1. `EXTRA-1`：`persona/pet.ts` → `adapters/llm.ts`（宠物人格直连 LLM 适配器）
+    2. `EXTRA-2`：`persona/pet.ts` → `gateway/ws-hub.ts`（宠物人格直连传输层 WS 广播）
+    3. `EXTRA-3`：`persona/pet.ts` → `memory/sanitizer.ts`（宠物人格直连 memory 层脱敏探针）
+    4. `EXTRA-4`：`approval/service.ts` → `adapters/notify.ts`（审批服务直连通知适配器）
+    5. `EXTRA-5`：`approval/service.ts` → `gateway/ws-hub.ts`（审批服务直连传输层 WS 广播）
+    6. `EXTRA-6`：`approval/service.ts` → `memory/db.ts`（审批服务直连具体 SQLite 实现）
+    7. `EXTRA-7`：`runtime/engine.ts` → `gateway/ws-hub.ts`（运行引擎直连传输层 WS 广播）
+    8. `EXTRA-8`：`runtime/heartbeat.ts` → `gateway/ws-hub.ts`（心跳任务直连传输层 WS 广播）
+    9. `EXTRA-9`：`adapters/hand-client.ts` → `gateway/ws-hub.ts`（Hand 适配器反向直连传输层 WS）
+    10. `EXTRA-10`：`adapters/hand-client.ts` → `memory/db.ts`（Hand 适配器直连 DB 写审计日志）
+    11. `EXTRA-11`：`adapters/llm.ts` → `memory/db.ts`（LLM 适配器直连 DB 读写模型路由表）
+    12. `EXTRA-12`：`memory/backup.ts` → `adapters/notify.ts`（备份存储层直调外部告警适配器）
+    13. `EXTRA-13`：`memory/compaction.ts` → `adapters/llm.ts`（记忆压缩层直调 LLM 适配器）
+    14. `EXTRA-14`：`memory/dreaming.ts` → `adapters/llm.ts`（夜间 Dreaming 直调 LLM 适配器）
+    15. `EXTRA-15`：`memory/sanitizer.ts` → `adapters/llm.ts`（脱敏关口直调 LLM 适配器）
+- **守卫自证过程**：
+  1. 临时在 `packages/shared/src/core/enums.ts` 第 2 行注入 `import type { SocialPlatform } from '../pet/enums.js';`；
+  2. 运行 `pnpm check:boundaries` → 立即以退出码 `1` 失败，输出：
+     `[R1] packages/shared/src/core/enums.ts:2 -> '../pet/enums.js' (resolved: packages/shared/src/pet/enums.ts)`；
+  3. 撤回临时 import 后重跑 `pnpm check:boundaries` → 退出码 `0`，输出：
+     `[check:boundaries] PASS — scanned 83 files (403 imports), 0 violations (R1/R2/R3: 0; R4 allowlisted legacy exceptions matched: 23/23).`。
+
+---
+
+## 4. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（83 files, 403 imports, 0 violations, 23/23 R4 allowlisted matched）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，沿用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff 6e47b04 --stat -- apps/brain ops-hand packages/shared/src/index.test.ts` — **0 行改动**。
