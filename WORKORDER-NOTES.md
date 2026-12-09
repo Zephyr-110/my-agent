@@ -363,3 +363,86 @@ Scope: **SHARED TOUCHED**（`packages/shared`、`apps/brain`、`apps/ui`、`depl
   - `pnpm --filter @my-agent/ui lint` (`oxlint`, 25 files, 0 warnings, 0 errors) — **PASS**
 - **冻结项核对**：`git diff f3d2247 -- ops-hand` 空；`git diff f3d2247 -- apps/ui/src/index.css` 仅新增 `--bottom-nav-h` 与 `.app-shell-viewport`，零配色变量改动、零动效曲线改动。
 - **前四批无回退核查**：双主题 `data-theme="pet" | "ops"`、聊天首帧瞬时锚定与历史补偿（`behavior.*smooth|scrollIntoView` 0 匹配）、头像六态（`SLEEP_IDLE_THRESHOLD_MS`）、内置 5 款背景及运维纯底、多气泡连排（`SegmentedBubbles` / `.assistant-bubble*`）、按钮四态与移动端 ≥40px 触达、剪贴板复制与降级通道均完整保留。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第六批 · 信息架构重构 + 全局搜索）
+
+Baseline: `f8973e2`  
+Scope: **纯前端导航与归属重构（仅动 `apps/ui/src/**` + `WORKORDER-NOTES.md`）**；`packages/shared`、`apps/brain`、`ops-hand` 与 `apps/ui/src/index.css` 均 **零改动**（未触碰 shared、未动配色、未动既有动效、未动任何后端接口与治理数据流）。
+
+---
+
+## 1. 逐项做了什么 / 自测证据 / 未做及原因
+
+### 1) 顶层导航重构：宠物升为顶层（commit `0a9195b`）
+- **做了什么**：
+  - 抽取路由解析与规范化模块 `apps/ui/src/lib/routes.ts`（`parseDeepLink` / `buildCanonicalPath` / `syncBrowserPath`）：新增宠物顶层路由 `/pet`（支持 `/pet/:sub` 与 `/pet?tab=social|reviews|appearance&draft=...`）；旧的 vault 宠物子页签深链（`/vault/pet*`、`/vault?tab=pet`、`/vault?sub=pet`、`/vault?subTab=pet`、`/vault?section=pet`）自动重定向至 `/pet`（并通过 `history.replaceState` 规范化地址栏，不 404）；完整保留既有深链 `/approvals/:id`、`/settings/:section`、`/settings?section=:section`、`/vault?tab=...&file=...`、`/ops#...`、`/chat?session=...`，并接入 `popstate` 同步。
+  - 在 `apps/ui/src/App.tsx` 将顶层导航由 5 项调整为 6 项：`对话 / 宠物 / 审批 / 记忆 / 体检 / 设置`（短标签均为 2 字；「记忆与技能」改名为「记忆」，「主机体检」短标签维持「体检」）；移动端底栏切换为 `grid-cols-6` 与 `calc((100% - 8px) / 6)` 滑动胶囊，按钮设 `min-w-0 px-0.5` + `whitespace-nowrap`（390px 视口每列约 58.3px，两字标签与 18px 图标不挤压、不截断）。
+- **自测证据**：运行 Node `--experimental-strip-types` 校验 `apps/ui/src/lib/routes.ts`，**16 项路由与重定向断言全通**（含 `/vault/pet`、`/vault?tab=pet`、`/approvals/apr_42`、`/settings/appearance`、`/settings?section=security`、`/pet?tab=reviews&draft=post_9` 等）；全仓四项检查全绿。
+- **未做及原因**：无遗漏项（真实 390px 物理机实拍走查待部署后实机复核）。
+
+### 2) 宠物页：新建 `PetView`（commit `9a329a0`）
+- **做了什么**：
+  - 新建 `apps/ui/src/components/PetView.tsx`，复用 `<PetBackgroundLayer />` 与 `PageHeader` + `SegmentedTabs`，划分为三段：
+    1. **状态与社交**（默认分段，底栏 1 次点击直达）：完整迁入原 `VaultPetView` 宠物子页签的 Coco Social Deck（X / 抖音 adapter 状态、起草抠抠日常、外网评论安全回复、夜间记忆整理、脱敏素材池、发帖记录）。
+    2. **草稿审核**：一键切换查看待审草稿与治理通道（第 3 项完整迁入审核台）。
+    3. **背景与外观**：单张入口卡片展示当前背景实时缩略图（复用 `<PetBackgroundLayer forcePetPreview />`，兼容内置 5 款与自定义上传图/动图），点击直达「设置 → 宠物主题」（`/settings?section=appearance`，不复制设置 UI，从宠物页 2 次点击可达）。
+  - 清理 `apps/ui/src/components/VaultPetView.tsx`：删除宠物子页签与全部 Coco Social Deck 状态/接口调用及 `<PetBackgroundLayer />`，只保留「记忆档案 / 技能插槽」；同步微调 `SettingsView.tsx` 中「抠抠营业台」文案为「宠物」页。
+- **自测证据**：`VaultPetView.tsx` 彻底移除 `pet` 子页签与社媒调用；`App.tsx` 将 `tab === 'pet'` 挂载 `<PetView />` 并保持 `pet` 主题；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 3) 草稿审核台迁移：主机体检 → 宠物（commit `a6d8997`）
+- **做了什么**：
+  - 将 `OpsView.tsx` 中 Group 4 治理通道完整 UI（`Ops → Pet` 每日记事投递与脱敏关口结果条 + `Pet → Ops` 草稿审核队列、客观探针状态、AI 冷静点评、初审通过 / 打回修改 / 拦截）原样迁入 `PetView.tsx` 的「草稿审核」分段；调用的 `/api/ops/daily-notes`、`/api/ops/pet-drafts`、`/api/ops/pet-drafts/:postId/review`、`/api/ops/pet-drafts/:postId/ai-review` 接口、数据与权限零改动，同时监听 `pet.draft_submitted` WS 事件与草稿聚焦高亮（`data-draft-post-id`）。
+  - 在 `OpsView.tsx` 原位置替换为「宠物草稿待审 N 条」摘要卡 + 直达 `/pet?tab=reviews` 按钮（`N` 取自现有 `GET /api/ops/pet-drafts?status=PENDING_OPS_REVIEW`，为 0 时显示 0 并弱化样式；通过 `App.tsx` 的 `draftReviewSignal` 与 `PetView` 实时联动，确保两边计数严格一致）。
+- **自测证据**：核查 `PetView.tsx` 审核操作与原 `OpsView.tsx` 请求载荷完全一致，且 `OpsView.tsx` 无残留完整审核 UI；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 4) 记忆页成树：新增「备份与恢复」子页签（commit `160eac1`）
+- **做了什么**：
+  - 新增 `apps/ui/src/lib/backupStatus.ts`（`describeBackupStatus`）统一备份状态徽章文案与语义色，避免跨页漂移。
+  - 在 `VaultPetView.tsx` 将子页签扩展为「记忆档案 / 技能插槽 / 备份与恢复」，将 `OpsView.tsx` 原 9a 备份状态卡（状态、最后成功时间、私有远端、失败告警横幅、「立即备份」与可展开「内容清单与自证」文件清单）原样迁入「备份与恢复」子页签，备份接口与计划任务零改动。
+  - 在 `OpsView.tsx` 原位置改为一行备份状态摘要（同一状态徽章 + 最近成功时间）+ 直达 `/vault?tab=backup` 链接，并通过 `backupSignal` 在手动备份后同步刷新。
+- **自测证据**：`OpsView` 与 `VaultPetView` 共用 `GET /api/ops/backup/status` 与 `describeBackupStatus`；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 5) 主机体检瘦身 + 页内索引（commit `2b2f21e`）
+- **做了什么**：
+  - 将 `OpsView.tsx` 收口为主机本体三区：`#ops-health`（健康结论横幅 + 4 KPI 卡）、`#ops-snapshots`（`/etc` 配置快照回滚）、`#ops-audit`（Shell 命令执行审计时间线），仅保留第 3、4 项规定的两行跨页摘要。
+  - 页首 `PageHeader` 下方新增锚点快捷条（`健康 / 快照 / 审计`），点击直接计算并赋值 `container.scrollTop` 实现即时跳转定位，不使用 `behavior: 'smooth'` 或 `scrollIntoView`（严格遵守动效冻结），并支持 `/ops#health|snapshots|audit` 深链一次性定位。
+- **自测证据**：Grep 校验 `OpsView.tsx` 中 `handleSubmitDailyNote|handleReviewPetDraft|handleAiReviewPetDraft|handleRunBackup|showManifest|runBackupNow|recordOpsDailyNote|reviewPetDraft|aiReviewPetDraft` 为 **0 匹配**；全 UI `behavior.*smooth|scrollIntoView` 为 **0 匹配**；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 6) 全局搜索（本 commit）
+- **做了什么**：
+  - 抽取 `apps/ui/src/lib/vaultMeta.ts`（共享记忆文件友好标题与分类映射）与 `apps/ui/src/lib/globalSearch.ts`（纯客户端四类聚合索引与安全高亮分段器）。
+  - 新建全屏搜索层 `apps/ui/src/components/GlobalSearchOverlay.tsx`（`fixed inset-x-0 z-50`，严格高于 `z-30` 底栏；静态显隐零新增动画；通过 `window.visualViewport` 同步可见视口高度与偏移，软键盘弹起时与聊天页一致不被底栏或键盘遮挡）。
+  - 在 `App.tsx` 顶栏右侧新增搜索图标按钮（及桌面 `Ctrl/⌘ + K` 快捷键、`Esc` 关闭），打开后客户端并行复用既有列表接口聚合四类索引（零新增后端接口）：
+    1. **会话**：复用 `GET /api/chat/sessions`（该接口返回全量未分页 `sessions` 列表，覆盖所有历史会话标题、摘要与类型；点击直达 `/chat?session=:id` 并在 `ChatView` 中即时切换加载该会话）；
+    2. **记忆**：复用 `GET /api/vault/files`，按友好标题、分类标签、说明与路径检索，点击直达 `/vault?tab=vault|skills&file=...` 并自动展开对应文档抽屉；
+    3. **宠物草稿**：复用 `GET /api/ops/pet-drafts?status=PENDING_OPS_REVIEW`，按平台/类型与正文摘要检索，点击直达 `/pet?tab=reviews&draft=:postId` 并高亮定位；
+    4. **设置与功能分区**：静态索引「模型凭证 / 角色路由 / 宠物主题 / 安全与设备」+「宠物背景」「备份与恢复（备份状态）」两个跨页条目。
+  - 结果按四类分组并高亮命中词；空态提供四类快捷入口卡与常用直搜词；无结果明确提示「没有找到」并提供一键清空，绝不白屏。
+- **自测证据**：运行 Node `--experimental-strip-types` 校验 `apps/ui/src/lib/globalSearch.ts` + `routes.ts`，**12 项断言全通**（验证搜「备份」命中 `/vault?tab=backup`、搜「背景」命中 `/settings?section=appearance`、搜老会话标题直达 `/chat?session=sess_old_1`、记忆分类命中、待审草稿命中、无结果归零、特殊字符高亮不抛异常）；全仓四项检查全绿。
+- **未做及原因**：
+  - **会话搜索覆盖范围明示**：`GET /api/chat/sessions` 后端实现为 `SELECT * FROM sessions ORDER BY updated_at DESC`（无分页截断），因此客户端已覆盖 **100% 全量历史会话的标题与摘要**；后端 SQLite FTS5 全文消息检索（`db.searchMessagesFts`）目前仅作为 Agent 内部工具 `search_sessions` 暴露，未提供独立 HTTP REST 接口，本批严格禁止新增后端接口，故未接入消息正文级全文检索。
+
+---
+
+## 2. 全仓验证、冻结项与前五批无回退自查
+
+- **四项全绿**：
+  - `pnpm build` (`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`) — **PASS**（Vite 产包 `dist/assets/index-*.css` 61.37 kB / `dist/assets/index-*.js` 637.51 kB）
+  - `pnpm typecheck` (`shared` / `brain` / `ui`) — **PASS**
+  - `pnpm test` (`packages/shared` 3/3 + `apps/brain` 16/16，备注：本机 Windows `C:` 盘剩余空间触发 85% 保护线，单测时将 `TEMP/TMP` 指向同仓库 `.agent-data\tmp` 临时目录后完整通过，未改动任何测试或后端代码) — **PASS**
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`, 31 files, 0 warnings, 0 errors) — **PASS**
+- **冻结项零改动核对**：
+  - `git diff f8973e2 -- ops-hand packages/shared apps/brain apps/ui/src/index.css` — **0 行改动**（未触碰 `shared`、`ops-hand`、`brain`、配色变量与既有动效曲线）。
+- **前五批功能无回退自查**：
+  - 双主题：`data-theme={activeTheme}`、`[data-theme='ops']`、宠物面与运维面切换完整保留（宠物顶层 tab 固定 `pet` 主题）。
+  - 瞬时锚定：`scrollToBottomInstant`、`captureFirstVisibleAnchor` 完整保留，全 UI `behavior.*smooth|scrollIntoView` 为 **0 匹配**；从全局搜索跳转老会话时重置 `savedScrollTopRef` 确保持续首帧瞬时锚底。
+  - 多气泡：`SegmentedBubbles` / `.assistant-bubble*` 完整保留。
+  - 复制图标：5 处紧凑 `<CopyButton` 图标按钮及行内已复制反馈完整保留。
+  - 上传链路：`api.uploadFile`、`ChatAttachments.tsx`、`useAuthenticatedMediaUrl`、`PetBackgroundLayer.tsx` 及自定义背景画廊完整保留，后端 `UI5-3` / `UI5-5` 集成测试全通。

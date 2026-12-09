@@ -387,9 +387,11 @@ export function OpsView({
     [scrollToSectionInstant]
   );
 
-  // Instant jump when navigated to /ops#health|snapshots|audit (no smooth scroll animation)
+  // Instant jump when navigated to /ops#health|snapshots|audit (no smooth scroll animation; once per request nonce)
+  const lastHandledAnchorNonceRef = useRef(0);
   useEffect(() => {
-    if (!isActive || !focusAnchor) return;
+    if (!isActive || !focusAnchor || focusAnchorNonce === lastHandledAnchorNonceRef.current) return;
+    lastHandledAnchorNonceRef.current = focusAnchorNonce;
     const raf = window.requestAnimationFrame(() => {
       setActiveAnchor(focusAnchor);
       scrollToSectionInstant(focusAnchor);

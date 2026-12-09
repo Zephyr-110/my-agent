@@ -495,6 +495,7 @@ export function ChatView({
     pendingInitialAnchorRef.current = true;
     userScrolledAwayRef.current = false;
     isAtBottomRef.current = true;
+    savedScrollTopRef.current = null;
     prependingAnchorRef.current = null;
     loadingOlderRef.current = false;
     prevTailSigRef.current = '';
@@ -510,6 +511,9 @@ export function ChatView({
       })
       .then((data) => {
         if (cancelled) return;
+        setSessions((prev) =>
+          prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
+        );
         setMessages(data.messages);
         setTasks(data.tasks);
         setSessionApprovals(data.approvals);

@@ -6,12 +6,14 @@ import {
   Inbox,
   LogOut,
   MessageCircle,
+  Search,
   Sliders,
   Sparkles,
 } from 'lucide-react';
 import type { TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
+import { GlobalSearchOverlay } from './components/GlobalSearchOverlay';
 import { LoginGate } from './components/LoginGate';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
@@ -86,6 +88,7 @@ export function App() {
   );
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   // Detect mobile soft keyboard via visualViewport so fixed bottom nav never rides above keyboard
   useEffect(() => {
@@ -135,6 +138,13 @@ export function App() {
   }>({
     anchor: initialRoute.opsAnchor ?? null,
     nonce: initialRoute.opsAnchor ? 1 : 0,
+  });
+  const [vaultFileReq, setVaultFileReq] = useState<{
+    path: string | null;
+    nonce: number;
+  }>({
+    path: initialRoute.vaultFilePath ?? null,
+    nonce: initialRoute.vaultFilePath ? 1 : 0,
   });
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.settingsSection ?? 'providers'
@@ -197,6 +207,19 @@ export function App() {
       metaTheme.content = resolved === 'ops' ? '#0B0F14' : '#FAF6F0';
     }
   }, [authed, activeTheme]);
+
+  // Desktop Ctrl/Cmd+K shortcut to open global search
+  useEffect(() => {
+    if (!authed) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authed]);
 
   // Global toast notifications (e.g. manual copy fallback in restricted mobile WebViews)
   useEffect(() => {
@@ -615,6 +638,9 @@ export function App() {
       if (parsed.opsAnchor) {
         setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
       }
+      if (parsed.vaultFilePath) {
+        setVaultFileReq((prev) => ({ path: parsed.vaultFilePath ?? null, nonce: prev.nonce + 1 }));
+      }
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
       setFocusPetDraftId(parsed.petDraftId ?? null);
@@ -644,6 +670,9 @@ export function App() {
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
       if (parsed.opsAnchor) {
         setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
+      }
+      if (parsed.vaultFilePath) {
+        setVaultFileReq((prev) => ({ path: parsed.vaultFilePath ?? null, nonce: prev.nonce + 1 }));
       }
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
@@ -826,6 +855,15 @@ export function App() {
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="全局搜索"
+              title="全局搜索（Ctrl/⌘ + K）"
+              className="btn-icon h-10 w-10 md:h-8 md:w-8 border border-[var(--border)] bg-[var(--bg-surface)] cursor-pointer shrink-0"
+            >
+              <Search className="h-4 w-4" />
+            </button>
             {pendingCount > 0 && (
               <button
                 type="button"
@@ -945,6 +983,8 @@ export function App() {
                 isActive={tab === 'vault'}
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
+                focusFilePath={vaultFileReq.path}
+                focusFileNonce={vaultFileReq.nonce}
                 onBackupChanged={() => setBackupSignal((n) => n + 1)}
               />
             </section>
@@ -1010,6 +1050,12 @@ export function App() {
           })}
         </div>
       </nav>
+      {/* Full-Screen Global Search Overlay (z-50, strictly above z-30 mobile bottom bar) */}
+      <GlobalSearchOverlay
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelectPath={handleInternalPath}
+      />
     </div>
   );
 }
