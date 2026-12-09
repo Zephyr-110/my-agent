@@ -402,7 +402,7 @@ export function PetView({
 
               <div className="grid md:grid-cols-3 gap-4">
                 <div className="muse-card p-[var(--density-card-pad)] space-y-3 min-w-0">
-                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <div className="pet-display-title text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Sparkles className="h-4 w-4 text-[var(--primary)]" />
                     起草抠抠日常
                   </div>

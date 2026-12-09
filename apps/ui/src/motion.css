@@ -599,6 +599,42 @@
 }
 
 /* ============================================================================
+ * Item 7: Pet-Only Display Heading Font Accent (ZCOOL KuaiLe, SIL OFL 1.1)
+ * - Self-hosted 171-glyph subset (13.32 KB WOFF2) with `font-display: swap`
+ * - Metric-matched fallback prevents layout jump during swap
+ * - Scoped STRICTLY to `[data-theme='pet'] .pet-display-title` (body & Ops untouched)
+ * ============================================================================ */
+
+@font-face {
+  font-family: 'PetDisplayRound';
+  src: url('/fonts/zcool-kuaile-pet-subset.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'PetDisplayFallback';
+  src: local('PingFang SC'), local('Microsoft YaHei'), local('Hiragino Sans GB');
+  ascent-override: 88%;
+  descent-override: 12%;
+  line-gap-override: 0%;
+}
+
+[data-theme='pet'] .pet-display-title {
+  font-family: 'PetDisplayRound', 'PetDisplayFallback', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.015em;
+  text-shadow:
+    0 1px 0 var(--deco-warm-peach),
+    1px 0 0 var(--deco-warm-apricot),
+    0 2px 6px rgba(255, 217, 184, 0.36);
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 

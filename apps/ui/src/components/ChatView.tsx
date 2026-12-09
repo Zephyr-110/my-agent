@@ -1151,7 +1151,7 @@ export function ChatView({
             <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
               <PetAvatar persona="pet" variant="hero" size="md" interactive state={petState} />
               <div className="min-w-0 flex-1">
-                <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                <span className="pet-display-title text-[14px] font-bold text-[var(--text-primary)]">
                   抠抠 · Coco
                 </span>
               </div>
@@ -1227,7 +1227,7 @@ export function ChatView({
                       interactive
                       state={petState}
                     />
-                    <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
+                    <h2 className="pet-display-title mt-4 text-[18px] font-bold text-[var(--text-primary)]">
                       {chatIdentity.readyHeadline}
                     </h2>
                     <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">

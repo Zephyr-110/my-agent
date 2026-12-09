@@ -435,7 +435,7 @@ export function VaultPetView({
             {/* Expanded Memory Archive List */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">全部记忆档案</h3>
+                <h3 className="pet-display-title text-sm font-bold text-[var(--text-primary)]">全部记忆档案</h3>
                 <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                   {loading ? '…' : `${filteredMemoryFiles.length} 份`}
                 </span>
@@ -486,7 +486,7 @@ export function VaultPetView({
             {filteredSkillFiles.length > 0 && (
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[var(--text-primary)]">技能指令文档</h3>
+                  <h3 className="pet-display-title text-sm font-bold text-[var(--text-primary)]">技能指令文档</h3>
                   <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                     {filteredSkillFiles.length} 份
                   </span>
@@ -867,7 +867,7 @@ export function VaultPetView({
             className="w-full max-w-md muse-card p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[var(--text-primary)]">新增记忆档案</h3>
+              <h3 className="pet-display-title text-base font-bold text-[var(--text-primary)]">新增记忆档案</h3>
               <button
                 type="button"
                 onClick={() => setNewModalOpen(false)}

@@ -17,7 +17,7 @@ export function PageHeader({ title, description, actions, tabs }: PageHeaderProp
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[20px] font-bold text-[var(--text-primary)] leading-tight">
+          <h2 className="pet-display-title text-[20px] font-bold text-[var(--text-primary)] leading-tight">
             {title}
           </h2>
           <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-snug">

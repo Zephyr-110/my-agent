@@ -807,7 +807,7 @@ export function App() {
             <div className="flex items-baseline gap-1.5">
               <span
                 data-persona-brand-name="desktop"
-                className="text-[16px] font-bold text-[var(--text-primary)] leading-tight"
+                className="pet-display-title text-[16px] font-bold text-[var(--text-primary)] leading-tight"
               >
                 {activePersona.name}
               </span>

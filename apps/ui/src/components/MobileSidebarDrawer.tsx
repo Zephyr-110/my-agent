@@ -129,7 +129,7 @@ export function MobileSidebarDrawer({
               <div className="flex items-baseline gap-1.5">
                 <span
                   data-persona-brand-name="mobile"
-                  className="text-[15px] font-bold text-[var(--text-primary)] leading-tight"
+                  className="pet-display-title text-[15px] font-bold text-[var(--text-primary)] leading-tight"
                 >
                   {activePersona.name}
                 </span>
