@@ -1,0 +1,79 @@
+{
+  "persona": "kuku",
+  "displayName": "酷酷",
+  "role": "ops",
+  "format": "webm/vp9",
+  "resolution": "960x540",
+  "fps": 24,
+  "audio": false,
+  "states": {
+    "idle": {
+      "ambient": true,
+      "intro": null,
+      "introDuration": null,
+      "loop": "kuku-idle-loop.webm",
+      "loopDuration": 4.71,
+      "loopMode": "loop"
+    },
+    "thinking": {
+      "ambient": true,
+      "intro": "kuku-thinking-intro.webm",
+      "introDuration": 1,
+      "loop": "kuku-thinking-loop.webm",
+      "loopDuration": 6.67,
+      "loopMode": "pingpong"
+    },
+    "working": {
+      "ambient": true,
+      "intro": "kuku-working-intro.webm",
+      "introDuration": 0.92,
+      "loop": "kuku-working-loop.webm",
+      "loopDuration": 5.83,
+      "loopMode": "loop",
+      "crossfadeMs": 83
+    },
+    "sleeping": {
+      "ambient": true,
+      "intro": "kuku-sleeping-intro.webm",
+      "introDuration": 2.71,
+      "loop": "kuku-sleeping-loop.webm",
+      "loopDuration": 5.04,
+      "loopMode": "loop",
+      "crossfadeMs": 83
+    },
+    "waiting": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "kuku-waiting-loop.webm",
+      "loopDuration": 5.92,
+      "loopMode": "pingpong"
+    },
+    "error": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "kuku-error-loop.webm",
+      "loopDuration": 5.46,
+      "loopMode": "loop"
+    },
+    "wake": {
+      "ambient": false,
+      "intro": "kuku-wake-intro.webm",
+      "introDuration": 1.42,
+      "loop": null,
+      "loopDuration": null,
+      "loopMode": null
+    },
+    "done": {
+      "ambient": false,
+      "intro": "kuku-done-intro.webm",
+      "introDuration": 2.5,
+      "loop": "kuku-done-loop.webm",
+      "loopDuration": 6.58,
+      "loopMode": "pingpong",
+      "wink": "kuku-done-wink.webm",
+      "winkDuration": 2.13
+    }
+  }
+}

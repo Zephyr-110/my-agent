@@ -573,3 +573,64 @@ grep -E '^LLM_' /etc/my-agent/brain.env | cut -d= -f1
   - 背景画廊：`PetBackgroundLayer`、动图首帧暂停及后端 `UI5-5` 集成测试全通。
   - 全局搜索：`GlobalSearchOverlay`、顶栏搜索入口与 `Ctrl/⌘ + K` 快捷键及软键盘视口适配完整在线。
   - 宠物顶层与草稿审核台：`PetView`（状态与社交/草稿审核/背景与外观）、`OpsView` 瘦身摘要卡与页内瞬时锚点、`VaultPetView` 备份与恢复子页签完整在线；全 UI `behavior.*smooth|scrollIntoView` 维持 **0 匹配**。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（运维人格「酷酷 Kuku」状态背景视频剪辑与素材落地）
+
+Baseline: `2a3ec85`  
+Naming: 运维人格定名 **酷酷（Kuku）**，宠物人格维持 **抠抠（Coco）**。  
+Scope: **纯素材剪辑与落地批次**——仅新增 `assets/kuku/**` 与 `apps/ui/public/backgrounds/kuku/**` 产物并追加本记录，**零改动任何应用源码、零前端接线**。
+
+---
+
+## 1. 工具环境（ffmpeg 安装记录）
+
+- 本机原环境未检测到 `ffmpeg` / `ffprobe`（亦无 `winget`）。
+- 已下载并解压官方静态版 **`ffmpeg 9.1-essentials_build-www.gyan.dev`**（来源：`https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip`，内置 `libvpx` VP9 编码器）中的 `ffmpeg.exe` 与 `ffprobe.exe` 至仓库 gitignored 本地目录 `.agent-data/ffmpeg/`（不入库、不污染系统目录）。
+
+---
+
+## 2. 源视频辨认与统一改名（`assets/kuku/source/`）
+
+源视频共 8 条，规格一致：`H.264`，`1280×720`（16:9 横构图），`24 fps`，`240` 帧（约 `10.0s`），深色背景底。逐条抽帧辨认后全部改名为 `kuku-{state}.mp4`：
+
+| 原文件名 | 改名后 | 辨认依据（抽帧实见特征） |
+| --- | --- | --- |
+| `gemini_generated_video_bc8fd62b.mp4` | `kuku-idle.mp4` | 抱臂坏笑闲晃、左右轻摇与眨眼（无笔记本，与其他 7 条完全互斥） |
+| `gemini_generated_video_55e5ddc9.mp4` | `kuku-thinking.mp4` | `0.0–1.0s` 抬右爪托下巴进入思考，中段抬头望天思考，末尾 `8.5s+` 放手坏笑 |
+| `gemini_generated_video_14262ccb.mp4` | `kuku-working.mp4` | `0.0–0.9s` 抬双爪搭上笔记本键盘，全程坏笑敲键盘、青色屏幕代码持续单向滚动 |
+| `gemini_generated_video_53e0c53a.mp4` | `kuku-waiting.mp4` | 全程瞪大眼睛直视镜头、天线笔直、微幅呼吸等待 |
+| `gemini_generated_video_58410b1d.mp4` | `kuku-error.mp4` | 垂头丧气、天线耷拉、右侧地面放置黑屏笔记本，呈周期叹气起伏 |
+| `gemini_generated_video_a17040c7.mp4` | `kuku-sleeping.mp4` | 坐在合盖笔记本上闭眼微笑睡觉，`0.0–2.7s` 由无 Zzz 渐冒出完整 `z Z Z` 向上飘升 |
+| `gemini_generated_video_34d29e84.mp4` | `kuku-wake.mp4` | `0.0–0.4s` 闭眼、天线右倾 → `0.5–0.8s` 猛地睁眼张嘴、天线立起 → `1.1–1.4s` 瞪亮眼直立定格 |
+| `gemini_generated_video_f8365135.mp4` | `kuku-done.mp4` | `0.0–2.5s` 抱开盖发光电脑→合盖夹腋下→挑眉坏笑；`2.5–6.7s` 坏笑保持晃动；`6.8–8.9s` 眨眼+握拳加油后回坏笑 |
+
+---
+
+## 3. 逐条剪辑切点、循环方式、产物规格与自检结果
+
+统一输出规格：保留 16:9 横构图（不裁正方形、不偏移团子位置），缩放至 **`960×540`**（`lanczos`，低于源宽 1280 无拉伸），**WebM（VP9 `libvpx-vp9`、`yuv420p`、`crf 30`、`-an` 无音轨）**，保持原生 **`24 fps`（零变速）**。产物目录：`apps/ui/public/backgrounds/kuku/`，清单：`apps/ui/public/backgrounds/kuku/manifest.json`。
+
+| 状态 | `ambient` | 产物文件 | 源切点时间戳（精确到 0.1s） | 时长 | 循环方式与选择理由 | 输出大小 | 首尾帧对比图（`assets/kuku/source/cuts/`） |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `idle` | `true` | `kuku-idle-loop.webm` | `4.0s → 8.8s`（`f97–f210`） | `4.71s` | **`loop`（自然无缝）**：24fps 相位匹配首尾姿势差仅 `0.61×` 单帧步进，含 `7.0s` 自然眨眼；无独立开场动作故不出 intro | `202.2 KB` | `kuku-idle-loop-compare.png`（首尾几乎重合 ✅） |
+| `thinking` | `true` | `kuku-thinking-intro.webm` | `0.0s → 1.0s`（`f0–f24`） | `1.00s` | 一次性开场（垂手→抬爪托下巴抬头） | `46.7 KB` | — |
+| `thinking` | `true` | `kuku-thinking-loop.webm` | `2.9s ↔ 6.3s`（`f70–f151`） | `6.67s` | **`pingpong`（去重端点往返）**：中段头部缓慢缓移无自然闭环且 `8.5s+` 放手，选极低速拐点往返（零跳帧、呼吸望天自然） | `161.9 KB` | `kuku-thinking-loop-compare.png`（首尾几乎重合 ✅） |
+| `working` | `true` | `kuku-working-intro.webm` | `0.0s → 0.9s`（`f0–f22`） | `0.92s` | 一次性开场（右爪下垂→双爪搭上键盘开工） | `39.9 KB` | — |
+| `working` | `true` | `kuku-working-loop.webm` | `2.9s → 8.8s`（`f70–f210`） | `5.83s` | **`loop`（自然正向 + `83ms` ≤100ms 尾端交叉淡化）**：屏幕代码单向滚动不可倒放，在最佳身体重合点叠 2 帧（`83ms`）淡化兼顾画面连续与代码正向滚动 | `207.2 KB` | `kuku-working-loop-compare.png`（首尾姿势与代码行对齐 ✅） |
+| `sleeping` | `true` | `kuku-sleeping-intro.webm` | `0.0s → 2.7s`（`f0–f65`） | `2.71s` | 一次性开场（闭眼无 Zzz→冒出完整 `z Z Z`，帧连续直连 loop） | `85.1 KB` | — |
+| `sleeping` | `true` | `kuku-sleeping-loop.webm` | `2.7s → 7.8s`（`f65–f186`） | `5.04s` | **`loop`（自然正向 + `83ms` ≤100ms 尾端交叉淡化）**：`Zzz` 气泡持续上浮不可倒放，在身体与 Zzz 相位最接近处叠 2 帧（`83ms`）淡化 | `165.8 KB` | `kuku-sleeping-loop-compare.png`（身体与三枚 Zzz 高度一致 ✅） |
+| `waiting` | `false` | `kuku-waiting-loop.webm` | `2.7s ↔ 5.7s`（`f65–f137`） | `5.92s` | **`pingpong`（去重端点往返）**：纯微幅呼吸与天线微晃无单向元素，低速拐点往返零接缝跳动；无独立开场不出 intro | `135.6 KB` | `kuku-waiting-loop-compare.png`（首尾几乎重合 ✅） |
+| `error` | `false` | `kuku-error-loop.webm` | `2.6s → 8.0s`（`f62–f193`） | `5.46s` | **`loop`（自然无缝）**：覆盖 2 轮完整叹气耷拉周期，相位差 `1.23×` 单帧步进；无独立开场不出 intro | `205.1 KB` | `kuku-error-loop-compare.png`（首尾垂头与天线完全一致 ✅） |
+| `wake` | `false` | `kuku-wake-intro.webm` | `0.0s → 1.4s`（`f0–f34`） | `1.42s` | 一次性段（闭眼→猛睁眼→天线笔直定格）；按规则不做循环段 | `67.1 KB` | — |
+| `done` | `false` | `kuku-done-intro.webm` | `0.0s → 2.5s`（`f0–f60`） | `2.50s` | 一次性开场（抱开盖电脑→合盖夹腋下→挑眉坏笑） | `132.4 KB` | — |
+| `done` | `false` | `kuku-done-loop.webm` | `3.1s ↔ 6.4s`（`f74–f154`） | `6.58s` | **`pingpong`（去重端点往返）**：合盖后坏笑保持区仅 `2.5–6.7s` 且单程有姿态漂移，取 `3.1s↔6.4s` 低速拐点往返避开 `6.8s` 眨眼 | `244.1 KB` | `kuku-done-loop-compare.png`（首尾坏笑与夹电脑一致 ✅） |
+| `done` | `false` | `kuku-done-wink.webm` | `6.8s → 8.9s`（`f163–f214`） | `2.13s` | 一次性 `done-wink` 小段（坏笑→抬脚眨眼+右爪握拳→轻闭眼回坏笑，切分完整） | `106.3 KB` | — |
+
+### 核验结论
+- **体积达标**：全部 7 条循环段单文件大小在 `135.6 KB – 244.1 KB` 之间（全部远低于 `1.5 MB` 目标上限）；13 条 WebM 合计 `1.76 MB`。
+- **规格达标**：`ffprobe` 全量校验 13/13 条均为 `960×540`、`vp9`、`audioStreams=0`、`24 fps`。
+- **视觉自检**：全部 7 张首尾帧对比图（`assets/kuku/source/cuts/kuku-*-loop-compare.png`）与 `wake-intro` / `done-intro` / `done-wink` 关键帧均已逐张肉眼确认，首尾姿势接近、画质清晰无残影。
+- **边界核对**：仅涉及 `assets/kuku/source/cuts/**`、`apps/ui/public/backgrounds/kuku/**`、`.gitignore`（忽略 `assets/kuku/source/*.mp4`，8 条原始源视频仅留本地不入库不推送）与 `WORKORDER-NOTES.md`，零源码改动、零前端接线。
