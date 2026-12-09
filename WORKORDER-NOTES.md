@@ -1682,3 +1682,98 @@ Scope: **后端能力与契约批次**——仅改动 `apps/brain/**`、`package
 - **`pnpm --filter @my-agent/ui lint`**：**PASS**（`oxlint`, 45 files, 0 warnings, 0 errors，无变化）
 - **`pnpm check:boundaries`**：**PASS**（129 files, 592 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched, 0 stale）
 - **冻结路径零改动自证**：`git diff 5d01dbe --stat -- apps/ui ops-hand` → **空（0 行改动）**。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（记忆与技能写入/注入闭环：治 1–3 + 查 A–C）
+
+Baseline: `48d962b`  
+Scope: 仅改动 `apps/brain/**` 与 `WORKORDER-NOTES.md`；**`apps/ui/**`、`ops-hand/**`、`packages/shared/**`、`apps/brain/src/memory/compaction.ts` 均零改动**；`check:boundaries` 零新增违规、零新增白名单例外（仍维持 12/12 存量 `EXTRA-*`）。
+
+---
+
+## 第一栏：查（只调查交结论，不猜着改）
+
+### A. Dreaming 实际产出什么、存在哪、质量如何
+- **代码侧实据（`apps/brain/src/memory/dreaming.ts` 改造前全路径核查）**：
+  1. 读取 `memories/daily/${yesterday}.md` 与 `memories/daily/${today}.md`。
+  2. 当配置了 `memory_dream` 角色且模型输出 JSON `{"summary", "ops_note", "pet_slices"}` 时：
+     - `parsed.ops_note`（非空时）→ **追加到 `memories/ops/server-baseline.md`**（标题 `## Dreaming ${today}`），而 `ops/server-baseline.md` 属于 L3 专题文件，每轮不自动注入上下文，导致酷酷只看到 `INDEX.md` 里该文件的单行标题。
+     - `parsed.summary` → 仅作为 `DreamingResult.summary` 内存返回值，在夜间定时任务 `dreaming-job.ts` 中直接丢弃，**改造前从未持久化落盘或落库**。
+     - `parsed.pet_slices` → 经消毒门写入 SQLite `pet_snippets`（`source_ref: "dream:${today}"`），仅供宠物侧使用。
+  3. 当 `memory_dream` 未配置或 JSON 解析失败时（fallback）：仅摘取 `daily` 末尾 5 条 `- ` 行入 `pet_snippets`，**运维侧零持久化产出**。
+  4. 末尾调用 `vault.rebuildIndex()`（**改造前会用各文件首行覆盖整份 `INDEX.md`，冲掉人工摘要**）、`cleanupOldMedia(7)` 与 `backup.runBackup({ trigger: 'dream' })`。
+- **样本与数据卡点（如实回报）**：
+  - 本地 Windows 工作区 `.agent-data/memories/` 中 `daily/` 为空（0 文件），`ops/server-baseline.md`（2,270 B / 21 行）含 **0 个 `## Dreaming ...` 段落**，`.agent-data/agent.db` 中 `pet_snippets` 仅 1 条且 `source_ref` 为 `task:...`（**0 条 `dream:` 产出**）。
+  - 线上 VPS 生产数据（HK ECS `/var/lib/my-agent/`）无法在本机仓库工作区直连读取。
+  - **结论与卡点**：本机实盘 Dreaming 历史产物为空（**样本数为 0**），因此**无法给出线上真实产物的长度、条数及与 Daily 重复度的实测统计**；可在 HK ECS 上运行以下命令抽样补数后再微调上限：
+    ```bash
+    grep -n '^## Dreaming' /var/lib/my-agent/memories/ops/server-baseline.md
+    tail -n 80 /var/lib/my-agent/memories/ops/server-baseline.md
+    ls -lh /var/lib/my-agent/memories/daily/ | tail -n 10
+    ```
+  - **策略选择（对接第 3 项）**：因本地无生产样本可供评估“全量注入”风险，拒绝猜测扩量；采用**保守的小上限有界摘要注入接口**（`VaultManager.readLatestDreamingSummary(maxChars)`，默认上限 `L4_DREAMING_SUMMARY_MAX_CHARS = 600` 字符，环境变量 `DREAMING_SUMMARY_MAX_CHARS` 可调、`0` 可关闭），且**无产物时返回 `null` 零注入**，同时让 `runNightlyDreaming` 将最新结论持久化至 `memories/ops/dream-latest.md`（并向后兼容读取线上已有 `ops/server-baseline.md` 末尾 `## Dreaming` 段落）。
+
+### B. INDEX 现有条目人工摘要比例与防冲淡方案
+- **统计结果（基于本地 `.agent-data/memories/INDEX.md` 及 `vault.ts` 默认基线，线上 VPS 实时 `INDEX.md` 本地不可达）**：
+  - 总条目数：**8 条**（`SOUL.md`、`PET_SOUL.md`、`USER.md`、`HEARTBEAT.md`、`ops/server-baseline.md`、`projects/my-agent.md`、`persona/voice-notes.md`、`profile/freelance-card.md`）。
+  - **人工撰写摘要：8 / 8（100%）**（如 `ops/server-baseline.md — 2C4G Linux VPS 架构基线与关键服务目录`，显著凝练于文件正文 H1）；**裸标题：0 / 8（0%）**。
+- **冲突与冲淡风险判定**：
+  - **存在明确冲突**：改造前 `vault.ts` 的 `upsertIndexEntry` 会用文件首行覆盖同路径已有条目，且 `rebuildIndex()` 每晚会全量覆写 `INDEX.md` 为裸标题——直接冲毁全部人工维护摘要；若把自动登记混排进人工区，也会稀释核心索引的信噪比。
+- **已落地的折中方案（人工区 / 自动区分段，不强行合并）**：
+  - 在 `INDEX.md` 引入明确分段标题 `## 自动登记（write_memory）`（`INDEX_AUTO_SECTION_HEADING`）：
+    - 分段线**上方（人工区）**：`write_memory` 与夜间 `rebuildIndex()` 一律**只读保护、永不覆写**已存在的同路径人工条目。
+    - 分段线**下方（自动登记区）**：`write_memory` 写入新文件时按「标题 + 一句话摘要（取 frontmatter `summary`/`description` 或正文首段；取不到标 `（摘要待补）`）」自动追加或原地更新；两区合并仍严格受 `INDEX_MAX_LINES = 200` 行硬上限约束。
+  - 若需核对线上 HK ECS 现存 `INDEX.md` 人工占比，可在主机执行：`cat /var/lib/my-agent/memories/INDEX.md`。
+
+### C. 压缩丢结论的环节（样本不足，不下结论，零改动 `compaction.ts`）
+- **样本核查结果**：
+  - 检查本地 `.agent-data/agent.db`：`sess_main` 仅 8 条消息且全部 `is_compacted = 0`（`summary = NULL`），`sess_pet` 0 条消息；`.agent-data/memories/daily/` 为空目录，**全本地环境找到 `[Pre-Compaction Flush]` 碎片样本 0 例**。
+  - 线上 HK ECS `/var/lib/my-agent/memories/daily/` 与 `agent.db` 本地不可达。
+- **严谨声明**：**样本不足（0 例真实 `[Pre-Compaction Flush]` 碎片可对照原文），严格遵守本单规矩——不下「截断丢 vs 摘要丢」的因果结论，且 `apps/brain/src/memory/compaction.ts` 一字未改**。
+- **后续主机抽样核查线索（仅代码位置标注，非归因结论）**：
+  - `compaction.ts:38`：送给 `memory_dream` 前每条消息截断至 `m.content.slice(0, 600)`。
+  - `compaction.ts:69-76`：仅在未配置 `memory_dream` 或模型 JSON 解析失败时走确定性 fallback，取最后 4 条消息各截断 `120` 字符，且**只有该 fallback 路径会写入字面量前缀 `[Pre-Compaction Flush][${session.title}]`**。
+  - `compaction.ts:80`：fallback 滚动摘要截断 `flushFacts.slice(0, 400)`。
+  - 主机抽样命令：
+    ```bash
+    grep -rn "Pre-Compaction Flush" /var/lib/my-agent/memories/daily/ | tail -n 10
+    ```
+
+---
+
+## 第二栏：治（已落地改动、单测与活体自测证据）
+
+### 1) 第 2 项 — `skills` 按人格物理分家（commit `350d142`）
+- **目录方案说明**：采用 `skillsDir` 下物理子目录 **`skills/ops/`** 与 **`skills/pet/`**（同步在 `BrainConfig` 暴露 `opsSkillsDir` / `petSkillsDir`，支持 `OPS_SKILLS_DIR` / `PET_SKILLS_DIR` 覆盖）。选物理子目录的理由：与既有 `BackupService`（整目录同步 `skills/`）、`VaultManager.resolveVaultPath('skills/...')`、`GET /api/vault/files` 及冻结前端 `VaultPetView.tsx` 100% 兼容，零破坏。
+- **落地内容**：
+  - 宠物侧两篇默认技能（`pet-daily-vibe.md`、`pet-promo-roast.md`）**内容一字未改**迁入 `skills/pet/`；运维三篇播种（`seedSkillsFromDir`）仅写入 `skills/ops/`。
+  - 启动初始化 `VaultManager.ensureInitialized()` 内置一次性无损平铺迁移 `migrateLegacyFlatSkills()`：若既有 VPS 根 `skills/*.md` 仍有旧文件，按 frontmatter `mode`（兜底 `ops-` 前缀）原样迁入 `skills/ops/` 或 `skills/pet/` 且永不覆盖已存在文件。
+  - `SkillRegistry`（`apps/brain/src/persona/skills.ts`）改为按人格子目录隔离加载（`loadForPersona` / `getEnabledSkillsForPersona`），`pet.ts` 切换为 `this.skills.getEnabledSkillsForPersona('pet')`（物理永不扫 `skills/ops/`）。
+- **验证**：`skills-seed.test.ts`（3/3）覆盖空目录分家播种、旧平铺目录迁移不冲掉自改、宠物上下文零运维手册名、运维上下文零宠物技能名及宠物日报生成回归通过。
+
+### 2) 第 1 项 — `write_memory` 自动入册 `INDEX.md` + 运维上下文注入本方 skills 清单（commit `7c1bbb3`）
+- **落地内容**：
+  - **(a) `INDEX` 自动入册（`apps/brain/src/memory/vault.ts` + `runtime/base-tools.ts`）**：新增 `extractIndexEntry(relPath, content)`，优先从 frontmatter（`title`/`summary`/`description`）或 Markdown 首标题 + 首段正文提取「标题：一句话摘要」（中英文句末切分，84 字符上限），取不到摘要则登记为「标题（摘要待补）」；写入 `## 自动登记（write_memory）` 独立区，永不覆盖人工区已有条目（`rebuildIndex()` 同步保护人工区）；`write_memory` 返回体附 `indexed: true` 与 `index_entry`。
+  - **(b) 运维本方 skills 清单注入（`apps/brain/src/ops/ops-skills.ts` + `ops/ops-turn-hooks.ts` + `runtime/turn-hooks.ts` + `runtime/engine.ts`）**：通过 `TurnHook.appendSystemPrompt` 注册 `ops.skills_catalog` 钩子，仅扫 `skills/ops/*.md` 注入「`skills/ops/<文件名> — <标题>`」清单（**严禁注入正文、严禁出现宠物技能**）；同时允许运维侧 `read_memory` 按需读取 `skills/ops/...`（宠物侧继续物理阻断）。
+- **验证**：`memory-skills-injection.test.ts`（3/3）+ 活体 HTTP 自测（编译版 `startBrainServer` on `127.0.0.1:18967`，`runId=9dd7b120`）：第 1 轮调用 `write_memory` 写入 `ops/live-caddy-tls.md` → `INDEX.md` 自动入册 `- \`ops/live-caddy-tls.md\` — Caddy TLS 自动续期排障：确认 443 端口放行与 DNS A 记录一致后，Let's Encrypt 自动续期恢复正常。`；第 2 轮**零工具调用（`tool_calls: null`）**直接从上下文说出文件存在及主题；同轮运维 System Prompt 含全部 3 篇 `skills/ops/*.md` 清单、零正文（无 `## 适用场景`）、零宠物技能名。
+
+### 3) 第 3 项 — L4 Dreaming 有界摘要持久化与回注（commit `8410a6f`）
+- **落地内容**：
+  - 参数定值：**`L4_DREAMING_SUMMARY_MAX_CHARS = 600`** 字符（环境变量 `DREAMING_SUMMARY_MAX_CHARS`，范围 `0..2000`，默认 600 字符防止烧上下文）。
+  - `apps/brain/src/memory/dreaming.ts` 在整理到非空日记后将最新整合结论与运维要点持久化至 **`memories/ops/dream-latest.md`**（位于 `ops/` 下，宠物模式物理不可读）。
+  - `VaultManager.readLatestDreamingSummary(maxChars)` 优先读取 `memories/ops/dream-latest.md`，若尚未生成则向后兼容提取 `memories/ops/server-baseline.md` 最后一个 `## Dreaming ...` 段落；若二者皆无返回 `null`（零噪声注入）；超上限时严格截断并标注。
+  - `VaultManager.assembleMemoryPrompt({ petMode: false, dreamingSummaryMaxChars })` 在运维/主会话注入 `## L4 Latest Dreaming Summary (...)`；宠物会话绝不注入。
+- **验证**：`dreaming-injection.test.ts`（2/2）+ 活体 HTTP 自测（`runId=9dd7b120`）：`POST /api/ops/daily-notes` + `POST /api/ops/trigger-dream` 产出昨夜整合结论后，新建全新运维会话发送复述指令，**零工具调用（`tool_calls: null`）**直接从 `## L4 Latest Dreaming Summary` 准确复述昨夜整合结论；宠物会话与 `petMode: true` 零泄漏。
+
+---
+
+## 第三栏：五项验收全绿与冻结核查
+
+- **`pnpm build`**：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+- **`pnpm typecheck`**：**PASS**（shared / brain / ui 0 错误）
+- **`pnpm test`**：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **36/36**，较本批基线 `30` 再增 **`+6`** 用例；本机 C 盘超 85% 保护线，按既定做法测试时将 `TEMP/TMP` 指向同仓 `.agent-data\tmp` 并在测后清理）
+- **`pnpm --filter @my-agent/ui lint`**：**PASS**（`oxlint`, 45 files, 0 warnings, 0 errors）
+- **`pnpm check:boundaries`**：**PASS**（132 files, 608 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+- **冻结路径零改动自证**：`git diff 48d962b --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/compaction.ts` → **空（0 行改动）**。
