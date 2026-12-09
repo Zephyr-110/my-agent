@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
@@ -23,11 +24,14 @@ import type {
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
+import type { OpsAnchor } from '../lib/routes';
 import type { WsSubscribeFn } from '../lib/ws';
-import { PageHeader } from './PageHeader';
+import { PageHeader, SegmentedTabs } from './PageHeader';
 
 interface OpsViewProps {
   isActive?: boolean;
+  focusAnchor?: OpsAnchor | null;
+  focusAnchorNonce?: number;
   subscribeWs: WsSubscribeFn;
   sendWs: (msg: WsClientMessage) => void;
   draftReviewSignal?: number;
@@ -127,6 +131,8 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
 
 export function OpsView({
   isActive = true,
+  focusAnchor = null,
+  focusAnchorNonce = 0,
   subscribeWs,
   sendWs,
   draftReviewSignal = 0,
@@ -135,6 +141,12 @@ export function OpsView({
   onJumpPetReviews,
   onJumpVaultBackup,
 }: OpsViewProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const healthSectionRef = useRef<HTMLElement>(null);
+  const snapshotsSectionRef = useRef<HTMLElement>(null);
+  const auditSectionRef = useRef<HTMLElement>(null);
+
+  const [activeAnchor, setActiveAnchor] = useState<OpsAnchor>(focusAnchor ?? 'health');
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
@@ -340,15 +352,79 @@ export function OpsView({
     },
   ];
 
+  const scrollToSectionInstant = useCallback((anchor: OpsAnchor) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (anchor === 'health') {
+      const target = healthSectionRef.current;
+      if (!target) {
+        container.scrollTop = 0;
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      container.scrollTop = Math.max(
+        0,
+        container.scrollTop + (targetRect.top - containerRect.top) - 12
+      );
+      return;
+    }
+    const target = anchor === 'snapshots' ? snapshotsSectionRef.current : auditSectionRef.current;
+    if (!target) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    container.scrollTop = Math.max(
+      0,
+      container.scrollTop + (targetRect.top - containerRect.top) - 12
+    );
+  }, []);
+
+  const handleAnchorClick = useCallback(
+    (anchor: OpsAnchor) => {
+      setActiveAnchor(anchor);
+      scrollToSectionInstant(anchor);
+    },
+    [scrollToSectionInstant]
+  );
+
+  // Instant jump when navigated to /ops#health|snapshots|audit (no smooth scroll animation)
+  useEffect(() => {
+    if (!isActive || !focusAnchor) return;
+    const raf = window.requestAnimationFrame(() => {
+      setActiveAnchor(focusAnchor);
+      scrollToSectionInstant(focusAnchor);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isActive, focusAnchor, focusAnchorNonce, scrollToSectionInstant]);
+
+  const handleContainerScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const topEdge = container.getBoundingClientRect().top + 48;
+    const auditEl = auditSectionRef.current;
+    const snapshotsEl = snapshotsSectionRef.current;
+    if (auditEl && auditEl.getBoundingClientRect().top <= topEdge) {
+      setActiveAnchor('audit');
+    } else if (snapshotsEl && snapshotsEl.getBoundingClientRect().top <= topEdge) {
+      setActiveAnchor('snapshots');
+    } else {
+      setActiveAnchor('health');
+    }
+  }, []);
+
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
   const backupBadge = describeBackupStatus(backupStatus);
 
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
+    <div
+      ref={scrollContainerRef}
+      onScroll={handleContainerScroll}
+      className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
+    >
       <div className="max-w-4xl mx-auto space-y-4">
         <PageHeader
           title="主机体检"
-          description="实时监测服务器健康状态、配置快照与命令执行审计（每 30 秒自动刷新）"
+          description="实时监测服务器健康状态、/etc 配置快照与命令执行审计（每 30 秒自动刷新）"
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
@@ -367,8 +443,37 @@ export function OpsView({
               </button>
             </div>
           }
+          tabs={
+            <nav aria-label="主机体检页内索引">
+              <SegmentedTabs
+                size="sm"
+                activeKey={activeAnchor}
+                onChange={handleAnchorClick}
+                items={[
+                  {
+                    key: 'health',
+                    label: '健康',
+                    icon: <Activity className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    key: 'snapshots',
+                    label: '快照',
+                    icon: <RotateCcw className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    key: 'audit',
+                    label: '审计',
+                    badge: loading ? '…' : logs.length,
+                    icon: <Terminal className="h-3.5 w-3.5" />,
+                  },
+                ]}
+              />
+            </nav>
+          }
         />
 
+        {/* Section 1: 健康（健康结论横幅 + 4 KPI 卡） */}
+        <section ref={healthSectionRef} id="ops-health" className="space-y-4">
         {/* Top Health Conclusion Banner */}
         {loading ? (
           <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
@@ -450,7 +555,10 @@ export function OpsView({
             ))}
           </div>
         )}
+        </section>
 
+        {/* Cross-page compact summaries (backup lives in 记忆 → 备份与恢复; drafts live in 宠物 → 草稿审核) */}
+        <div className="space-y-2.5">
         {/* Backup Status One-Line Summary (full 9a card lives in 记忆 → 备份与恢复) */}
         <div className="muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
@@ -528,9 +636,10 @@ export function OpsView({
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
+        </div>
 
-        {/* /etc Snapshot Rollback — Dropdown + Warning Button + Confirmation Modal */}
-        <div className="muse-card p-[var(--density-card-pad)] space-y-3">
+        {/* Section 2: 快照（/etc 配置快照回滚） */}
+        <section ref={snapshotsSectionRef} id="ops-snapshots" className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -583,10 +692,10 @@ export function OpsView({
               </button>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Shell Audit Timeline */}
-        <div className="space-y-2.5">
+        {/* Section 3: 审计（Shell 命令执行审计时间线） */}
+        <section ref={auditSectionRef} id="ops-audit" className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-[var(--text-primary)]">命令执行审计</span>
             <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
@@ -608,7 +717,7 @@ export function OpsView({
               logs.map((log) => <AuditLogRow key={log.id} log={log} />)
             )}
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Rollback Impact Confirmation Modal */}

@@ -29,6 +29,7 @@ import {
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
   buildCanonicalPath,
+  type OpsAnchor,
   parseDeepLink,
   type PetSubTab,
   syncBrowserPath,
@@ -128,6 +129,13 @@ export function App() {
   const [focusPetDraftId, setFocusPetDraftId] = useState<string | null>(
     initialRoute.petDraftId ?? null
   );
+  const [opsAnchorReq, setOpsAnchorReq] = useState<{
+    anchor: OpsAnchor | null;
+    nonce: number;
+  }>({
+    anchor: initialRoute.opsAnchor ?? null,
+    nonce: initialRoute.opsAnchor ? 1 : 0,
+  });
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.settingsSection ?? 'providers'
   );
@@ -604,6 +612,9 @@ export function App() {
       if (parsed.sessionId) {
         setActiveChatSessionId(parsed.sessionId);
       }
+      if (parsed.opsAnchor) {
+        setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
+      }
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
       setFocusPetDraftId(parsed.petDraftId ?? null);
@@ -631,6 +642,9 @@ export function App() {
         setVaultSubTab(parsed.vaultSubTab);
       }
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
+      if (parsed.opsAnchor) {
+        setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
+      }
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
       setFocusPetDraftId(parsed.petDraftId ?? null);
@@ -910,6 +924,8 @@ export function App() {
             >
               <OpsView
                 isActive={tab === 'ops'}
+                focusAnchor={opsAnchorReq.anchor}
+                focusAnchorNonce={opsAnchorReq.nonce}
                 subscribeWs={subscribe}
                 sendWs={send}
                 draftReviewSignal={draftReviewSignal}
