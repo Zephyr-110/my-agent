@@ -7,6 +7,7 @@ import {
   LogOut,
   MessageCircle,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
 import type { TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ApprovalsView } from './components/ApprovalsView';
@@ -25,40 +26,21 @@ import {
   setStoredPetBackgroundId,
 } from './lib/petBackgrounds';
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
+import {
+  buildCanonicalPath,
+  parseDeepLink,
+  syncBrowserPath,
+  type TabKey,
+} from './lib/routes';
 import { useAgentWebSocket } from './lib/ws';
 
-export type TabKey = 'chat' | 'approvals' | 'vault' | 'ops' | 'settings';
+export type { TabKey };
 export type AppTheme = 'pet' | 'ops';
 
 interface LiveActivityState {
   kind: 'idle' | 'thinking' | 'working' | 'alert';
   text: string;
   activeTaskId: string | null;
-}
-
-function parseDeepLink(rawPath = window.location.pathname + window.location.search): {
-  tab: TabKey;
-  approvalId: string | null;
-  settingsSection?: SettingsSection;
-} {
-  const [pathname, search = ''] = rawPath.split('?');
-  const params = new URLSearchParams(search);
-  const aprMatch = pathname?.match(/^\/approvals\/([^/]+)/);
-  if (aprMatch) {
-    return { tab: 'approvals', approvalId: decodeURIComponent(aprMatch[1]!) };
-  }
-  if (pathname?.startsWith('/approvals')) return { tab: 'approvals', approvalId: null };
-  if (pathname?.startsWith('/ops')) return { tab: 'ops', approvalId: null };
-  if (pathname?.startsWith('/vault')) return { tab: 'vault', approvalId: null };
-  if (pathname?.startsWith('/settings')) {
-    const sec = params.get('section');
-    const settingsSection: SettingsSection | undefined =
-      sec === 'providers' || sec === 'routes' || sec === 'appearance' || sec === 'security'
-        ? sec
-        : undefined;
-    return { tab: 'settings', approvalId: null, settingsSection };
-  }
-  return { tab: 'chat', approvalId: null };
 }
 
 function formatToolActivity(tool: string): string {
@@ -146,12 +128,22 @@ export function App() {
   );
 
   // Dual persona mode state (single source of truth for data-theme="pet" | "ops")
-  const [activeChatSessionId, setActiveChatSessionId] = useState('');
+  const [activeChatSessionId, setActiveChatSessionId] = useState(initialRoute.sessionId ?? '');
   const [chatMode, setChatMode] = useState<'main' | 'pet'>('pet');
-  const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>('vault');
+  const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>(
+    initialRoute.vaultSubTab === 'skills' ? 'skills' : 'vault'
+  );
   const [lastPersonaTheme, setLastPersonaTheme] = useState<AppTheme>(
     initialRoute.tab === 'ops' ? 'ops' : 'pet'
   );
+
+  // Redirect legacy /vault/pet* or /vault?tab=pet URLs to canonical /pet (no 404)
+  useEffect(() => {
+    if (initialRoute.redirectPath) {
+      syncBrowserPath(initialRoute.redirectPath, 'replace');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Pet-only switchable background (persisted in localStorage)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
@@ -172,13 +164,15 @@ export function App() {
   const activeTheme: AppTheme =
     tab === 'ops'
       ? 'ops'
-      : tab === 'chat'
-        ? chatMode === 'pet'
-          ? 'pet'
-          : 'ops'
-        : tab === 'vault' && vaultSubTab === 'pet'
-          ? 'pet'
-          : lastPersonaTheme;
+      : tab === 'pet'
+        ? 'pet'
+        : tab === 'chat'
+          ? chatMode === 'pet'
+            ? 'pet'
+            : 'ops'
+          : tab === 'vault' && vaultSubTab === 'pet'
+            ? 'pet'
+            : lastPersonaTheme;
 
   // Sync theme attribute on <html> and mobile status-bar theme-color
   useEffect(() => {
@@ -271,13 +265,6 @@ export function App() {
   const handleChatModeChange = useCallback((nextMode: 'main' | 'pet') => {
     setChatMode(nextMode);
     setLastPersonaTheme(nextMode === 'pet' ? 'pet' : 'ops');
-  }, []);
-
-  const handleVaultSubTabChange = useCallback((nextSub: VaultSubTab) => {
-    setVaultSubTab(nextSub);
-    if (nextSub === 'pet') {
-      setLastPersonaTheme('pet');
-    }
   }, []);
 
   const handleUserMessageSent = useCallback(
@@ -555,20 +542,49 @@ export function App() {
   };
 
   const navigateTab = useCallback(
-    (next: TabKey) => {
+    (next: TabKey, options: { syncUrl?: boolean } = {}) => {
       setFocusApprovalId(null);
       setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
       setTab(next);
       if (next === 'ops') {
         setLastPersonaTheme('ops');
+      } else if (next === 'pet') {
+        setLastPersonaTheme('pet');
       } else if (next === 'chat') {
         setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
       } else if (next === 'vault' && vaultSubTab === 'pet') {
         setLastPersonaTheme('pet');
       }
+      if (options.syncUrl !== false) {
+        syncBrowserPath(
+          buildCanonicalPath({
+            tab: next,
+            settingsSection: next === 'settings' ? settingsSection : undefined,
+            vaultSubTab: next === 'vault' && vaultSubTab !== 'pet' ? vaultSubTab : undefined,
+          }),
+          'replace'
+        );
+      }
     },
-    [chatMode, vaultSubTab]
+    [chatMode, settingsSection, vaultSubTab]
   );
+
+  const handleVaultSubTabChange = useCallback(
+    (nextSub: VaultSubTab) => {
+      if (nextSub === 'pet') {
+        navigateTab('pet');
+        return;
+      }
+      setVaultSubTab(nextSub);
+      syncBrowserPath(buildCanonicalPath({ tab: 'vault', vaultSubTab: nextSub }), 'replace');
+    },
+    [navigateTab]
+  );
+
+  const handleSettingsSectionChange = useCallback((nextSection: SettingsSection) => {
+    setSettingsSection(nextSection);
+    syncBrowserPath(buildCanonicalPath({ tab: 'settings', settingsSection: nextSection }), 'replace');
+  }, []);
 
   const handleInternalPath = useCallback(
     (path: string) => {
@@ -576,11 +592,46 @@ export function App() {
       if (parsed.settingsSection) {
         setSettingsSection(parsed.settingsSection);
       }
-      navigateTab(parsed.tab);
+      if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
+        setVaultSubTab(parsed.vaultSubTab);
+      }
+      if (parsed.sessionId) {
+        setActiveChatSessionId(parsed.sessionId);
+      }
+      navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
+      syncBrowserPath(
+        parsed.redirectPath ??
+          buildCanonicalPath({
+            tab: parsed.tab,
+            approvalId: parsed.approvalId,
+            settingsSection: parsed.settingsSection,
+            petSubTab: parsed.petSubTab,
+            vaultSubTab: parsed.vaultSubTab,
+          }),
+        'replace'
+      );
     },
     [navigateTab]
   );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseDeepLink();
+      if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
+      if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
+        setVaultSubTab(parsed.vaultSubTab);
+      }
+      if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
+      navigateTab(parsed.tab, { syncUrl: false });
+      setFocusApprovalId(parsed.approvalId);
+      if (parsed.redirectPath) {
+        syncBrowserPath(parsed.redirectPath, 'replace');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [navigateTab]);
 
   if (checkingAuth) {
     return (
@@ -606,7 +657,7 @@ export function App() {
     );
   }
 
-  // Flat 5-item primary navigation — zero hidden submenus
+  // Flat 6-item primary navigation — Pet promoted to top-level
   const navItems: Array<{
     key: TabKey;
     label: string;
@@ -615,8 +666,9 @@ export function App() {
     badge?: number;
   }> = [
     { key: 'chat', label: '对话', shortLabel: '对话', icon: MessageCircle },
+    { key: 'pet', label: '宠物', shortLabel: '宠物', icon: Sparkles },
     { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox, badge: pendingCount },
-    { key: 'vault', label: '记忆与技能', shortLabel: '记忆', icon: BookOpen },
+    { key: 'vault', label: '记忆', shortLabel: '记忆', icon: BookOpen },
     { key: 'ops', label: '主机体检', shortLabel: '体检', icon: Activity },
     { key: 'settings', label: '设置', shortLabel: '设置', icon: Sliders },
   ];
@@ -804,6 +856,30 @@ export function App() {
               />
             </section>
           )}
+          {visitedTabs.includes('pet') && (
+            <section
+              aria-hidden={tab !== 'pet'}
+              className={`page-pane ${tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'}`}
+            >
+              <VaultPetView
+                isActive={tab === 'pet'}
+                activeSubTab="pet"
+                onSubTabChange={(sub) => {
+                  if (sub !== 'pet') {
+                    setVaultSubTab(sub);
+                    navigateTab('vault');
+                  }
+                }}
+                petBgId={petBgId}
+                isPetTheme={activeTheme === 'pet'}
+                onMissingPetBg={handleMissingPetBackground}
+                onApprovalCreated={() => {
+                  setApprovalSignal((n) => n + 1);
+                  void refreshPendingCount();
+                }}
+              />
+            </section>
+          )}
           {visitedTabs.includes('approvals') && (
             <section
               aria-hidden={tab !== 'approvals'}
@@ -856,7 +932,7 @@ export function App() {
               <SettingsView
                 isActive={tab === 'settings'}
                 activeSection={settingsSection}
-                onSectionChange={setSettingsSection}
+                onSectionChange={handleSettingsSectionChange}
                 petBgId={petBgId}
                 onPetBgChange={handlePetBgChange}
                 onMissingPetBg={handleMissingPetBackground}
@@ -868,7 +944,7 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile / Capacitor Persistent Fixed 5-Tab Bottom Bar (z-30; hidden when soft keyboard covers it) */}
+      {/* Mobile / Capacitor Persistent Fixed 6-Tab Bottom Bar (z-30; hidden when soft keyboard covers it) */}
       <nav
         aria-label="主导航"
         className={`md:hidden fixed bottom-0 inset-x-0 z-30 px-4 pt-2 bg-[var(--bg-canvas)] ${
@@ -876,12 +952,12 @@ export function App() {
         }`}
         style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-5 px-1 py-1.5">
+        <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-6 px-1 py-1.5">
           <span
             aria-hidden="true"
             className="nav-indicator pointer-events-none absolute top-1.5 bottom-1.5 left-1 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary-border)]"
             style={{
-              width: 'calc((100% - 8px) / 5)',
+              width: 'calc((100% - 8px) / 6)',
               transform: `translateX(${activeNavIndex * 100}%)`,
             }}
           />
@@ -893,14 +969,14 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => navigateTab(item.key)}
-                className={`btn-tactile relative z-10 min-h-[44px] flex flex-col items-center justify-center py-1 rounded-[var(--radius-pill)] text-[10px] cursor-pointer ${
+                className={`btn-tactile relative z-10 min-w-0 min-h-[44px] flex flex-col items-center justify-center px-0.5 py-1 rounded-[var(--radius-pill)] text-[10px] leading-tight cursor-pointer ${
                   active ? 'text-[var(--primary)] font-semibold' : 'text-[var(--text-secondary)]'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px] mb-0.5" />
-                <span>{item.shortLabel}</span>
+                <Icon className="h-[18px] w-[18px] mb-0.5 shrink-0" />
+                <span className="whitespace-nowrap">{item.shortLabel}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute top-0.5 right-2 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
+                  <span className="absolute top-0.5 right-1 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}

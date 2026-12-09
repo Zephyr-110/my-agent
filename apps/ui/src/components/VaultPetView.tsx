@@ -419,7 +419,7 @@ export function VaultPetView({
       <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
         <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
-          title="记忆与技能"
+          title="记忆"
           description="查看与编辑抠抠的长期记忆档案、技能指令开关以及社媒日常内容"
           actions={
             <button
