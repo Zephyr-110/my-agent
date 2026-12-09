@@ -270,6 +270,74 @@
 }
 
 /* ============================================================================
+ * Item 4: Send Bounce (0.92 -> 1.04 -> 1, 280ms) + Composer Cyan Flash + Pet Pixel Sparkles
+ * - Single non-stacking burst controlled by burstId; sparkle DOM nodes unmount on animation end
+ * ============================================================================ */
+
+@keyframes send-btn-bounce {
+  0% {
+    transform: scale(1);
+  }
+  26% {
+    transform: scale(0.92);
+  }
+  68% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes composer-flash-cyan {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+  }
+  28% {
+    border-color: #22d3ee;
+    box-shadow:
+      0 0 0 2px rgba(34, 211, 238, 0.34),
+      0 0 14px rgba(34, 211, 238, 0.24);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+  }
+}
+
+@keyframes pet-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(calc(var(--sparkle-dx, 0px) * 0.45), calc(var(--sparkle-dy, -22px) * 0.45), 0)
+      scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sparkle-dx, 0px), var(--sparkle-dy, -22px), 0) scale(0.5);
+  }
+}
+
+.send-btn-bounce {
+  animation: send-btn-bounce 280ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.composer-flash-cyan {
+  animation: composer-flash-cyan 320ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+
+.pet-send-sparkle {
+  position: absolute;
+  pointer-events: none;
+  animation: pet-sparkle-pop 420ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    forwards;
+  will-change: transform, opacity;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -306,5 +374,15 @@
   .ambient-light-sweep {
     animation: none !important;
     opacity: 0 !important;
+  }
+
+  .send-btn-bounce,
+  .composer-flash-cyan,
+  .pet-send-sparkle {
+    animation: none !important;
+  }
+
+  .pet-send-sparkle {
+    display: none !important;
   }
 }

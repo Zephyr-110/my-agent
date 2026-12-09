@@ -50,6 +50,7 @@ import {
 } from '../lib/uploadValidation';
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
+import { SendSparkles } from './chat/SendSparkles';
 import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
@@ -404,6 +405,10 @@ export function ChatView({
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
   // Tracks IDs of non-streamed brand-new assistant messages eligible for bubble entrance animation (never set for history)
   const [animatedMsgIds, setAnimatedMsgIds] = useState<Set<string>>(() => new Set());
+  const [sendBurstId, setSendBurstId] = useState(0);
+  const [sendFeedbackActive, setSendFeedbackActive] = useState(false);
+  const sendFeedbackTimerRef = useRef<number | null>(null);
+  const sendBurstSeqRef = useRef(0);
 
   const streamDraftRef = useRef('');
   const pendingDeltaRef = useRef('');
@@ -1066,6 +1071,15 @@ export function ChatView({
 
     setSending(true);
     setUploadNotice(null);
+    // Non-stacking send bounce + composer cyan flash + Pet decorative sparkles
+    if (sendFeedbackTimerRef.current !== null) window.clearTimeout(sendFeedbackTimerRef.current);
+    const nextBurstId = ++sendBurstSeqRef.current;
+    setSendFeedbackActive(false);
+    window.requestAnimationFrame(() => {
+      setSendFeedbackActive(true);
+      if (currentMode === 'pet') setSendBurstId(nextBurstId);
+    });
+    sendFeedbackTimerRef.current = window.setTimeout(() => setSendFeedbackActive(false), 340);
     if (textOverride === undefined) {
       setInput('');
       for (const item of pendingAttachments) {
@@ -1952,9 +1966,10 @@ export function ChatView({
                 e.preventDefault();
                 void handleSend();
               }}
+              data-send-flash={sendFeedbackActive ? 'true' : undefined}
               className={`mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                 currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
-              }`}
+              } ${sendFeedbackActive ? 'composer-flash-cyan' : ''}`}
             >
               {uploadNotice && (
                 <div className="mx-3.5 mt-3 rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)] flex items-center justify-between gap-2">
@@ -2109,27 +2124,27 @@ export function ChatView({
                   )}
                 </div>
 
-                {/* Solid Primary Send Button */}
-                <button
-                  type="submit"
-                  disabled={
-                    (!input.trim() && readyAttachments.length === 0) ||
-                    sending ||
-                    isUploadingAttachments
-                  }
-                  data-loading={sending || isUploadingAttachments ? 'true' : undefined}
-                  aria-label="发送"
-                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <span>
-                    {isUploadingAttachments ? '上传中' : sending ? '发送中' : '发送'}
-                  </span>
-                  {sending || isUploadingAttachments ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ArrowUp className="h-3.5 w-3.5" />
+                <span className="relative inline-flex shrink-0">
+                  {currentMode === 'pet' && sendBurstId > 0 && (
+                    <SendSparkles
+                      burstId={sendBurstId}
+                      onComplete={(id) => setSendBurstId((prev) => (prev === id ? 0 : prev))}
+                    />
                   )}
-                </button>
+                  <button
+                    type="submit"
+                    disabled={(!input.trim() && readyAttachments.length === 0) || sending || isUploadingAttachments}
+                    data-loading={sending || isUploadingAttachments ? 'true' : undefined}
+                    data-send-bounce={sendFeedbackActive ? 'true' : undefined}
+                    aria-label="发送"
+                    className={`btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                      sendFeedbackActive ? 'send-btn-bounce' : ''
+                    }`}
+                  >
+                    <span>{isUploadingAttachments ? '上传中' : sending ? '发送中' : '发送'}</span>
+                    {sending || isUploadingAttachments ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                  </button>
+                </span>
               </div>
             </form>
           </div>
