@@ -20,7 +20,7 @@ import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
 import { PetView } from './components/PetView';
-import { type SettingsSection, SettingsView } from './components/SettingsView';
+import { SettingsView } from './components/SettingsView';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { subscribeGlobalToast } from './lib/clipboard';
@@ -52,13 +52,14 @@ import {
   type OpsAnchor,
   parseDeepLink,
   type PetSubTab,
+  type SettingsSection,
   syncBrowserPath,
   type TabKey,
 } from './lib/routes';
+import type { AppTheme } from './lib/theme';
 import { useAgentWebSocket } from './lib/ws';
 
-export type { TabKey };
-export type AppTheme = 'pet' | 'ops';
+export type { AppTheme, TabKey };
 
 export function App() {
   const initialRoute = parseDeepLink();

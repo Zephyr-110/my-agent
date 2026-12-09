@@ -45,11 +45,12 @@ import {
   UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS,
   validateClientBackgroundFile,
 } from '../lib/uploadValidation';
+import type { SettingsSection } from '../lib/routes';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
-export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
+export type { SettingsSection };
 
 interface SettingsViewProps {
   isActive?: boolean;

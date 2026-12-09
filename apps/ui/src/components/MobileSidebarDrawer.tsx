@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Cpu, LogOut, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
-import type { AppTheme } from '../App';
+import type { AppTheme } from '../lib/theme';
 import {
   shouldCancelHorizontalSwipe,
   shouldCloseSidebarOnSwipe,

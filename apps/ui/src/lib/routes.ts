@@ -1,6 +1,5 @@
-import type { SettingsSection } from '../components/SettingsView';
-
 export type TabKey = 'chat' | 'pet' | 'approvals' | 'vault' | 'ops' | 'settings';
+export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
 export type PetSubTab = 'social' | 'reviews' | 'appearance';
 export type OpsAnchor = 'health' | 'snapshots' | 'audit';
 export type ParsedVaultSubTab = 'vault' | 'skills' | 'backup';
