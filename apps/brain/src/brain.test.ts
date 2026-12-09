@@ -1774,4 +1774,73 @@ describe('@my-agent/brain core architecture', () => {
     const missingRead = await ctx.app.request(`/api/uploads/${activeId}`, { headers: auth });
     expect(missingRead.status).toBe(404);
   });
+
+  it('UI7-2: broadcasts real turn lifecycle events (PENDING -> RUNNING -> chat.delta -> COMPLETED) without breaking existing WS consumers', async () => {
+    const turnSession = ctx.db.createSession({ kind: 'main', title: 'UI7-2 Turn Lifecycle' });
+
+    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    ctx.wsHub.addClient({
+      id: 'ws_turn_probe',
+      subscribedOps: false,
+      send: (raw) => {
+        events.push(JSON.parse(raw) as { type: string; payload: Record<string, unknown> });
+      },
+      close: () => {},
+    });
+
+    ctx.llm.streamSingleStep = async (_role, opts) => {
+      opts.onTextDelta?.('你好，');
+      opts.onTextDelta?.('我在听。');
+      return {
+        text: '你好，我在听。',
+        toolCalls: [],
+        providerId: 'mock_turn',
+        modelId: 'mock-chat',
+      };
+    };
+
+    try {
+      const enq = ctx.runtime.enqueueUserMessage({
+        sessionId: turnSession.id,
+        content: '纯聊天测试',
+      });
+
+      // Synchronous tick right after enqueue must ONLY have broadcast PENDING (received), before setImmediate executes RUNNING
+      expect(
+        events.some(
+          (e) =>
+            e.type === 'task.status' &&
+            e.payload.task_id === enq.taskId &&
+            e.payload.session_id === turnSession.id &&
+            e.payload.status === 'PENDING'
+        )
+      ).toBe(true);
+      expect(
+        events.some(
+          (e) =>
+            e.type === 'task.status' &&
+            e.payload.task_id === enq.taskId &&
+            e.payload.status === 'RUNNING'
+        )
+      ).toBe(false);
+
+      await new Promise((r) => setTimeout(r, 90));
+
+      const taskSeq = events
+        .filter((e) => e.payload.task_id === enq.taskId)
+        .map((e) => (e.type === 'task.status' ? `task:${String(e.payload.status)}` : e.type));
+
+      const idxPending = taskSeq.indexOf('task:PENDING');
+      const idxRunning = taskSeq.indexOf('task:RUNNING');
+      const idxDelta = taskSeq.indexOf('chat.delta');
+      const idxCompleted = taskSeq.indexOf('task:COMPLETED');
+
+      expect(idxPending).toBe(0);
+      expect(idxRunning).toBeGreaterThan(idxPending);
+      expect(idxDelta).toBeGreaterThan(idxRunning);
+      expect(idxCompleted).toBeGreaterThan(idxDelta);
+    } finally {
+      ctx.wsHub.removeClient('ws_turn_probe');
+    }
+  });
 });

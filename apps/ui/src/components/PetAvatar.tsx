@@ -7,8 +7,8 @@ interface PetAvatarProps {
   state?: PetAvatarState;
   /**
    * Tiered mascot sizing:
-   * - `badge` (xs/sm/md): crisp simplified circular Coco icon (never blurry at 24-36px)
-   * - `hero` (md/lg/xl): full transparent cutout `/pet-avatar.png` for Chat Header (52px), Empty States (112px) & Login (152px)
+   * - `badge` (xs/sm/md): crisp simplified circular Coco SVG with 7 distinct expressions (28-42px)
+   * - `hero` (xs/sm/md/lg/xl): full transparent cutout `/pet-avatar*.png` matching-style 7-pose plushie
    */
   variant?: 'hero' | 'badge';
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -33,6 +33,28 @@ const HERO_SIZE_MAP: Record<NonNullable<PetAvatarProps['size']>, number> = {
   xl: 152,
 };
 
+const PET_HERO_IMAGES: Record<PetAvatarState, string> = {
+  idle: '/pet-avatar.png',
+  awake: '/pet-avatar-awake.png',
+  thinking: '/pet-avatar-thinking.png',
+  working: '/pet-avatar-working.png',
+  waiting_approval: '/pet-avatar-waiting.png',
+  alert: '/pet-avatar-alert.png',
+  sleeping: '/pet-avatar-sleeping.png',
+};
+
+let preloadedHeroSprites = false;
+
+function preloadHeroSpritesOnce(): void {
+  if (preloadedHeroSprites || typeof window === 'undefined') return;
+  preloadedHeroSprites = true;
+  for (const src of Object.values(PET_HERO_IMAGES)) {
+    const img = new window.Image();
+    img.decoding = 'async';
+    img.src = src;
+  }
+}
+
 const COCO_QUOTES = [
   '内存还够，别乱花！',
   '星星金币看好咯 ✨',
@@ -52,15 +74,18 @@ function SimplifiedCocoBadge({ px, state }: { px: number; state: PetAvatarState 
           ? 'var(--primary)'
           : state === 'thinking'
             ? 'var(--thinking)'
-            : state === 'sleeping'
-              ? 'var(--sleeping)'
-              : '#E4D4C1';
+            : state === 'awake'
+              ? 'var(--primary)'
+              : state === 'sleeping'
+                ? 'var(--sleeping)'
+                : '#E4D4C1';
 
   const isSleeping = state === 'sleeping';
   const isThinking = state === 'thinking';
   const isAlert = state === 'alert';
   const isWaiting = state === 'waiting_approval';
   const isWorking = state === 'working';
+  const isAwake = state === 'awake';
 
   return (
     <svg
@@ -75,22 +100,55 @@ function SimplifiedCocoBadge({ px, state }: { px: number; state: PetAvatarState 
         cx="20"
         cy="20"
         r="18"
-        fill={isSleeping ? '#F3ECE4' : '#FFF7EC'}
+        fill={isSleeping ? '#F3ECE4' : isAlert ? '#F8F1EA' : '#FFF7EC'}
         stroke={ringColor}
         strokeWidth={state === 'idle' ? '2' : '2.4'}
         strokeDasharray={isThinking ? '4 2.5' : undefined}
       />
-      {/* Tiny golden antenna dot */}
-      <line
-        x1="20"
-        y1="6.8"
-        x2="20"
-        y2="10.8"
-        stroke="#C59D73"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <circle cx="20" cy="5.8" r="2.1" fill={isSleeping ? '#C9A86A' : '#E8A938'} />
+
+      {/* Golden antenna — droopy/bent when wilted (alert), perked with spark when awake/working */}
+      {isAlert ? (
+        <>
+          <path
+            d="M20 11 Q19.2 6.8 14.8 7.5"
+            fill="none"
+            stroke="#B9946F"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <circle cx="14.2" cy="8" r="2" fill="#D59E45" />
+        </>
+      ) : isSleeping ? (
+        <>
+          <path
+            d="M20 11 Q19.5 8 17.5 6.8"
+            fill="none"
+            stroke="#C59D73"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+          <circle cx="17.2" cy="6.4" r="1.9" fill="#C9A86A" />
+        </>
+      ) : (
+        <>
+          <line
+            x1="20"
+            y1="6.8"
+            x2="20"
+            y2="10.8"
+            stroke="#C59D73"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <circle cx="20" cy="5.8" r="2.1" fill="#E8A938" />
+          {(isAwake || isWorking) && (
+            <>
+              <line x1="15.2" y1="6.4" x2="16.4" y2="7.2" stroke="#E8A938" strokeWidth="1.1" strokeLinecap="round" />
+              <line x1="24.8" y1="6.4" x2="23.6" y2="7.2" stroke="#E8A938" strokeWidth="1.1" strokeLinecap="round" />
+            </>
+          )}
+        </>
+      )}
 
       {/* Eyes per state */}
       {isSleeping ? (
@@ -114,24 +172,59 @@ function SimplifiedCocoBadge({ px, state }: { px: number; state: PetAvatarState 
       ) : isThinking ? (
         <>
           {/* Upward-right thinking gaze */}
-          <circle cx="14.5" cy="19.2" r="2.4" fill="#241B15" />
-          <circle cx="15.2" cy="18.3" r="0.85" fill="#FFFFFF" />
-          <circle cx="26.1" cy="19.2" r="2.4" fill="#241B15" />
-          <circle cx="26.8" cy="18.3" r="0.85" fill="#FFFFFF" />
+          <circle cx="14.6" cy="19.1" r="2.4" fill="#241B15" />
+          <circle cx="15.3" cy="18.2" r="0.85" fill="#FFFFFF" />
+          <circle cx="26.2" cy="19.1" r="2.4" fill="#241B15" />
+          <circle cx="26.9" cy="18.2" r="0.85" fill="#FFFFFF" />
+        </>
+      ) : isWaiting ? (
+        <>
+          {/* Expectant pleading puppy eyes ("眼巴巴看你") */}
+          <path d="M11.4 16.2 Q14 14.8 16.2 15.8" fill="none" stroke="#8C6248" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M28.6 16.2 Q26 14.8 23.8 15.8" fill="none" stroke="#8C6248" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="14.1" cy="19.9" r="3" fill="#241B15" />
+          <circle cx="13.2" cy="18.8" r="1.05" fill="#FFFFFF" />
+          <circle cx="15.1" cy="20.8" r="0.55" fill="#FFFFFF" />
+          <circle cx="25.9" cy="19.9" r="3" fill="#241B15" />
+          <circle cx="25" cy="18.8" r="1.05" fill="#FFFFFF" />
+          <circle cx="26.9" cy="20.8" r="0.55" fill="#FFFFFF" />
         </>
       ) : isAlert ? (
         <>
-          {/* Alert eyebrows + wide eyes */}
-          <line x1="11.6" y1="15.8" x2="16.4" y2="17.1" stroke="#C83E39" strokeWidth="1.6" strokeLinecap="round" />
-          <line x1="28.4" y1="15.8" x2="23.6" y2="17.1" stroke="#C83E39" strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="14.2" cy="20" r="2.4" fill="#241B15" />
-          <circle cx="13.5" cy="19.2" r="0.8" fill="#FFFFFF" />
-          <circle cx="25.8" cy="20" r="2.4" fill="#241B15" />
-          <circle cx="25.1" cy="19.2" r="0.8" fill="#FFFFFF" />
+          {/* Wilted droopy sad watery eyes ("蔫了") */}
+          <path d="M11.2 17.6 Q13.8 16.4 16.2 16" fill="none" stroke="#8C594F" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M28.8 17.6 Q26.2 16.4 23.8 16" fill="none" stroke="#8C594F" strokeWidth="1.3" strokeLinecap="round" />
+          <ellipse cx="14.2" cy="20.4" rx="2.4" ry="1.8" fill="#241B15" />
+          <circle cx="13.6" cy="20" r="0.7" fill="#FFFFFF" />
+          <ellipse cx="25.8" cy="20.4" rx="2.4" ry="1.8" fill="#241B15" />
+          <circle cx="25.2" cy="20" r="0.7" fill="#FFFFFF" />
+          {/* Tiny watery tear shimmer at outer eye corner */}
+          <ellipse cx="11.6" cy="21.9" rx="1.1" ry="0.65" fill="#A8D4EC" opacity="0.9" />
+          <ellipse cx="28.4" cy="21.9" rx="1.1" ry="0.65" fill="#A8D4EC" opacity="0.9" />
+        </>
+      ) : isWorking ? (
+        <>
+          {/* Energetic determined busy eyes ("忙碌脸") */}
+          <line x1="12" y1="16.2" x2="16.2" y2="17.2" stroke="#6E4E3A" strokeWidth="1.35" strokeLinecap="round" />
+          <line x1="28" y1="16.2" x2="23.8" y2="17.2" stroke="#6E4E3A" strokeWidth="1.35" strokeLinecap="round" />
+          <circle cx="14.2" cy="19.9" r="2.55" fill="#241B15" />
+          <circle cx="13.4" cy="19" r="0.9" fill="#FFFFFF" />
+          <circle cx="25.8" cy="19.9" r="2.55" fill="#241B15" />
+          <circle cx="25" cy="19" r="0.9" fill="#FFFFFF" />
+        </>
+      ) : isAwake ? (
+        <>
+          {/* Wide attentive sparkling eyes ("醒来看你") */}
+          <circle cx="14.2" cy="19.6" r="2.85" fill="#241B15" />
+          <circle cx="13.3" cy="18.6" r="1" fill="#FFFFFF" />
+          <circle cx="15.1" cy="20.4" r="0.5" fill="#FFFFFF" />
+          <circle cx="25.8" cy="19.6" r="2.85" fill="#241B15" />
+          <circle cx="24.9" cy="18.6" r="1" fill="#FFFFFF" />
+          <circle cx="26.7" cy="20.4" r="0.5" fill="#FFFFFF" />
         </>
       ) : (
         <>
-          {/* Friendly eyes */}
+          {/* Calm idle friendly eyes */}
           <circle cx="14.2" cy="19.8" r="2.5" fill="#241B15" />
           <circle cx="13.4" cy="18.9" r="0.85" fill="#FFFFFF" />
           <circle cx="25.8" cy="19.8" r="2.5" fill="#241B15" />
@@ -141,42 +234,56 @@ function SimplifiedCocoBadge({ px, state }: { px: number; state: PetAvatarState 
 
       {/* Rosy cheeks */}
       <ellipse
-        cx="10.6"
-        cy="23.2"
+        cx="10.4"
+        cy="23.3"
         rx="2.3"
         ry="1.3"
         fill="#F29F95"
-        opacity={isSleeping ? '0.42' : '0.7'}
+        opacity={isWaiting ? '0.88' : isSleeping || isAlert ? '0.38' : '0.7'}
       />
       <ellipse
-        cx="29.4"
-        cy="23.2"
+        cx="29.6"
+        cy="23.3"
         rx="2.3"
         ry="1.3"
         fill="#F29F95"
-        opacity={isSleeping ? '0.42' : '0.7'}
+        opacity={isWaiting ? '0.88' : isSleeping || isAlert ? '0.38' : '0.7'}
       />
 
       {/* Mouth per state */}
       {isSleeping ? (
-        <circle cx="20" cy="24.1" r="1.2" fill="#7D6F66" />
+        <path
+          d="M18.2 23.4 Q20 24.7 21.8 23.4"
+          fill="none"
+          stroke="#7D6F66"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
       ) : isThinking ? (
-        <line
-          x1="18"
-          y1="23.8"
-          x2="22"
-          y2="23.4"
+        <path
+          d="M17.8 24.1 Q20 23.1 22.1 23.7"
+          fill="none"
           stroke="#5A4539"
           strokeWidth="1.6"
           strokeLinecap="round"
         />
+      ) : isWaiting ? (
+        <ellipse cx="20" cy="23.9" rx="1.6" ry="1.4" fill="#D97A73" stroke="#5A4539" strokeWidth="1" />
       ) : isAlert ? (
         <path
-          d="M17.4 24.8 Q20 22.8 22.6 24.8"
+          d="M17.3 25 Q20 22.8 22.7 25"
           fill="none"
-          stroke="#C83E39"
-          strokeWidth="1.7"
+          stroke="#7D544B"
+          strokeWidth="1.65"
           strokeLinecap="round"
+        />
+      ) : isAwake || isWorking ? (
+        <path
+          d="M17.6 22.8 Q20 25.6 22.4 22.8 Z"
+          fill="#E58B84"
+          stroke="#5A4539"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
         />
       ) : (
         <path
@@ -193,69 +300,17 @@ function SimplifiedCocoBadge({ px, state }: { px: number; state: PetAvatarState 
         cx="20"
         cy="30.6"
         r="4"
-        fill={isSleeping ? '#DFC289' : '#F2B84B'}
+        fill={isSleeping || isAlert ? '#DFC289' : '#F2B84B'}
         stroke="#C78A1F"
         strokeWidth="1"
       />
 
-      {/* Distinct top-right status marker */}
-      {isSleeping && (
-        <g>
-          <circle cx="32.5" cy="8.5" r="6.2" fill="#7C726B" stroke="#FFF7EC" strokeWidth="1.3" />
-          <text
-            x="32.5"
-            y="11.3"
-            textAnchor="middle"
-            fontSize="8.2"
-            fontWeight="700"
-            fill="#FFFFFF"
-            fontFamily="ui-monospace, monospace"
-          >
-            Z
-          </text>
-        </g>
-      )}
+      {/* Subtle graphic-only cue (zero text letters) for thinking dots */}
       {isThinking && (
-        <g>
-          <circle cx="32.5" cy="8.5" r="6" fill="#6D5BD0" stroke="#FFF7EC" strokeWidth="1.3" />
-          <circle cx="29.9" cy="8.5" r="1" fill="#FFFFFF" />
-          <circle cx="32.5" cy="8.5" r="1" fill="#FFFFFF" />
-          <circle cx="35.1" cy="8.5" r="1" fill="#FFFFFF" />
-        </g>
-      )}
-      {isWorking && (
-        <circle cx="33.5" cy="7.5" r="4.2" fill="var(--primary)" stroke="#FFF7EC" strokeWidth="1.4" />
-      )}
-      {isWaiting && (
-        <g>
-          <circle cx="32.8" cy="8.2" r="5.6" fill="var(--warning)" stroke="#FFF7EC" strokeWidth="1.3" />
-          <text
-            x="32.8"
-            y="11"
-            textAnchor="middle"
-            fontSize="8.2"
-            fontWeight="700"
-            fill="#FFFFFF"
-            fontFamily="ui-monospace, monospace"
-          >
-            !
-          </text>
-        </g>
-      )}
-      {isAlert && (
-        <g>
-          <circle cx="32.8" cy="8.2" r="5.6" fill="var(--danger)" stroke="#FFF7EC" strokeWidth="1.3" />
-          <text
-            x="32.8"
-            y="11"
-            textAnchor="middle"
-            fontSize="8.2"
-            fontWeight="700"
-            fill="#FFFFFF"
-            fontFamily="ui-monospace, monospace"
-          >
-            !
-          </text>
+        <g opacity="0.9">
+          <circle cx="30.2" cy="10.2" r="1.2" fill="var(--thinking)" />
+          <circle cx="32.8" cy="7.9" r="1.55" fill="var(--thinking)" />
+          <circle cx="35.6" cy="5.8" r="1.85" fill="var(--thinking)" />
         </g>
       )}
     </svg>
@@ -281,6 +336,7 @@ export function PetAvatar({
   const quoteIdxRef = useRef(0);
 
   useEffect(() => {
+    preloadHeroSpritesOnce();
     return () => {
       if (jellyTimerRef.current !== null) window.clearTimeout(jellyTimerRef.current);
       if (quoteTimerRef.current !== null) window.clearTimeout(quoteTimerRef.current);
@@ -335,6 +391,7 @@ export function PetAvatar({
               : 'coco-idle';
 
   const compactHero = px <= 56;
+  const spriteSrc = PET_HERO_IMAGES[state] ?? PET_HERO_IMAGES.idle;
 
   return (
     <span
@@ -364,8 +421,8 @@ export function PetAvatar({
 
       <img
         key={jellyActive ? `jelly-${jellyKey}` : 'base'}
-        src="/pet-avatar.png"
-        alt="抠抠 Coco"
+        src={spriteSrc}
+        alt={`抠抠 Coco（${PET_STATE_LABELS[state]}）`}
         width={px}
         height={px}
         decoding="sync"
@@ -375,48 +432,6 @@ export function PetAvatar({
           jellyActive ? 'coco-jelly' : ''
         }`}
       />
-
-      {/* State overlay cue on Hero variant */}
-      {state === 'sleeping' && (
-        <span
-          aria-hidden="true"
-          className={`coco-zzz pointer-events-none absolute -top-1 -right-1 z-20 font-mono font-bold text-[var(--sleeping)] bg-[var(--bg-surface)]/90 border border-[var(--sleeping-border)] rounded-full px-1.5 leading-tight shadow-xs ${
-            compactHero ? 'text-[9px]' : 'text-xs'
-          }`}
-        >
-          Zzz
-        </span>
-      )}
-      {state === 'thinking' && (
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-1 -right-1 z-20 font-mono font-bold text-[var(--thinking)] bg-[var(--thinking-soft)] border border-[var(--thinking-border)] rounded-full px-1.5 leading-tight shadow-xs ${
-            compactHero ? 'text-[9px]' : 'text-xs'
-          }`}
-        >
-          …
-        </span>
-      )}
-      {state === 'waiting_approval' && (
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-0.5 -right-0.5 z-20 font-mono font-bold text-[var(--warning)] bg-[var(--warning-soft)] border border-[var(--warning-border)] rounded-full px-1.5 leading-tight shadow-xs ${
-            compactHero ? 'text-[9px]' : 'text-xs'
-          }`}
-        >
-          !
-        </span>
-      )}
-      {state === 'alert' && (
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-0.5 -right-0.5 z-20 font-mono font-bold text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-full px-1.5 leading-tight shadow-xs ${
-            compactHero ? 'text-[9px]' : 'text-xs'
-          }`}
-        >
-          !
-        </span>
-      )}
 
       {quote && (
         <span

@@ -1,5 +1,6 @@
 export type PetAvatarState =
   | 'idle'
+  | 'awake'
   | 'thinking'
   | 'working'
   | 'waiting_approval'
@@ -14,9 +15,10 @@ export const SLEEP_IDLE_THRESHOLD_MS = 5 * 60 * 1000;
 
 export const PET_STATE_LABELS: Record<PetAvatarState, string> = {
   idle: '待命中',
+  awake: '已收到',
   thinking: '思考中',
   working: '干活中',
-  waiting_approval: '待审批',
-  alert: '异常告警',
+  waiting_approval: '等你批',
+  alert: '出错了',
   sleeping: '打盹中',
 };

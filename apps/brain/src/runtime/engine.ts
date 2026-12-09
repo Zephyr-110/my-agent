@@ -234,7 +234,9 @@ export class RuntimeEngine {
     });
 
     this.broadcastTaskStatus(task, 'Task queued');
-    void this.executeTask(task.id);
+    setImmediate(() => {
+      void this.executeTask(task.id);
+    });
 
     return { messageId: msg.id, taskId: task.id };
   }
@@ -273,13 +275,15 @@ export class RuntimeEngine {
       result_summary: null,
     })!;
     this.broadcastTaskStatus(updated, `已追加 ${grant} 轮，继续执行（上限 ${nextMaxSteps} 轮）`);
-    void this.executeTask(
-      updated.id,
-      resumedMessages,
-      cp.recordedToolCalls ?? [],
-      undefined,
-      cp.recentToolSigs ?? []
-    );
+    setImmediate(() => {
+      void this.executeTask(
+        updated.id,
+        resumedMessages,
+        cp.recordedToolCalls ?? [],
+        undefined,
+        cp.recentToolSigs ?? []
+      );
+    });
     return updated;
   }
 
@@ -765,6 +769,10 @@ export class RuntimeEngine {
             `已达本阶段 ${currentTask.max_steps} 轮上限，等待点击继续`
           );
           return;
+        }
+
+        if (currentTask.step_count > 0) {
+          this.broadcastTaskStatus(currentTask, 'Thinking');
         }
 
         const stepResult = await this.llm.streamSingleStep(role, {

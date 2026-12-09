@@ -32,7 +32,7 @@ import {
   reconcileOptimisticWithPersisted,
 } from '../lib/optimisticMessages';
 import type { PetBackgroundId } from '../lib/petBackgrounds';
-import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
+import type { PetAvatarState } from '../lib/petState';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -87,9 +87,9 @@ interface ChatViewProps {
   onActiveSessionIdChange?: (sessionId: string) => void;
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
-  petStatusText: string;
-  onUserMessageSent?: (taskId?: string) => void;
-  onActiveTaskDetected?: (task: TaskDto | null) => void;
+  sessionTurnAvatarState?: PetAvatarState | null;
+  onUserMessageSent?: () => void;
+  onActiveTaskDetected?: (task: TaskDto | null, sessionId: string) => void;
   petBgId?: PetBackgroundId;
   isPetTheme?: boolean;
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
@@ -332,7 +332,7 @@ export function ChatView({
   onActiveSessionIdChange,
   onChatModeChange,
   petState,
-  petStatusText,
+  sessionTurnAvatarState = null,
   onUserMessageSent,
   onActiveTaskDetected,
   petBgId = 'default',
@@ -556,6 +556,8 @@ export function ChatView({
   const activeSession = sessions.find((s) => s.id === activeId);
   const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
   const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING') ?? null;
+  const activeTurnTask =
+    runningTask ?? tasks.find((t) => t.status === 'WAITING_APPROVAL') ?? null;
   const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
   const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
 
@@ -565,10 +567,10 @@ export function ChatView({
     onChatModeChange?.(activeSession.kind === 'pet' ? 'pet' : 'main');
   }, [activeSession, onChatModeChange]);
 
-  // Report live running task back to App.tsx avatar state machine
+  // Report live active server task back to App.tsx turn state machine
   useEffect(() => {
-    onActiveTaskDetected?.(runningTask);
-  }, [runningTask, onActiveTaskDetected]);
+    onActiveTaskDetected?.(activeTurnTask, activeId);
+  }, [activeTurnTask, activeId, onActiveTaskDetected]);
 
   useEffect(() => {
     return subscribeWs((event) => {
@@ -654,7 +656,7 @@ export function ChatView({
       .map((m) => `${m.localId}:${m.status}`)
       .join(',');
     const liveToolsSig = liveTools.map((t) => `${t.tool}:${t.status}`).join(',');
-    const tailSig = `${latestMsgId}|${optimisticSig}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
+    const tailSig = `${latestMsgId}|${optimisticSig}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}|${sessionTurnAvatarState ?? ''}`;
 
     // Case 1: Restore anchor position after prepending older messages (no jump!)
     if (prependingAnchorRef.current) {
@@ -711,6 +713,7 @@ export function ChatView({
     liveTools,
     liveShell,
     pendingInlineApprovals.length,
+    sessionTurnAvatarState,
     checkIsNearBottom,
     scrollToBottomInstant,
   ]);
@@ -936,7 +939,7 @@ export function ChatView({
           prev.some((m) => m.id === confirmed.id) ? prev : [...prev, confirmed]
         );
       }
-      onUserMessageSent?.(sent.task_id);
+      onUserMessageSent?.();
       // Non-blocking background sync for task/approval metadata without wiping active live stream
       void reloadSessionData(opt.sessionId, { clearLive: false }).catch(() => {});
     } catch (err) {
@@ -1078,7 +1081,7 @@ export function ChatView({
     isAtBottomRef.current = true;
     userScrolledAwayRef.current = false;
     setHasUnreadNew(false);
-    onUserMessageSent?.(taskId);
+    onUserMessageSent?.();
     try {
       await api.continueTask(taskId, 30);
       await reloadSessionData(activeId);
@@ -1091,19 +1094,6 @@ export function ChatView({
     setInput((prev) => (prev.startsWith('/shell ') ? prev : `/shell ${prev}`));
     textareaRef.current?.focus();
   };
-
-  const petHeroBadgeTone =
-    petState === 'alert'
-      ? 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]'
-      : petState === 'waiting_approval'
-        ? 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]'
-        : petState === 'working'
-          ? 'bg-[var(--primary-soft)] text-[var(--primary)] border-[var(--primary-border)]'
-          : petState === 'thinking'
-            ? 'bg-[var(--thinking-soft)] text-[var(--thinking)] border-[var(--thinking-border)]'
-            : petState === 'sleeping'
-              ? 'bg-[var(--sleeping-soft)] text-[var(--sleeping)] border-[var(--sleeping-border)]'
-              : 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]';
 
   return (
     <div className="h-full flex overflow-hidden relative">
@@ -1239,25 +1229,15 @@ export function ChatView({
           )}
         </div>
 
-        {/* Permanent Hero Mascot Strip on Pet Persona Chat Header */}
+        {/* Permanent Hero Mascot Strip on Pet Persona Chat Header (status externalized solely via avatar face — zero status text/badge) */}
         {currentMode === 'pet' && (
           <div className="px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
             <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
               <PetAvatar variant="hero" size="md" interactive state={petState} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[13.5px] font-bold text-[var(--text-primary)] shrink-0">
-                    抠抠 · Coco
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-[var(--radius-pill)] border text-[10.5px] font-semibold shrink-0 ${petHeroBadgeTone}`}
-                  >
-                    {PET_STATE_LABELS[petState]}
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                  {petStatusText}
-                </p>
+                <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                  抠抠 · Coco
+                </span>
               </div>
             </div>
           </div>
@@ -1311,7 +1291,9 @@ export function ChatView({
                   activeOptimisticMessages.length === 0 &&
                   !streamDraft &&
                   liveTools.length === 0 &&
-                  !liveShell && (
+                  !liveShell &&
+                  sessionTurnAvatarState !== 'awake' &&
+                  sessionTurnAvatarState !== 'thinking' && (
                   <div className="my-auto py-8 flex flex-col items-center text-center">
                     <PetAvatar variant="hero" size="lg" interactive state={petState} />
                     <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
@@ -1355,8 +1337,15 @@ export function ChatView({
                 )}
 
                 {!isLoading &&
-                  messages.map((m) => {
+                  messages.map((m, msgIndex) => {
                     const isUser = m.role === 'user';
+                    const isLatestAssistant = msgIndex === messages.length - 1 && !isUser;
+                    const msgAvatarState: PetAvatarState =
+                      isLatestAssistant &&
+                      (sessionTurnAvatarState === 'alert' ||
+                        sessionTurnAvatarState === 'waiting_approval')
+                        ? sessionTurnAvatarState
+                        : 'idle';
                     const subagentMatch =
                       !isUser &&
                       m.content.match(/^\[后台任务\s+([^\s]+)\s+\(([^)]+)\)\]\s*([\s\S]*)$/);
@@ -1368,7 +1357,12 @@ export function ChatView({
                       const [, taskId, status, body] = subagentMatch;
                       return (
                         <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                          <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
+                          <PetAvatar
+                            variant="badge"
+                            size="xs"
+                            state={msgAvatarState}
+                            className="mt-1"
+                          />
                           <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                             <div className="w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2">
                               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1434,7 +1428,12 @@ export function ChatView({
                     if (!isGroupedAssistantReply) {
                       return (
                         <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                          <PetAvatar variant="badge" size="xs" state={petState} className="mt-1" />
+                          <PetAvatar
+                            variant="badge"
+                            size="xs"
+                            state={msgAvatarState}
+                            className="mt-1"
+                          />
                           <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
                             {persistedTools.length > 0 && (
                               <>
@@ -1485,7 +1484,12 @@ export function ChatView({
 
                     return (
                       <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                        <PetAvatar variant="badge" size="xs" state={petState} className="mt-0.5" />
+                        <PetAvatar
+                          variant="badge"
+                          size="xs"
+                          state={msgAvatarState}
+                          className="mt-0.5"
+                        />
                         <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                           {/* Single sender nameplate above the first bubble of the group */}
                           <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
@@ -1684,10 +1688,30 @@ export function ChatView({
                     );
                   })}
 
+                {/* Live Avatar-Only Turn Posture (received/awake -> thinking face covering silent wait, zero status/thinking text) */}
+                {!isLoading &&
+                  (sessionTurnAvatarState === 'awake' || sessionTurnAvatarState === 'thinking') &&
+                  !streamDraft &&
+                  liveTools.length === 0 &&
+                  !liveShell &&
+                  liveInterimNotes.length === 0 && (
+                    <div
+                      data-live-turn-avatar={sessionTurnAvatarState}
+                      className="flex items-start gap-2.5 py-0.5"
+                    >
+                      <PetAvatar variant="hero" size="sm" state={sessionTurnAvatarState} />
+                    </div>
+                  )}
+
                 {/* Live Streaming Assistant Turn (unified grouped multi-bubble layout with persisted messages) */}
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) && (
                   <div className="flex items-start gap-2.5">
-                    <PetAvatar variant="badge" state="working" size="xs" className="mt-0.5" />
+                    <PetAvatar
+                      variant="badge"
+                      state={sessionTurnAvatarState ?? 'working'}
+                      size="xs"
+                      className="mt-0.5"
+                    />
                     <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                       <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
                         <span className="font-semibold text-[var(--text-secondary)]">

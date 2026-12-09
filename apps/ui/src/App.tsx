@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -30,6 +30,12 @@ import {
 } from './lib/petBackgrounds';
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
+  deriveAvatarState,
+  deriveSessionTurnAvatarState,
+  INITIAL_TURN_MACHINE_STATE,
+  reduceTurnState,
+} from './lib/turnStateMachine';
+import {
   buildCanonicalPath,
   type OpsAnchor,
   parseDeepLink,
@@ -41,42 +47,6 @@ import { useAgentWebSocket } from './lib/ws';
 
 export type { TabKey };
 export type AppTheme = 'pet' | 'ops';
-
-interface LiveActivityState {
-  kind: 'idle' | 'thinking' | 'working' | 'alert';
-  text: string;
-  activeTaskId: string | null;
-}
-
-function formatToolActivity(tool: string): string {
-  switch (tool) {
-    case 'exec_shell':
-      return '正在执行主机命令…';
-    case 'read_memory':
-      return '正在翻阅记忆档案…';
-    case 'write_memory':
-      return '正在写入记忆档案…';
-    case 'search_sessions':
-    case 'read_session':
-      return '正在检索历史对话…';
-    case 'etckeeper_commit':
-      return '正在保存配置快照…';
-    case 'draft_pet_promo':
-    case 'draft_pet_daily':
-      return '正在起草社媒文案…';
-    case 'record_daily_note':
-      return '正在记录日常并过脱敏关口…';
-    case 'list_pet_drafts':
-    case 'review_pet_draft':
-      return '正在运维过审宠物草稿…';
-    case 'list_pet_snippets':
-      return '正在翻看脱敏素材池…';
-    case 'spawn_task':
-      return '正在执行后台分身任务…';
-    default:
-      return `正在执行 ${tool}…`;
-  }
-}
 
 export function App() {
   const initialRoute = parseDeepLink();
@@ -172,20 +142,15 @@ export function App() {
   // Pet-only switchable background (persisted in localStorage)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
 
-  // Avatar state machine signals (driven strictly by real WS events, session tasks, approvals & idle clock)
+  // Real-event turn state machine & avatar signals (zero client-side fake timers)
   const [pendingCount, setPendingCount] = useState(0);
   const [approvalSignal, setApprovalSignal] = useState(0);
   const [draftReviewSignal, setDraftReviewSignal] = useState(0);
   const [backupSignal, setBackupSignal] = useState(0);
   const [sessionHasRunningTask, setSessionHasRunningTask] = useState(false);
-  const [liveActivity, setLiveActivity] = useState<LiveActivityState>({
-    kind: 'idle',
-    text: '运行正常 · 随时待命',
-    activeTaskId: null,
-  });
+  const [turnState, dispatchTurn] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
   const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
   const [isSleeping, setIsSleeping] = useState(false);
-  const activeStreamTasksRef = useRef(new Set<string>());
 
   const activeTheme: AppTheme =
     tab === 'ops'
@@ -304,43 +269,18 @@ export function App() {
     setLastPersonaTheme(nextMode === 'pet' ? 'pet' : 'ops');
   }, []);
 
-  const handleUserMessageSent = useCallback(
-    (taskId?: string) => {
-      markRealActivity();
-      setLiveActivity((prev) => {
-        if (taskId && activeStreamTasksRef.current.has(taskId)) {
-          return prev;
-        }
-        return {
-          kind: 'thinking',
-          text: '抠抠正在思考…',
-          activeTaskId: taskId ?? prev.activeTaskId ?? '__pending__',
-        };
-      });
-    },
-    [markRealActivity]
-  );
+  const handleUserMessageSent = useCallback(() => {
+    // Only reset idle sleep clock; turn phases are driven strictly by real server WS events
+    markRealActivity();
+  }, [markRealActivity]);
 
-  const handleActiveTaskDetected = useCallback((runningTask: TaskDto | null) => {
-    setSessionHasRunningTask(Boolean(runningTask));
-    if (runningTask) {
+  const handleActiveTaskDetected = useCallback((activeTask: TaskDto | null, sessionId: string) => {
+    setSessionHasRunningTask(
+      Boolean(activeTask && (activeTask.status === 'PENDING' || activeTask.status === 'RUNNING'))
+    );
+    if (activeTask) {
       setIsSleeping(false);
-      setLiveActivity((prev) => {
-        if (prev.kind === 'working' || prev.kind === 'alert') return prev;
-        const alreadyStreamed = activeStreamTasksRef.current.has(runningTask.id);
-        if (runningTask.status === 'PENDING' || (runningTask.step_count === 0 && !alreadyStreamed)) {
-          return {
-            kind: 'thinking',
-            text: '抠抠正在思考…',
-            activeTaskId: runningTask.id,
-          };
-        }
-        return {
-          kind: 'working',
-          text: '抠抠正在干活…',
-          activeTaskId: runningTask.id,
-        };
-      });
+      dispatchTurn({ type: 'session_task_synced', task: activeTask, sessionId });
     }
   }, []);
 
@@ -348,6 +288,7 @@ export function App() {
     try {
       const pending = await api.listApprovals('PENDING');
       setPendingCount(pending.length);
+      dispatchTurn({ type: 'approvals_synced', pendingCount: pending.length });
     } catch {
       // ignore
     }
@@ -390,7 +331,10 @@ export function App() {
     api
       .listApprovals('PENDING')
       .then((pending) => {
-        if (!cancelled) setPendingCount(pending.length);
+        if (!cancelled) {
+          setPendingCount(pending.length);
+          dispatchTurn({ type: 'approvals_synced', pendingCount: pending.length });
+        }
       })
       .catch(() => {});
     return () => {
@@ -401,8 +345,8 @@ export function App() {
   // Real idle clock -> transitions into `sleeping` after SLEEP_IDLE_THRESHOLD_MS with zero activity/tasks/approvals
   const canEnterSleep =
     authed &&
-    liveActivity.kind === 'idle' &&
-    liveActivity.activeTaskId === null &&
+    turnState.phase === 'idle' &&
+    turnState.activeTaskId === null &&
     !sessionHasRunningTask &&
     pendingCount === 0;
 
@@ -426,105 +370,21 @@ export function App() {
       }
 
       markRealActivity();
+      dispatchTurn({ type: 'ws_event', event });
 
       if (event.type === 'approval.created') {
         setApprovalSignal((n) => n + 1);
         void refreshPendingCount();
-      } else if (event.type === 'chat.delta') {
-        activeStreamTasksRef.current.add(event.payload.task_id);
-        setLiveActivity({
-          kind: 'working',
-          text: '抠抠正在回复…',
-          activeTaskId: event.payload.task_id,
-        });
-      } else if (event.type === 'chat.tool_call') {
-        if (event.payload.status === 'started') {
-          activeStreamTasksRef.current.add(event.payload.task_id);
-          setLiveActivity({
-            kind: 'working',
-            text: formatToolActivity(event.payload.tool),
-            activeTaskId: event.payload.task_id,
-          });
-        } else if (event.payload.status === 'completed') {
-          setLiveActivity({
-            kind: 'thinking',
-            text: '抠抠正在整理结果…',
-            activeTaskId: event.payload.task_id,
-          });
-        } else if (event.payload.status === 'waiting_approval') {
-          void refreshPendingCount();
-          setLiveActivity({
-            kind: 'idle',
-            text: '等待审批确认',
-            activeTaskId: null,
-          });
-        } else if (event.payload.status === 'error') {
-          setLiveActivity({
-            kind: 'alert',
-            text: `${event.payload.tool} 执行遇到异常`,
-            activeTaskId: null,
-          });
-        }
-      } else if (event.type === 'ops.shell_output') {
-        activeStreamTasksRef.current.add(event.payload.task_id);
-        setLiveActivity({
-          kind: 'working',
-          text: '正在执行主机命令…',
-          activeTaskId: event.payload.task_id,
-        });
-      } else if (event.type === 'task.status') {
-        const { task_id, status, step, summary } = event.payload;
-        if (status === 'PENDING') {
-          if (!activeStreamTasksRef.current.has(task_id)) {
-            setLiveActivity({
-              kind: 'thinking',
-              text: '抠抠正在思考…',
-              activeTaskId: task_id,
-            });
-          }
-        } else if (status === 'RUNNING') {
-          if (step === 0 && !activeStreamTasksRef.current.has(task_id)) {
-            setLiveActivity({
-              kind: 'thinking',
-              text: '抠抠正在思考…',
-              activeTaskId: task_id,
-            });
-          } else {
-            setLiveActivity({
-              kind: 'working',
-              text: summary ? `抠抠正在干活 · ${summary}` : '抠抠正在干活…',
-              activeTaskId: task_id,
-            });
-          }
-        } else if (status === 'FAILED') {
-          activeStreamTasksRef.current.delete(task_id);
-          setLiveActivity({
-            kind: 'alert',
-            text: '任务执行异常，请查看对话详情',
-            activeTaskId: null,
-          });
-        } else if (status === 'WAITING_CONTINUE') {
-          activeStreamTasksRef.current.delete(task_id);
-          setLiveActivity({
-            kind: 'idle',
-            text: '已达阶段轮次上限 · 等待点击继续',
-            activeTaskId: null,
-          });
-        } else if (
-          status === 'COMPLETED' ||
-          status === 'ABORTED' ||
-          status === 'WAITING_APPROVAL'
-        ) {
-          activeStreamTasksRef.current.delete(task_id);
-          if (status === 'WAITING_APPROVAL') {
-            void refreshPendingCount();
-          }
-          setLiveActivity({
-            kind: 'idle',
-            text: '运行正常 · 随时待命',
-            activeTaskId: null,
-          });
-        }
+      } else if (
+        event.type === 'chat.tool_call' &&
+        event.payload.status === 'waiting_approval'
+      ) {
+        void refreshPendingCount();
+      } else if (
+        event.type === 'task.status' &&
+        event.payload.status === 'WAITING_APPROVAL'
+      ) {
+        void refreshPendingCount();
       }
     },
     [markRealActivity, refreshPendingCount]
@@ -532,26 +392,22 @@ export function App() {
 
   const { connected, send, subscribe } = useAgentWebSocket(authed, handleWsEvent);
 
-  const petState: PetAvatarState =
-    liveActivity.kind === 'alert'
-      ? 'alert'
-      : pendingCount > 0
-        ? 'waiting_approval'
-        : liveActivity.kind === 'working'
-          ? 'working'
-          : liveActivity.kind === 'thinking'
-            ? 'thinking'
-            : isSleeping
-              ? 'sleeping'
-              : 'idle';
+  const petState: PetAvatarState = deriveAvatarState(turnState, {
+    pendingApprovalsCount: pendingCount,
+    isSleeping,
+  });
+
+  const sessionTurnAvatarState = deriveSessionTurnAvatarState(turnState, activeChatSessionId);
 
   const statusText =
     petState === 'alert'
-      ? liveActivity.text
+      ? turnState.summaryText
       : petState === 'waiting_approval'
-        ? `有 ${pendingCount} 项高危或外发操作待审批`
-        : petState === 'working' || petState === 'thinking'
-          ? liveActivity.text
+        ? pendingCount > 0
+          ? `有 ${pendingCount} 项高危或外发操作待审批`
+          : turnState.summaryText
+        : petState === 'working' || petState === 'thinking' || petState === 'awake'
+          ? turnState.summaryText
           : petState === 'sleeping'
             ? '抠抠正在打盹，发条消息就能叫醒它…'
             : connected
@@ -563,7 +419,7 @@ export function App() {
       ? 'bg-[var(--danger)]'
       : petState === 'waiting_approval'
         ? 'bg-[var(--warning)]'
-        : petState === 'working'
+        : petState === 'working' || petState === 'awake'
           ? 'bg-[var(--primary)] animate-pulse'
           : petState === 'thinking'
             ? 'bg-[var(--thinking)] animate-pulse'
@@ -828,12 +684,8 @@ export function App() {
             type="button"
             onClick={() => {
               if (pendingCount > 0) navigateTab('approvals');
-              else if (liveActivity.kind === 'alert') {
-                setLiveActivity({
-                  kind: 'idle',
-                  text: '运行正常 · 随时待命',
-                  activeTaskId: null,
-                });
+              else if (turnState.phase === 'error') {
+                dispatchTurn({ type: 'clear_error' });
               } else {
                 navigateTab('ops');
               }
@@ -899,7 +751,7 @@ export function App() {
                 onActiveSessionIdChange={setActiveChatSessionId}
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
-                petStatusText={statusText}
+                sessionTurnAvatarState={sessionTurnAvatarState}
                 onUserMessageSent={handleUserMessageSent}
                 onActiveTaskDetected={handleActiveTaskDetected}
                 petBgId={petBgId}
