@@ -1068,3 +1068,34 @@ Scope: **纯结构改造，零功能变化、零协议变更、零数据库变�
 - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
 - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
 - **冻结核查**：`git diff cffb230 --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary/pet-boundary.ts apps/brain/src/persona/pet.ts apps/brain/src/brain.test.ts` — **0 行改动**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 5 批：Heartbeat 通用调度注册制 + 守卫删减）
+
+Baseline: `557de93`  
+Scope: **纯结构改造，零功能变更、零常量/节拍/阈值/冷却变更**；`apps/ui/**`、`ops-hand/**`、`packages/shared/**`、`apps/brain/src/memory/sanitizer.ts`、`apps/brain/src/boundary/pet-boundary.ts`、`apps/brain/src/persona/pet.ts` 与所有测试文件均 **零改动**。
+
+---
+
+## 0. 第 0 步：`runtime/heartbeat.ts` 现状定时职责全量盘点与 job 契约冻结
+
+通读 `apps/brain/src/runtime/heartbeat.ts`（L1–L237）与 `apps/brain/src/config.ts`（L225–L229）后的全量定时任务盘点：
+
+### 0.1 现状全部定时职责盘点表（共 6 项，分布在 3 个节拍器）
+
+| 任务名 | 位置 | 触发条件（节拍 / 时刻 / 阈值） | 冷却 / 去重规则 | 调用依赖 | 副作用（建会话 / 发事件 / 写库） | 迁出归属路径 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 运维实时指标广播 | L20, L45–L73 | 独立定时器每 `5_000 ms`（5 秒），仅当 `wsHub.hasSubscribers('ops')` 为真 | 无冷却 | `wsHub.hasSubscribers`、`hand.sysMetrics`、`wsHub.broadcast('ops', ...)` | 向 `'ops'` 主题广播 `ops.metrics` WS 事件；瞬时错误静默忽略 | 运维侧：`apps/brain/src/ops/metrics-broadcast-job.ts`（连同 `export const OPS_WS_TOPIC = 'ops'` 迁入） |
+| 零 Token 资源阈值巡检 | L14–L17, L75–L78, L92–L141 | 独立定时器每 `config.heartbeatIntervalMs`（默认 `60_000 ms` = 60 秒）；触发阈值 `CPU >= 85%`、`RAM >= 85%`、`Disk / >= 85%` | 越界告警冷却 `ALERT_COOLDOWN_MS = 15 * 60 * 1000`（15 分钟）；未越界不刷新冷却 | `hand.sysMetrics`、`notify.send`、`llm.hasConfiguredRole('fast_worker')`、建 `heartbeat` 会话并入队任务 | 推送高优通知（`priority: 4`, `clickPath: '/ops'`）；若配置了 `fast_worker`，建会话 `心跳异常排查 ${today}` 并投递只读排查指令 | 运维侧：`apps/brain/src/ops/health-check-job.ts` |
+| 夜间 L4 Dreaming | L80–L83, L160–L182 | 10 分钟周期节拍（`10 * 60 * 1000 ms`）；`now.getHours() === config.dreamHourLocal`（默认 `3`） | 每日最多一次（`lastDreamDate !== today`，执行前即置位防并发重入） | `runNightlyDreaming({ db, vault, llm, backup })`、失败告警 `notify.send` | 整理日记写入记忆与 `pet_snippets`、重建 `INDEX.md`、清理超 7 天 `media_tmp`、触发备份/git 提交；失败发 `[Dreaming 告警]`；汇总键 `dreamed` | 记忆侧：`apps/brain/src/memory/dreaming-job.ts`（纯同层导入，回调解耦 `notify`） |
+| 备份陈旧/失败看门狗 | L184–L191 | 10 分钟周期节拍（每次周期 tick 均执行，仅当注入了 `backup`） | 冷却与告警去重由 `BackupService.checkStaleBackupAndAlert()` 内部维持 | `backup.checkStaleBackupAndAlert()` | 备份陈旧或连续失败时发告警通知；非致命异常静默忽略 | 记忆侧：`apps/brain/src/memory/backup-watchdog-job.ts`（纯同层导入） |
+| 宠物每日切片草稿 | L193–L205 | 10 分钟周期节拍；`now.getHours() >= 19` 且存在未用脱敏片段（`limit: 1`） | 每日最多一次（`lastPetDailyDate !== today`，仅当存在未用片段时置位） | `PetCapabilityPort.listSanitizedSnippets({ unusedOnly: true, limit: 1 })`（不新增端口方法）+ `pet.draftDailyPost({ platform: 'x', autoPublish: false })` | 生成 `DRAFT` 态日常动态草稿、建 L2 审批、入运维审稿队列；汇总键 `petDrafted` | 宠物侧：`apps/brain/src/persona/pet-daily-job.ts`（仅依赖 `@my-agent/shared` 与 `./pet.js`，不动 `pet.ts`） |
+| `HEARTBEAT.md` 跨天清单扫描 | L18, L207–L233 | 10 分钟周期节拍；`llm.hasConfiguredRole('fast_worker')` 且存在 `- [ ] ...` 未勾选条目 | 冷却 `HEARTBEAT_TASK_COOLDOWN_MS = 6 * 60 * 60 * 1000`（6 小时），仅当实际入队时刷新冷却 | `llm.hasConfiguredRole('fast_worker')`、`vault.readMemory('HEARTBEAT.md')`、建 `heartbeat` 会话并入队任务 | 建会话 `HEARTBEAT 周期任务 ${today}` 并投递全部未勾选项；汇总键 `heartbeatTasksQueued` | 底座运行层 job：`apps/brain/src/runtime/heartbeat-checklist-job.ts`（选择登记为底座 job，使 `heartbeat.ts` 彻底纯化为无业务/无 vault/无 llm 依赖的纯调度内核） |
+
+### 0.2 冻结版调度接口与注册表设计（`apps/brain/src/runtime/scheduler.ts`）
+- `ScheduledJobContext`：`{ now: Date; today: string; enqueueHeartbeatSession(input: { title: string; content: string }): void }`（封装"建 `heartbeat` 会话并把任务塞进会话"的底座通用能力）。
+- `JobSchedule`：`{ kind: 'interval'; intervalMs: number } | { kind: 'periodic' }`（对应独立高频/配置节拍定时器 vs 10 分钟周期业务节拍）。
+- `ScheduledJob`：`id`、`schedule`、可选 `resultKey`（由各 job 声明自身在周期汇总对象中的键名，使 `heartbeat.ts` 无需出现 `pet`/`dreaming` 等领域词而保持 `runPeriodicBusinessTick` 返回结构完全等价）、可选 `isDue(ctx)`、可选 `cooldownMs`（由调度核在 `run` 返回 `true` 后自动记录并校验冷却）、`run(ctx): Promise<boolean | void>`。
+- `JobRegistry`：`register(job)`、`listBySchedule(kind)`、`get(id)`、`listAll()`。
+- **能力核验结论**：宠物每日切片 job 直接复用 Batch 3 既有 `PetCapabilityPort.listSanitizedSnippets` 与 `PetPersonaService.draftDailyPost`，**无需给 `PetCapabilityPort` 新增任何方法，也无需改动 `persona/pet.ts` 与 `packages/shared`**。
