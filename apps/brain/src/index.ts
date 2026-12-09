@@ -31,6 +31,7 @@ import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadc
 import { createOpsTools } from './ops/ops-tools.js';
 import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
 import { createScheduledTaskTools } from './ops/scheduled-task-tools.js';
+import { seedSkillsFromDir } from './ops/seed-skills.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { createOpsWebTools } from './ops/web-tools.js';
 import { PetPersonaService } from './persona/pet.js';
@@ -61,6 +62,7 @@ export function bootstrapBrain(
   const db = new AgentDatabase(config.dbPath);
   const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir);
   vault.ensureInitialized();
+  seedSkillsFromDir(config.seedSkillsDir, config.skillsDir);
   db.ensureDefaultSessions();
 
   const skills = new SkillRegistry(config.skillsDir);

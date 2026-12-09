@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { UPLOAD_MAX_TOTAL_BYTES } from '@my-agent/shared';
 
 export interface BrainConfig {
@@ -10,6 +11,7 @@ export interface BrainConfig {
   dbPath: string;
   memoriesDir: string;
   skillsDir: string;
+  seedSkillsDir: string;
   mediaTmpDir: string;
   uploadsDir: string;
   uploadMaxTotalBytes: number;
@@ -76,6 +78,29 @@ function parseBoundedInt(
   const n = Number(raw);
   if (!Number.isFinite(n) || n < min) return fallback;
   return Math.min(max, Math.floor(n));
+}
+
+function resolveDefaultSeedSkillsDir(): string {
+  const envDir = process.env.SEED_SKILLS_DIR?.trim();
+  if (envDir) return envDir;
+
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(moduleDir, '../../../seeds/skills'),
+    path.resolve(process.cwd(), 'seeds/skills'),
+    path.resolve(process.cwd(), '../../seeds/skills'),
+    '/opt/my-agent/seeds/skills',
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+        return candidate;
+      }
+    } catch {
+      // ignore probe errors
+    }
+  }
+  return candidates[0]!;
 }
 
 export function loadEnvFile(filePath: string): void {
@@ -197,6 +222,7 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     dbPath: overrides.dbPath ?? (process.env.AGENT_DB_PATH || path.join(dataDir, 'agent.db')),
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
     skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),
+    seedSkillsDir: overrides.seedSkillsDir ?? resolveDefaultSeedSkillsDir(),
     mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
     uploadsDir:
       overrides.uploadsDir ?? (process.env.UPLOADS_DIR || path.join(dataDir, 'uploads')),
