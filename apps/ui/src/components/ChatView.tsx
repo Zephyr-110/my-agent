@@ -17,6 +17,7 @@ import {
   Paperclip,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Square,
   Terminal,
@@ -25,6 +26,11 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
+import {
+  type OptimisticUserMessage,
+  promoteOptimisticToPersisted,
+  reconcileOptimisticWithPersisted,
+} from '../lib/optimisticMessages';
 import type { PetBackgroundId } from '../lib/petBackgrounds';
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import {
@@ -352,6 +358,7 @@ export function ChatView({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [messages, setMessages] = useState<MessageDto[]>([]);
+  const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [sessionApprovals, setSessionApprovals] = useState<ApprovalDto[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -370,6 +377,12 @@ export function ChatView({
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
 
   const streamDraftRef = useRef('');
+  const activeIdRef = useRef(activeId);
+  const optimisticSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   const toastTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -443,22 +456,26 @@ export function ChatView({
   };
 
   const reloadSessionData = useCallback(
-    async (sid: string, options: { replace?: boolean } = {}) => {
+    async (sid: string, options: { replace?: boolean; clearLive?: boolean } = {}) => {
       if (!sid) return;
       const data = await api.getSessionMessages(sid, 30);
+      if (activeIdRef.current !== sid) return;
       if (options.replace) {
         setMessages(data.messages);
         setHasMore(data.messages.length >= 30);
       } else {
         setMessages((prev) => mergeSessionMessages(prev, data.messages));
       }
+      setOptimisticMessages((prev) => reconcileOptimisticWithPersisted(prev, data.messages, sid));
       setTasks(data.tasks);
       setSessionApprovals(data.approvals);
-      streamDraftRef.current = '';
-      setStreamDraft('');
-      setLiveInterimNotes([]);
-      setLiveTools([]);
-      setLiveShell(null);
+      if (options.clearLive !== false) {
+        streamDraftRef.current = '';
+        setStreamDraft('');
+        setLiveInterimNotes([]);
+        setLiveTools([]);
+        setLiveShell(null);
+      }
     },
     []
   );
@@ -515,6 +532,9 @@ export function ChatView({
           prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
         );
         setMessages(data.messages);
+        setOptimisticMessages((prev) =>
+          reconcileOptimisticWithPersisted(prev, data.messages, activeId)
+        );
         setTasks(data.tasks);
         setSessionApprovals(data.approvals);
         setHasMore(data.messages.length >= 30);
@@ -617,6 +637,7 @@ export function ChatView({
     });
   }, [activeId, reloadSessionData, subscribeWs]);
 
+  const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
   const isLoading = loadingInitial || loadingMessages;
 
   // Synchronous pre-paint layout effect:
@@ -629,8 +650,11 @@ export function ChatView({
     if (!container) return;
 
     const latestMsgId = messages.length > 0 ? messages[messages.length - 1]!.id : '';
+    const optimisticSig = activeOptimisticMessages
+      .map((m) => `${m.localId}:${m.status}`)
+      .join(',');
     const liveToolsSig = liveTools.map((t) => `${t.tool}:${t.status}`).join(',');
-    const tailSig = `${latestMsgId}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
+    const tailSig = `${latestMsgId}|${optimisticSig}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}`;
 
     // Case 1: Restore anchor position after prepending older messages (no jump!)
     if (prependingAnchorRef.current) {
@@ -681,6 +705,7 @@ export function ChatView({
   }, [
     isLoading,
     messages,
+    activeOptimisticMessages,
     streamDraft,
     liveInterimNotes,
     liveTools,
@@ -900,12 +925,51 @@ export function ChatView({
     .filter((p): p is PendingComposerAttachment & { uploaded: Attachment } => p.status === 'ready' && Boolean(p.uploaded))
     .map((p) => p.uploaded);
 
+  const dispatchOptimisticMessage = async (opt: OptimisticUserMessage) => {
+    try {
+      const sent = await api.sendMessage(opt.sessionId, opt.content, opt.attachments);
+      // Reconcile immediately: replace temporary optimistic bubble with canonical server message_id (zero duplicates)
+      setOptimisticMessages((prev) => prev.filter((item) => item.localId !== opt.localId));
+      if (activeIdRef.current === opt.sessionId) {
+        const confirmed = promoteOptimisticToPersisted(opt, sent.message_id);
+        setMessages((prev) =>
+          prev.some((m) => m.id === confirmed.id) ? prev : [...prev, confirmed]
+        );
+      }
+      onUserMessageSent?.(sent.task_id);
+      // Non-blocking background sync for task/approval metadata without wiping active live stream
+      void reloadSessionData(opt.sessionId, { clearLive: false }).catch(() => {});
+    } catch (err) {
+      const errMsg =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : '发送失败，请检查网络连接后重试';
+      setOptimisticMessages((prev) =>
+        prev.map((item) =>
+          item.localId === opt.localId ? { ...item, status: 'failed', error: errMsg } : item
+        )
+      );
+    }
+  };
+
   const handleSend = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     const attachmentsToSend = textOverride !== undefined ? [] : readyAttachments;
     if ((!text && attachmentsToSend.length === 0) || !activeId || sending || isUploadingAttachments) {
       return;
     }
+
+    const targetSessionId = activeId;
+    optimisticSeqRef.current += 1;
+    const optimisticMsg: OptimisticUserMessage = {
+      localId: `opt_${Date.now()}_${optimisticSeqRef.current}`,
+      sessionId: targetSessionId,
+      content: text,
+      attachments: attachmentsToSend,
+      createdAt: Date.now(),
+      status: 'sending',
+    };
+
     setSending(true);
     setUploadNotice(null);
     if (textOverride === undefined) {
@@ -924,23 +988,41 @@ export function ChatView({
     setLiveTools([]);
     setLiveShell(null);
 
-    // Self-sent messages always snap to bottom instantaneously & wake avatar into thinking
+    // Optimistic render on frame 0 (zero network wait) & snap instantaneously to bottom
     forceScrollBottomRef.current = true;
     isAtBottomRef.current = true;
     userScrolledAwayRef.current = false;
     setHasUnreadNew(false);
-    onUserMessageSent?.();
+    setOptimisticMessages((prev) => [...prev, optimisticMsg]);
     scrollToBottomInstant();
 
     try {
-      const sent = await api.sendMessage(activeId, text, attachmentsToSend);
-      onUserMessageSent?.(sent.task_id);
-      await reloadSessionData(activeId);
-    } catch (err) {
-      setUploadNotice(err instanceof Error ? err.message : '发送失败，请稍后重试');
+      await dispatchOptimisticMessage(optimisticMsg);
     } finally {
       setSending(false);
     }
+  };
+
+  const handleRetryOptimistic = async (localId: string) => {
+    const target = optimisticMessages.find((m) => m.localId === localId);
+    if (!target || target.status === 'sending') return;
+    const retrying: OptimisticUserMessage = {
+      ...target,
+      status: 'sending',
+      error: undefined,
+      createdAt: Date.now(),
+    };
+    setOptimisticMessages((prev) =>
+      prev.map((item) => (item.localId === localId ? retrying : item))
+    );
+    forceScrollBottomRef.current = true;
+    isAtBottomRef.current = true;
+    userScrolledAwayRef.current = false;
+    await dispatchOptimisticMessage(retrying);
+  };
+
+  const handleDismissOptimistic = (localId: string) => {
+    setOptimisticMessages((prev) => prev.filter((item) => item.localId !== localId));
   };
 
   const handleInlineDecision = async (approvalId: string, decision: 'approve' | 'reject') => {
@@ -1224,7 +1306,12 @@ export function ChatView({
 
                 {isLoading && <ChatHistorySkeleton />}
 
-                {!isLoading && messages.length === 0 && !streamDraft && liveTools.length === 0 && !liveShell && (
+                {!isLoading &&
+                  messages.length === 0 &&
+                  activeOptimisticMessages.length === 0 &&
+                  !streamDraft &&
+                  liveTools.length === 0 &&
+                  !liveShell && (
                   <div className="my-auto py-8 flex flex-col items-center text-center">
                     <PetAvatar variant="hero" size="lg" interactive state={petState} />
                     <h2 className="mt-4 text-[18px] font-bold text-[var(--text-primary)]">
@@ -1438,6 +1525,70 @@ export function ChatView({
                             />
                           </div>
                         </div>
+                      </div>
+                    );
+                  })}
+
+                {/* Optimistic User Bubbles (instant render on send; visible error + retry on failure) */}
+                {!isLoading &&
+                  activeOptimisticMessages.map((opt) => {
+                    const isFailed = opt.status === 'failed';
+                    return (
+                      <div
+                        key={opt.localId}
+                        data-msg-id={opt.localId}
+                        data-optimistic-status={opt.status}
+                        className="flex flex-col items-end gap-1.5"
+                      >
+                        {opt.attachments.length > 0 && (
+                          <MessageAttachmentsList
+                            attachments={opt.attachments}
+                            align="end"
+                            onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
+                          />
+                        )}
+                        {opt.content.trim().length > 0 && (
+                          <div
+                            className={`max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
+                              isFailed
+                                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
+                                : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
+                            }`}
+                          >
+                            {opt.content}
+                          </div>
+                        )}
+                        {isFailed ? (
+                          <div className="flex flex-wrap items-center justify-end gap-2 px-1.5 text-[11px]">
+                            <span className="inline-flex items-center gap-1 text-[var(--danger)] font-medium">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              <span className="max-w-[220px] truncate">
+                                发送失败{opt.error ? ` · ${opt.error}` : ''}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRetryOptimistic(opt.localId)}
+                              className="btn-danger-outline h-8 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              重发
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDismissOptimistic(opt.localId)}
+                              aria-label="移除发送失败的消息"
+                              className="btn-icon h-8 w-8 md:h-7 md:w-7 text-[var(--text-muted)] cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-muted)] px-1.5">
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            <span>发送中…</span>
+                          </span>
+                        )}
                       </div>
                     );
                   })}
