@@ -1025,3 +1025,46 @@ Scope: **纯结构改造，零功能变化、零协议变更、零数据库变�
   - `execute(ctx: ApprovalExecutionContext): Promise<ApprovalExecutionResult>`
 - `ApprovalExecutorRegistry`：`register(executor)`、`resolve(approval, finalPayload)`、`listByCategory(category)`。
 - 原则确认：本接口仅限 brain 内部审批管道与执行器装配使用，**无需改动 `packages/shared`**。
+
+---
+
+## 1. 第 1 项：执行器接口与注册表落地（commit `4cea4f5`）
+
+- 新增 `apps/brain/src/approval/executor.ts`，定义领域中立的 `ApprovalExecutor` 接口（`id` / `categories` / 可选 `matches` / 可选 `computeParamsSha256` / `execute`）与 `ApprovalExecutorRegistry`（按类别登记、按类别与可选细粒度谓词解析）。
+- 仅导入 `@my-agent/shared` 类型，零跨层依赖、零业务类别字面量；提交时旧分支仍在 `approval/service.ts`，五项全套校验全绿。
+
+---
+
+## 2. 第 2 项：执行器搬家、装配登记与管道切换（commit `15b15b3`）
+
+- **各执行器归属路径**：
+  - 运维侧参数提取：`apps/brain/src/ops/ops-params.ts`（逐字沿用 `extractOpsParams` 以保证 HMAC `params_sha256` 绝对等价）
+  - 运维 Shell 执行器：`apps/brain/src/ops/shell-approval-executor.ts`（`createShellApprovalExecutor`，负责 `ops_shell` / `shell.exec` 的摘要计算、60s HMAC 签发、挂起任务恢复或独立 `hand.execShell`）
+  - 运维 `/etc` 快照回滚执行器：`apps/brain/src/ops/etckeeper-approval-executor.ts`（`createEtckeeperApprovalExecutor`，负责 `backup.etckeeper` 的摘要计算、60s HMAC 签发、任务恢复或独立 `hand.etckeeper`）
+  - 社媒发布执行器：`apps/brain/src/social/social-approval-executor.ts`（`createSocialApprovalExecutor`，归社媒侧而非 `persona/`，通过窄接口 `SocialPostStatusRepository` 更新 `social_posts` 状态并调用 `social.publish`）
+- **组合点登记**：在 `apps/brain/src/index.ts`（`bootstrapBrain`）构造 `new ApprovalService(db, wsHub, notify)` 并依次注册 `etckeeper`、`shell`、`social` 三个执行器。
+- **`approval/service.ts` 瘦身**：移除 `HandClientLike`、`SocialAdapter`、`BrainConfig`、`./hmac.js`、`SocialPlatform`、`UdsAction`、`makeId`、`nowMs` 导入及全部类别硬编码分支；仅保留通用管道底座依赖（`db` 持久化审批状态、`wsHub` 广播 `approval.created`、`notify` 推送待审通知，理由见第 0.1 节）。
+- **验收自证**：
+  - `Select-String -Path "apps\brain\src\approval\service.ts" -Pattern "hand-client|social|hmac|ops_shell|backup\.etckeeper|shell\.exec|social_promo|social_reply|post_id"` → **0 匹配**。
+  - 独立等价实测（`APPROVAL_EXECUTORS_EQUIVALENCE_OK`）验证：`POST /api/ops/etckeeper/rollback` 审批通过后正确签发并验签 `backup.etckeeper` HMAC token 并返回 `{ hand_response }`；未登记类别 `other` 审批通过后走原兜底返回 `{ approval }`（无 `execution` 字段）。
+
+---
+
+## 3. 第 3 项：守卫白名单删减与自证（本提交）
+
+- 从 `scripts/boundaries.allowlist.json` 删除 **2 条**因本次改造失效的 R4 例外，例外总数由 **17 → 15**（**0 新增、0 过期**，15/15 全命中）：
+  1. `AUDIT-2.7`：`apps/brain/src/approval/service.ts` → `apps/brain/src/adapters/hand-client.ts`（`approval->hand`）
+  2. `AUDIT-2.8`：`apps/brain/src/approval/service.ts` → `apps/brain/src/adapters/social.ts`（`approval->social`）
+- 保留的 `approval/service.ts` 三条底座依赖例外（`EXTRA-4` `notify`、`EXTRA-5` `wsHub`、`EXTRA-6` `db`）均属审批管道通用能力，留待后续通用端口化批次处理。
+- 新增 4 个执行器/辅助文件均未引入任何新的 R4/R5 跨层违规。
+
+---
+
+## 4. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（92 files, 427 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `15/15` matched, 0 stale）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`，UI 产包哈希 `index-D1mykKb7.js` 逐字节无变化）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff cffb230 --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary/pet-boundary.ts apps/brain/src/persona/pet.ts apps/brain/src/brain.test.ts` — **0 行改动**。

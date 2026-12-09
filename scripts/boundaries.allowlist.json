@@ -17,20 +17,6 @@
     },
     {
       "rule": "R4",
-      "file": "apps/brain/src/approval/service.ts",
-      "target": "apps/brain/src/adapters/hand-client.ts",
-      "auditRef": "AUDIT-2.7",
-      "reason": "Legacy ApprovalService directly references HandClient (approval->hand); to be decoupled behind execution callback."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/approval/service.ts",
-      "target": "apps/brain/src/adapters/social.ts",
-      "auditRef": "AUDIT-2.8",
-      "reason": "Legacy ApprovalService directly publishes via SocialAdapter (approval->social); to be decoupled behind action dispatcher."
-    },
-    {
-      "rule": "R4",
       "file": "apps/brain/src/persona/pet.ts",
       "target": "apps/brain/src/adapters/llm.ts",
       "auditRef": "EXTRA-1",
