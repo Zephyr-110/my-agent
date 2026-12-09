@@ -7,25 +7,31 @@ import {
   Code2,
   Eye,
   FileText,
+  HardDrive,
   Heart,
   Loader2,
   Plus,
+  RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   User,
   Wand2,
   X,
 } from 'lucide-react';
-import type { SkillMeta, VaultFileEntry } from '@my-agent/shared';
+import type { BackupStatusDto, SkillMeta, VaultFileEntry } from '@my-agent/shared';
 import { api } from '../lib/api';
+import { describeBackupStatus } from '../lib/backupStatus';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 
-export type VaultSubTab = 'vault' | 'skills';
+export type VaultSubTab = 'vault' | 'skills' | 'backup';
 
 interface VaultPetViewProps {
+  isActive?: boolean;
   activeSubTab?: VaultSubTab;
   onSubTabChange?: (tab: VaultSubTab) => void;
+  onBackupChanged?: () => void;
 }
 
 interface FriendlyDocMeta {
@@ -154,8 +160,10 @@ const FEATURED_CARDS = [
 ];
 
 export function VaultPetView({
+  isActive = true,
   activeSubTab,
   onSubTabChange,
+  onBackupChanged,
 }: VaultPetViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<VaultSubTab>(activeSubTab ?? 'vault');
   const subTab = activeSubTab ?? internalSubTab;
@@ -168,6 +176,12 @@ export function VaultPetView({
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+
+  // Backup & Recovery state (9a card migrated verbatim from OpsView)
+  const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
+  const [runningBackup, setRunningBackup] = useState(false);
+  const [showManifest, setShowManifest] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
 
   // Slide-over Preview / Edit Drawer
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -186,12 +200,12 @@ export function VaultPetView({
 
   useEffect(() => {
     let cancelled = false;
-    api
-      .listVaultFiles()
-      .then((vaultData) => {
+    Promise.all([api.listVaultFiles(), api.getBackupStatus().catch(() => null)])
+      .then(([vaultData, backup]) => {
         if (cancelled) return;
         setFiles(vaultData.files.filter((f) => f.kind === 'file'));
         setSkills(vaultData.skills);
+        if (backup) setBackupStatus(backup);
       })
       .catch(() => {})
       .finally(() => {
@@ -201,6 +215,41 @@ export function VaultPetView({
       cancelled = true;
     };
   }, []);
+
+  // Refresh backup status whenever entering the Backup & Recovery sub-tab
+  useEffect(() => {
+    if (!isActive || subTab !== 'backup') return;
+    let cancelled = false;
+    api
+      .getBackupStatus()
+      .then((backup) => {
+        if (!cancelled) setBackupStatus(backup);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, subTab]);
+
+  const handleRunBackup = async () => {
+    setRunningBackup(true);
+    setBackupNotice('');
+    try {
+      const next = await api.runBackupNow();
+      setBackupStatus(next);
+      setBackupNotice(
+        `备份完成（${next.last_manifest?.files.length ?? 0} 个文件，密钥自证通过${next.last_manifest?.git_pushed ? '，已推送私有仓库' : '，本地快照已提交'}）`
+      );
+      onBackupChanged?.();
+    } catch (err) {
+      setBackupNotice(`备份失败：${err instanceof Error ? err.message : String(err)}`);
+      const latest = await api.getBackupStatus().catch(() => null);
+      if (latest) setBackupStatus(latest);
+      onBackupChanged?.();
+    } finally {
+      setRunningBackup(false);
+    }
+  };
 
   const refreshVault = async () => {
     const data = await api.listVaultFiles();
@@ -301,6 +350,7 @@ export function VaultPetView({
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
   const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
   const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
+  const backupBadge = describeBackupStatus(backupStatus);
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -308,7 +358,7 @@ export function VaultPetView({
         <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆"
-          description="查看与编辑抠抠的长期记忆档案与技能指令开关"
+          description="查看与编辑抠抠的长期记忆档案、技能指令开关以及记忆与数据库备份恢复"
           actions={
             <button
               type="button"
@@ -335,6 +385,12 @@ export function VaultPetView({
                   label: '技能插槽',
                   badge: loading ? '…' : skills.length,
                   icon: <Wand2 className="h-3.5 w-3.5" />,
+                },
+                {
+                  key: 'backup',
+                  label: '备份与恢复',
+                  badge: backupBadge.isAlert ? '告警' : undefined,
+                  icon: <HardDrive className="h-3.5 w-3.5" />,
                 },
               ]}
             />
@@ -576,6 +632,132 @@ export function VaultPetView({
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        )}
+
+        {/* Sub-tab 3: Backup & Recovery (9a status card migrated verbatim from OpsView) */}
+        {subTab === 'backup' && (
+          <div className="muse-card p-[var(--density-card-pad)] space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] flex-wrap">
+                  <HardDrive className="h-4 w-4 text-[var(--primary)]" />
+                  <span>记忆与数据库备份</span>
+                  {backupStatus && (
+                    <span
+                      className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
+                    >
+                      {backupBadge.text}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  最后一次成功时间：
+                  <span className="font-mono font-semibold text-[var(--text-primary)] ml-1">
+                    {backupStatus?.last_success_at
+                      ? new Date(backupStatus.last_success_at).toLocaleString()
+                      : '暂无成功记录'}
+                  </span>
+                  {backupStatus?.remote_label && (
+                    <span className="ml-2 text-[var(--text-muted)] font-mono">
+                      · 私有远端：{backupStatus.remote_label}
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {backupStatus?.last_manifest && (
+                  <button
+                    type="button"
+                    onClick={() => setShowManifest((v) => !v)}
+                    className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" />
+                    {showManifest ? '收起清单' : '内容清单与自证'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={runningBackup}
+                  data-loading={runningBackup ? 'true' : undefined}
+                  onClick={() => void handleRunBackup()}
+                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${runningBackup ? 'animate-spin' : ''}`} />
+                  {runningBackup ? '正在备份…' : '立即备份'}
+                </button>
+              </div>
+            </div>
+
+            {backupStatus?.last_status === 'failed' && backupStatus.last_error && (
+              <div className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
+                <strong>备份失败告警：</strong>
+                {backupStatus.last_error}
+              </div>
+            )}
+
+            {backupNotice && (
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
+                {backupNotice}
+              </div>
+            )}
+
+            {backupStatus?.last_manifest && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
+                  <div className="text-[11px] text-[var(--text-muted)]">记忆 / 索引</div>
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                    {backupStatus.last_manifest.counts.memory_files} 份 · INDEX{' '}
+                    {backupStatus.last_manifest.counts.index_lines} 行
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
+                  <div className="text-[11px] text-[var(--text-muted)]">宠物素材 / 会话</div>
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                    {backupStatus.last_manifest.counts.pet_snippets} 条 ·{' '}
+                    {backupStatus.last_manifest.counts.sessions} 会话
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
+                  <div className="text-[11px] text-[var(--text-muted)]">无密钥自证</div>
+                  <div className="font-mono font-semibold text-[var(--success)] mt-0.5">
+                    {backupStatus.last_manifest.secret_audit.passed ? '通过（0 泄露）' : '未通过'}
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
+                  <div className="text-[11px] text-[var(--text-muted)]">快照耗时 / 加密</div>
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                    {backupStatus.last_manifest.duration_ms}ms ·{' '}
+                    {backupStatus.last_manifest.db_encrypted ? 'DB 已加密' : '私有库明文'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {showManifest && backupStatus?.last_manifest && (
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
+                <div className="text-[var(--text-secondary)]">
+                  <strong>严格排除项：</strong>
+                  <span className="font-mono">
+                    {backupStatus.last_manifest.excluded_paths.join(' · ')}
+                  </span>
+                </div>
+                <div className="text-[var(--text-secondary)]">
+                  <strong>已备份文件清单（{backupStatus.last_manifest.files.length} 项）：</strong>
+                </div>
+                <div className="max-h-44 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
+                  {backupStatus.last_manifest.files.map((f) => (
+                    <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                      <span className="truncate text-[var(--text-primary)]">{f.path}</span>
+                      <span className="text-[var(--text-muted)] shrink-0">
+                        {f.size_bytes} B · {f.sha256.slice(0, 10)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         )}

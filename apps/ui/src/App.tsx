@@ -137,7 +137,7 @@ export function App() {
   const [chatMode, setChatMode] = useState<'main' | 'pet'>('pet');
   const [petSubTab, setPetSubTab] = useState<PetSubTab>(initialRoute.petSubTab ?? 'social');
   const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>(
-    initialRoute.vaultSubTab === 'skills' ? 'skills' : 'vault'
+    initialRoute.vaultSubTab ?? 'vault'
   );
   const [lastPersonaTheme, setLastPersonaTheme] = useState<AppTheme>(
     initialRoute.tab === 'ops' ? 'ops' : 'pet'
@@ -158,6 +158,7 @@ export function App() {
   const [pendingCount, setPendingCount] = useState(0);
   const [approvalSignal, setApprovalSignal] = useState(0);
   const [draftReviewSignal, setDraftReviewSignal] = useState(0);
+  const [backupSignal, setBackupSignal] = useState(0);
   const [sessionHasRunningTask, setSessionHasRunningTask] = useState(false);
   const [liveActivity, setLiveActivity] = useState<LiveActivityState>({
     kind: 'idle',
@@ -597,7 +598,7 @@ export function App() {
       if (parsed.petSubTab) {
         setPetSubTab(parsed.petSubTab);
       }
-      if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
+      if (parsed.vaultSubTab) {
         setVaultSubTab(parsed.vaultSubTab);
       }
       if (parsed.sessionId) {
@@ -626,7 +627,7 @@ export function App() {
       const parsed = parseDeepLink();
       if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
       if (parsed.petSubTab) setPetSubTab(parsed.petSubTab);
-      if (parsed.vaultSubTab === 'vault' || parsed.vaultSubTab === 'skills') {
+      if (parsed.vaultSubTab) {
         setVaultSubTab(parsed.vaultSubTab);
       }
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
@@ -912,8 +913,10 @@ export function App() {
                 subscribeWs={subscribe}
                 sendWs={send}
                 draftReviewSignal={draftReviewSignal}
+                backupSignal={backupSignal}
                 onJumpApprovals={() => navigateTab('approvals')}
                 onJumpPetReviews={() => handleInternalPath('/pet?tab=reviews')}
+                onJumpVaultBackup={() => handleInternalPath('/vault?tab=backup')}
               />
             </section>
           )}
@@ -923,8 +926,10 @@ export function App() {
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
+                isActive={tab === 'vault'}
                 activeSubTab={vaultSubTab}
                 onSubTabChange={handleVaultSubTabChange}
+                onBackupChanged={() => setBackupSignal((n) => n + 1)}
               />
             </section>
           )}
