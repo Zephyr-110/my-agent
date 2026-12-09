@@ -280,7 +280,7 @@ export function OpsLivingPanel({
                     <span
                       key={seg.key}
                       data-approval-count={seg.key}
-                      className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] font-bold ${
+                      className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] font-bold ${
                         seg.tone === 'danger'
                           ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                           : 'bg-[var(--warning-soft)] text-[var(--warning)]'
@@ -290,7 +290,7 @@ export function OpsLivingPanel({
                     </span>
                   ))
                 ) : (
-                  <span className="font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-muted)]">
+                  <span className="font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-muted)]">
                     0
                   </span>
                 )}
@@ -345,7 +345,7 @@ export function OpsLivingPanel({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-[var(--text-primary)]">主机健康</span>
                 <span
-                  className={`text-[10.5px] font-mono px-1.5 py-0.2 rounded-[var(--radius-pill)] ${
+                  className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
                     hasHealthAlert
                       ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                       : metrics
@@ -391,7 +391,7 @@ export function OpsLivingPanel({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-[var(--text-primary)]">待审草稿</span>
                 <span
-                  className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] ${
+                  className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
                     (pendingDraftCount ?? 0) > 0
                       ? 'bg-[var(--warning-soft)] text-[var(--warning)] font-bold'
                       : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'

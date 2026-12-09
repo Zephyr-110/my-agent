@@ -553,6 +553,7 @@
 }
 
 .assistant-bubble-streaming {
+  position: relative;
   border-color: var(--primary-border);
 }
 
@@ -936,10 +937,6 @@
 
 .user-bubble-confirm {
   animation: user-bubble-confirm 90ms ease-out both;
-}
-
-.assistant-bubble-streaming {
-  position: relative;
 }
 
 .assistant-bubble-streaming::after {
