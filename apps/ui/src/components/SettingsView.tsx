@@ -58,6 +58,8 @@ interface SettingsViewProps {
   petBgId?: PetBackgroundId;
   onPetBgChange?: (id: PetBackgroundId) => void;
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
+  opsStateBgEnabled?: boolean;
+  onOpsStateBgChange?: (enabled: boolean) => void;
   isPetTheme?: boolean;
 }
 
@@ -282,6 +284,8 @@ export function SettingsView({
   petBgId = 'default',
   onPetBgChange,
   onMissingPetBg,
+  opsStateBgEnabled = true,
+  onOpsStateBgChange,
   isPetTheme = true,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
@@ -1122,7 +1126,7 @@ export function SettingsView({
                     宠物面内容区背景
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                    仅在宠物面（营业模式聊天页与「宠物」页）内容区底层生效，刷新后自动记住；运维面永远保持纯色深底不受影响。
+                    仅在宠物面（营业模式聊天页与「宠物」页）内容区底层生效，刷新后自动记住，与下方运维面状态背景互不干扰。
                   </p>
                 </div>
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
@@ -1278,6 +1282,51 @@ export function SettingsView({
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Ops Attribution Card: Animated State Background Toggle (default ON; OFF -> pure solid Ops backdrop) */}
+            <div className="muse-card p-[var(--density-card-pad)] space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                      <Cpu className="h-4 w-4 text-[var(--primary)]" />
+                      状态背景
+                    </span>
+                    <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+                      运维归属
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
+                    运维模式下，聊天背景层跟随真实对话状态播放酷酷的氛围动画（待机 / 思考 / 工作 / 睡觉 / 醒来 / 完成）；关闭后回退纯色深底。等待审批与出错状态仍归顶栏头像提示，不切换背景。
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={opsStateBgEnabled}
+                  aria-label="切换运维状态背景"
+                  onClick={() => onOpsStateBgChange?.(!opsStateBgEnabled)}
+                  className={`btn-tactile h-10 md:h-9 px-3.5 rounded-[var(--radius-pill)] border text-xs font-semibold inline-flex items-center gap-2 shrink-0 cursor-pointer ${
+                    opsStateBgEnabled
+                      ? 'bg-[var(--primary-soft)] border-[var(--primary-border)] text-[var(--primary)]'
+                      : 'bg-[var(--bg-soft)] border-[var(--border-strong)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      opsStateBgEnabled ? 'bg-[var(--primary)]' : 'bg-[var(--text-muted)]'
+                    }`}
+                  />
+                  <span>{opsStateBgEnabled ? '已开启' : '已关闭（纯色）'}</span>
+                </button>
+              </div>
+
+              <div className="text-[11px] text-[var(--text-muted)] border-t border-[var(--border)] pt-2.5">
+                页面不可见或切离对话页时自动暂停解码；系统开启「减弱动态效果」时自动冻结为静态首帧。
               </div>
             </div>
           </div>

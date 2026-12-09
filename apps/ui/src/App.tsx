@@ -30,7 +30,10 @@ import {
   shouldOpenSidebarOnSwipe,
   type SwipePoint,
 } from './lib/mobileSwipe';
-import { getStoredOpsStateBgEnabled } from './lib/opsStateBackground';
+import {
+  getStoredOpsStateBgEnabled,
+  setStoredOpsStateBgEnabled,
+} from './lib/opsStateBackground';
 import {
   getStoredPetBackgroundId,
   isValidPetBackgroundId,
@@ -116,7 +119,9 @@ export function App() {
   // Pet-only switchable background (persisted in localStorage + server sync)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
   // Ops-only animated state background toggle (default ON; localStorage persisted per zero-backend freeze)
-  const [opsStateBgEnabled] = useState<boolean>(() => getStoredOpsStateBgEnabled());
+  const [opsStateBgEnabled, setOpsStateBgEnabled] = useState<boolean>(() =>
+    getStoredOpsStateBgEnabled()
+  );
 
   // Real-event turn state machine & avatar signals (zero client-side fake timers)
   const [pendingCount, setPendingCount] = useState(0);
@@ -290,6 +295,11 @@ export function App() {
       setStoredPetBackgroundId('default');
       return 'default';
     });
+  }, []);
+
+  const handleOpsStateBgChange = useCallback((nextEnabled: boolean) => {
+    setOpsStateBgEnabled(nextEnabled);
+    setStoredOpsStateBgEnabled(nextEnabled);
   }, []);
 
   // Cross-device pet background sync (server is single source of truth; localStorage is fast cache)
@@ -982,6 +992,8 @@ export function App() {
                 petBgId={petBgId}
                 onPetBgChange={handlePetBgChange}
                 onMissingPetBg={handleMissingPetBackground}
+                opsStateBgEnabled={opsStateBgEnabled}
+                onOpsStateBgChange={handleOpsStateBgChange}
                 isPetTheme={activeTheme === 'pet'}
               />
             </section>
