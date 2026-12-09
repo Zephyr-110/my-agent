@@ -576,7 +576,27 @@
 .page-pane {
   position: absolute;
   inset: 0;
-  background-color: var(--bg-canvas);
+  background-color: transparent;
+}
+
+/* Unified root backdrop translucency: desktop sidebar & non-chat panels let full-screen backdrop
+   subtly peek through (derived via color-mix from existing theme tokens; zero Pet token edits) */
+.app-sidebar-surface {
+  background-color: color-mix(in srgb, var(--bg-sidebar) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+[data-surface='panel'] .muse-card,
+[data-surface='panel'] .muse-card-soft {
+  background-color: color-mix(in srgb, var(--bg-card) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+[data-theme='ops'] [data-surface='panel'] .muse-card,
+[data-theme='ops'] [data-surface='panel'] .muse-card-soft {
+  background-color: color-mix(in srgb, var(--bg-card) 78%, transparent);
 }
 
 .page-pane-active {

@@ -19,8 +19,10 @@ import { LoginGate } from './components/LoginGate';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
+import { PetBackgroundLayer } from './components/PetBackgroundLayer';
 import { PetView } from './components/PetView';
 import { SettingsView } from './components/SettingsView';
+import { StateBackgroundPlayer } from './components/StateBackgroundPlayer';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { subscribeGlobalToast } from './lib/clipboard';
@@ -32,6 +34,8 @@ import {
 } from './lib/mobileSwipe';
 import {
   getStoredOpsStateBgEnabled,
+  OPS_STATE_BG_MANIFEST_URL,
+  OPS_STATE_BG_SCRIM_COLOR,
   setStoredOpsStateBgEnabled,
 } from './lib/opsStateBackground';
 import {
@@ -714,8 +718,33 @@ export function App() {
   return (
     <div
       data-theme={activeTheme}
-      className="app-shell-viewport w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
+      className="app-shell-viewport relative w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
+      {/* Unified Root Full-Screen Background Layer (follows active persona across all 6 pages) */}
+      <div
+        aria-hidden="true"
+        data-root-bg-theme={activeTheme}
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+      >
+        {activeTheme === 'pet' ? (
+          <PetBackgroundLayer
+            bgId={petBgId}
+            isPetTheme
+            isActiveSurface={authed}
+            onMissingBackground={handleMissingPetBackground}
+          />
+        ) : (
+          <StateBackgroundPlayer
+            manifestUrl={OPS_STATE_BG_MANIFEST_URL}
+            turnPhase={turnState.phase}
+            isSleeping={isSleeping}
+            enabled={opsStateBgEnabled}
+            isActiveSurface={authed}
+            scrimColor={OPS_STATE_BG_SCRIM_COLOR}
+          />
+        )}
+      </div>
+
       {/* Global Toast Overlay (copy fallback & system notices) */}
       {globalToast && (
         <div
@@ -728,7 +757,7 @@ export function App() {
       )}
 
       {/* Desktop Flat Sidebar (single component skinned by CSS variables) */}
-      <aside className="hidden md:flex w-[224px] shrink-0 flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
+      <aside className="relative z-10 hidden md:flex w-[224px] shrink-0 flex-col app-sidebar-surface border-r border-[var(--border)]">
         <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
           <PetAvatar variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
@@ -802,7 +831,7 @@ export function App() {
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0">
         {/* Clean Status Bar: Mobile sidebar avatar trigger + Status pill on left; Search & Pending Approvals on right */}
         <header className="h-14 md:h-13 shrink-0 px-3 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -871,12 +900,13 @@ export function App() {
           </div>
         </header>
 
-        {/* Persistent Layered Page Stage: full viewport height on mobile (bottom bar removed per UI7-6) */}
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {/* Persistent Layered Page Stage: transparent over unified App-root background */}
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-transparent">
           <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
             {visitedTabs.includes('chat') && (
             <section
               aria-hidden={tab !== 'chat'}
+              data-surface="chat"
               className={`page-pane ${tab === 'chat' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <ChatView
@@ -889,14 +919,8 @@ export function App() {
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
                 sessionTurnAvatarState={sessionTurnAvatarState}
-                turnPhase={turnState.phase}
-                isSleeping={isSleeping}
-                opsStateBgEnabled={opsStateBgEnabled}
                 onUserMessageSent={handleUserMessageSent}
                 onActiveTaskDetected={handleActiveTaskDetected}
-                petBgId={petBgId}
-                isPetTheme={activeTheme === 'pet'}
-                onMissingPetBg={handleMissingPetBackground}
                 onJumpApprovals={(approvalId) => {
                   navigateTab('approvals');
                   setFocusApprovalId(approvalId ?? null);
@@ -912,6 +936,7 @@ export function App() {
           {visitedTabs.includes('pet') && (
             <section
               aria-hidden={tab !== 'pet'}
+              data-surface="panel"
               className={`page-pane ${tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <PetView
@@ -938,6 +963,7 @@ export function App() {
           {visitedTabs.includes('approvals') && (
             <section
               aria-hidden={tab !== 'approvals'}
+              data-surface="panel"
               className={`page-pane ${tab === 'approvals' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <ApprovalsView
@@ -950,6 +976,7 @@ export function App() {
           {visitedTabs.includes('ops') && (
             <section
               aria-hidden={tab !== 'ops'}
+              data-surface="panel"
               className={`page-pane ${tab === 'ops' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <OpsView
@@ -969,6 +996,7 @@ export function App() {
           {visitedTabs.includes('vault') && (
             <section
               aria-hidden={tab !== 'vault'}
+              data-surface="panel"
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
@@ -984,6 +1012,7 @@ export function App() {
           {visitedTabs.includes('settings') && (
             <section
               aria-hidden={tab !== 'settings'}
+              data-surface="panel"
               className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <SettingsView

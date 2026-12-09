@@ -334,13 +334,6 @@ export function PetView({
 
   return (
     <div className="relative h-full overflow-hidden">
-      <PetBackgroundLayer
-        bgId={petBgId}
-        isPetTheme={isPetTheme}
-        isActiveSurface={isActive}
-        onMissingBackground={onMissingPetBg}
-      />
-
       <div
         ref={scrollContainerRef}
         className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"

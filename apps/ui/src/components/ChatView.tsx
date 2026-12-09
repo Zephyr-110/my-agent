@@ -27,17 +27,11 @@ import {
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import {
-  OPS_STATE_BG_MANIFEST_URL,
-  OPS_STATE_BG_SCRIM_COLOR,
-} from '../lib/opsStateBackground';
-import {
   type OptimisticUserMessage,
   promoteOptimisticToPersisted,
   reconcileOptimisticWithPersisted,
 } from '../lib/optimisticMessages';
-import type { PetBackgroundId } from '../lib/petBackgrounds';
 import type { PetAvatarState } from '../lib/petState';
-import type { TurnPhase } from '../lib/turnStateMachine';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -50,8 +44,6 @@ import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
-import { PetBackgroundLayer } from './PetBackgroundLayer';
-import { StateBackgroundPlayer } from './StateBackgroundPlayer';
 
 interface ToolCallItem {
   tool: string;
@@ -96,14 +88,8 @@ interface ChatViewProps {
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
-  turnPhase?: TurnPhase;
-  isSleeping?: boolean;
-  opsStateBgEnabled?: boolean;
   onUserMessageSent?: () => void;
   onActiveTaskDetected?: (task: TaskDto | null, sessionId: string) => void;
-  petBgId?: PetBackgroundId;
-  isPetTheme?: boolean;
-  onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
 }
 
 function formatTime(ts: number): string {
@@ -346,14 +332,8 @@ export function ChatView({
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
-  turnPhase = 'idle',
-  isSleeping = false,
-  opsStateBgEnabled = true,
   onUserMessageSent,
   onActiveTaskDetected,
-  petBgId = 'default',
-  isPetTheme = true,
-  onMissingPetBg,
 }: ChatViewProps) {
   const [localSessions, setLocalSessions] = useState<SessionDto[]>([]);
   const sessions = externalSessions && externalSessions.length > 0 ? externalSessions : localSessions;
@@ -1209,7 +1189,7 @@ export function ChatView({
 
       {/* Desktop Collapsible Session List Drawer (mobile uses unified MobileSidebarDrawer) */}
       {showSessionsDrawer && (
-        <aside className="hidden md:flex w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex-col">
+        <aside className="hidden md:flex w-64 shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col">
           <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
             <div className="flex items-center gap-1">
@@ -1337,26 +1317,8 @@ export function ChatView({
           </div>
         )}
 
-        {/* Content Pane: Unified Pet Background Layer + Scrolling Message Stream + Composer */}
+        {/* Content Pane: floats over unified App-root background layer */}
         <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-          {currentMode === 'pet' && (
-            <PetBackgroundLayer
-              bgId={petBgId}
-              isPetTheme={isPetTheme}
-              isActiveSurface={isActive && currentMode === 'pet'}
-              onMissingBackground={onMissingPetBg}
-            />
-          )}
-          {currentMode === 'main' && (
-            <StateBackgroundPlayer
-              manifestUrl={OPS_STATE_BG_MANIFEST_URL}
-              turnPhase={turnPhase}
-              isSleeping={isSleeping}
-              enabled={!isPetTheme && opsStateBgEnabled}
-              isActiveSurface={isActive && currentMode === 'main'}
-              scrimColor={OPS_STATE_BG_SCRIM_COLOR}
-            />
-          )}
 
           {/* Message Stream Container (relative wrapper for floating "有新消息 ↓" pill) */}
           <div className="relative z-10 flex-1 min-h-0 flex flex-col">
