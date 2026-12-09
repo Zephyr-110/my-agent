@@ -1263,59 +1263,106 @@ Scope: **路由结构拆分 + 唯一权限错位路由 `POST /api/pet/trigger-dr
 
 | # | 方法 | 现状路径 | 目标路由模块 | 鉴权 | 改造后状态 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `GET` | `/healthz` | `routes/auth.ts` | 公开 | 待对照 |
-| 2 | `GET` | `/api/healthz` | `routes/auth.ts` | 公开 | 待对照 |
-| 3 | `POST` | `/api/auth/login` | `routes/auth.ts` | 公开 | 待对照 |
-| 4 | `POST` | `/api/auth/logout` | `routes/auth.ts` | 公开 | 待对照 |
-| 5 | `GET` | `/api/auth/passkey/status` | `routes/auth.ts` | 公开 | 待对照 |
-| 6 | `POST` | `/api/auth/passkey/login/options` | `routes/auth.ts` | 公开 | 待对照 |
-| 7 | `POST` | `/api/auth/passkey/login/verify` | `routes/auth.ts` | 公开 | 待对照 |
-| 8 | `GET` | `/api/auth/me` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 9 | `GET` | `/api/auth/sessions` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 10 | `DELETE` | `/api/auth/sessions/:id` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 11 | `GET` | `/api/auth/passkey/credentials` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 12 | `POST` | `/api/auth/passkey/register/options` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 13 | `POST` | `/api/auth/passkey/register/verify` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 14 | `DELETE` | `/api/auth/passkey/credentials/:id` | `routes/auth.ts` | 需鉴权 | 待对照 |
-| 15 | `GET` | `/api/chat/sessions` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 16 | `POST` | `/api/chat/sessions` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 17 | `GET` | `/api/chat/sessions/:id/messages` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 18 | `POST` | `/api/chat/sessions/:id/messages` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 19 | `POST` | `/api/chat/tasks/:taskId/abort` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 20 | `POST` | `/api/chat/tasks/:taskId/continue` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 21 | `POST` | `/api/chat/tasks/:taskId/resume` | `routes/chat.ts` | 需鉴权 | 待对照 |
-| 22 | `POST` | `/api/uploads` | `routes/uploads.ts` | 需鉴权 | 待对照 |
-| 23 | `GET` | `/api/uploads` | `routes/uploads.ts` | 需鉴权 | 待对照 |
-| 24 | `GET` | `/api/uploads/:id` | `routes/uploads.ts` | 需鉴权 | 待对照 |
-| 25 | `DELETE` | `/api/uploads/:id` | `routes/uploads.ts` | 需鉴权 | 待对照（背景重置改为 `settings.ts` 注入回调，清除 `uploads.ts` 中 `pet_background`） |
-| 26 | `GET` | `/api/approvals` | `routes/approvals.ts` | 需鉴权 | 待对照 |
-| 27 | `POST` | `/api/approvals/:id/decide` | `routes/approvals.ts` | 需鉴权 | 待对照 |
-| 28 | `GET` | `/api/ops/metrics` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 29 | `GET` | `/api/ops/audit-logs` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 30 | `GET` | `/api/ops/etckeeper/log` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 31 | `POST` | `/api/ops/etckeeper/rollback` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 32 | `GET` | `/api/ops/backup/status` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 33 | `GET` | `/api/ops/backup/manifest` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 34 | `POST` | `/api/ops/backup/run` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 35 | `POST` | `/api/ops/daily-notes` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 36 | `GET` | `/api/ops/pet-drafts` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 37 | `POST` | `/api/ops/pet-drafts/:postId/review` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 38 | `POST` | `/api/ops/pet-drafts/:postId/ai-review` | `routes/ops.ts` | 需鉴权 | 待对照 |
-| 39 | `GET` | `/api/vault/files` | `routes/vault.ts` | 需鉴权 | 待对照 |
-| 40 | `GET` | `/api/vault/file` | `routes/vault.ts` | 需鉴权 | 待对照 |
-| 41 | `PUT` | `/api/vault/file` | `routes/vault.ts` | 需鉴权 | 待对照 |
-| 42 | `GET` | `/api/vault/skills` | `routes/vault.ts` | 需鉴权 | 待对照 |
-| 43 | `PATCH` | `/api/vault/skills/:name` | `routes/vault.ts` | 需鉴权 | 待对照 |
-| 44 | `GET` | `/api/pet/snippets` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 45 | `GET` | `/api/pet/posts` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 46 | `GET` | `/api/pet/reviews` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 47 | `POST` | `/api/pet/trigger-daily` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 48 | `GET` | `/api/pet/status` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 49 | `POST` | `/api/pet/draft-reply` | `routes/pet.ts` | 需鉴权 | 待对照 |
-| 50 | `POST` | `/api/pet/trigger-dream` | `routes/pet.ts` → **`routes/ops.ts`** | 需鉴权 | 计划迁至 **`POST /api/ops/trigger-dream`**（唯一路径变更） |
-| 51 | `GET` | `/api/settings/models` | `routes/settings.ts` | 需鉴权 | 待对照 |
-| 52 | `POST` | `/api/settings/models/test` | `routes/settings.ts` | 需鉴权 | 待对照 |
-| 53 | `PUT` | `/api/settings/models/providers/:id` | `routes/settings.ts` | 需鉴权 | 待对照 |
-| 54 | `PUT` | `/api/settings/models/routes/:role` | `routes/settings.ts` | 需鉴权 | 待对照 |
-| 55 | `GET` | `/api/settings/appearance` | `routes/settings.ts` | 需鉴权 | 待对照 |
-| 56 | `PUT` | `/api/settings/appearance` | `routes/settings.ts` | 需鉴权 | 待对照 |
+| 1 | `GET` | `/healthz` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 2 | `GET` | `/api/healthz` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 3 | `POST` | `/api/auth/login` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 4 | `POST` | `/api/auth/logout` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 5 | `GET` | `/api/auth/passkey/status` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 6 | `POST` | `/api/auth/passkey/login/options` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 7 | `POST` | `/api/auth/passkey/login/verify` | `routes/auth.ts` | 公开 | ✅ 一致 |
+| 8 | `GET` | `/api/auth/me` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 9 | `GET` | `/api/auth/sessions` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 10 | `DELETE` | `/api/auth/sessions/:id` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 11 | `GET` | `/api/auth/passkey/credentials` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 12 | `POST` | `/api/auth/passkey/register/options` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 13 | `POST` | `/api/auth/passkey/register/verify` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 14 | `DELETE` | `/api/auth/passkey/credentials/:id` | `routes/auth.ts` | 需鉴权 | ✅ 一致 |
+| 15 | `GET` | `/api/chat/sessions` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 16 | `POST` | `/api/chat/sessions` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 17 | `GET` | `/api/chat/sessions/:id/messages` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 18 | `POST` | `/api/chat/sessions/:id/messages` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 19 | `POST` | `/api/chat/tasks/:taskId/abort` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 20 | `POST` | `/api/chat/tasks/:taskId/continue` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 21 | `POST` | `/api/chat/tasks/:taskId/resume` | `routes/chat.ts` | 需鉴权 | ✅ 一致 |
+| 22 | `POST` | `/api/uploads` | `routes/uploads.ts` | 需鉴权 | ✅ 一致 |
+| 23 | `GET` | `/api/uploads` | `routes/uploads.ts` | 需鉴权 | ✅ 一致 |
+| 24 | `GET` | `/api/uploads/:id` | `routes/uploads.ts` | 需鉴权 | ✅ 一致 |
+| 25 | `DELETE` | `/api/uploads/:id` | `routes/uploads.ts` | 需鉴权 | ✅ 一致（背景重置钩子归位 `routes/settings.ts`，`routes/uploads.ts` 零 `pet_background` 字面量） |
+| 26 | `GET` | `/api/approvals` | `routes/approvals.ts` | 需鉴权 | ✅ 一致 |
+| 27 | `POST` | `/api/approvals/:id/decide` | `routes/approvals.ts` | 需鉴权 | ✅ 一致 |
+| 28 | `GET` | `/api/ops/metrics` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 29 | `GET` | `/api/ops/audit-logs` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 30 | `GET` | `/api/ops/etckeeper/log` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 31 | `POST` | `/api/ops/etckeeper/rollback` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 32 | `GET` | `/api/ops/backup/status` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 33 | `GET` | `/api/ops/backup/manifest` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 34 | `POST` | `/api/ops/backup/run` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 35 | `POST` | `/api/ops/daily-notes` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 36 | `GET` | `/api/ops/pet-drafts` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 37 | `POST` | `/api/ops/pet-drafts/:postId/review` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 38 | `POST` | `/api/ops/pet-drafts/:postId/ai-review` | `routes/ops.ts` | 需鉴权 | ✅ 一致 |
+| 39 | `GET` | `/api/vault/files` | `routes/vault.ts` | 需鉴权 | ✅ 一致 |
+| 40 | `GET` | `/api/vault/file` | `routes/vault.ts` | 需鉴权 | ✅ 一致 |
+| 41 | `PUT` | `/api/vault/file` | `routes/vault.ts` | 需鉴权 | ✅ 一致 |
+| 42 | `GET` | `/api/vault/skills` | `routes/vault.ts` | 需鉴权 | ✅ 一致 |
+| 43 | `PATCH` | `/api/vault/skills/:name` | `routes/vault.ts` | 需鉴权 | ✅ 一致 |
+| 44 | `GET` | `/api/pet/snippets` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 45 | `GET` | `/api/pet/posts` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 46 | `GET` | `/api/pet/reviews` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 47 | `POST` | `/api/pet/trigger-daily` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 48 | `GET` | `/api/pet/status` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 49 | `POST` | `/api/pet/draft-reply` | `routes/pet.ts` | 需鉴权 | ✅ 一致 |
+| 50 | `POST` | `/api/pet/trigger-dream` | `routes/ops.ts` | 需鉴权 | ✅ 已原子迁至 **`POST /api/ops/trigger-dream`**（旧路径 `404`，UI `api.ts:489` 同步切换） |
+| 51 | `GET` | `/api/settings/models` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+| 52 | `POST` | `/api/settings/models/test` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+| 53 | `PUT` | `/api/settings/models/providers/:id` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+| 54 | `PUT` | `/api/settings/models/routes/:role` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+| 55 | `GET` | `/api/settings/appearance` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+| 56 | `PUT` | `/api/settings/appearance` | `routes/settings.ts` | 需鉴权 | ✅ 一致 |
+
+---
+
+## 1. 第 1 项（子提交 a，`c5a2479`）：路由按域拆分 + 消除上传路由中的 `pet_background` 残留
+
+- **新建模块**（全部位于 `apps/brain/src/gateway/` 下，保持组合层归属，无循环依赖）：
+  - `apps/brain/src/gateway/auth-helpers.ts`：抽出 `BrainAppDeps`、cookie/token 鉴权与 `issueDeviceSession` / `resolveRequestOrigin` 等共享工具，由 `app.ts` 原名重导出（`index.ts` 零适配）。
+  - `apps/brain/src/gateway/routes/auth.ts`（14 条：7 条公开健康/登录/Passkey + 7 条鉴权会话/Passkey 管理）。
+  - `apps/brain/src/gateway/routes/chat.ts`（7 条会话/消息/任务控制路由）。
+  - `apps/brain/src/gateway/routes/uploads.ts`（4 条流式上传/查询/下载/删除路由，通过 `UploadRouteHooks.onUploadDeleted` 注入删除后清理钩子，自身零 `pet_background` 字面量）。
+  - `apps/brain/src/gateway/routes/approvals.ts`（2 条审批列表与决定路由）。
+  - `apps/brain/src/gateway/routes/ops.ts`（11 条运维指标/审计/etckeeper/备份/治理通道路由；子提交 b 迁入第 12 条 `trigger-dream`）。
+  - `apps/brain/src/gateway/routes/vault.ts`（5 条记忆文件与技能插槽路由）。
+  - `apps/brain/src/gateway/routes/pet.ts`（子提交 a 暂留 7 条；子提交 b 迁出 `trigger-dream` 后为 6 条纯宠物路由）。
+  - `apps/brain/src/gateway/routes/settings.ts`（6 条模型与外观设置路由，并导出 `createPetBackgroundDeleteResetHook(db)` 承接第 2 批遗留的“删背景自动回退 `default`”逻辑，在 `app.ts` 组合点注入 `registerUploadRoutes`）。
+- **`app.ts` 瘦身结果**：**1,109 行 → 102 行**（仅保留 `PET_BACKGROUND_UPLOAD_POLICY` 登记、CORS、`/api/*` 鉴权守卫与 8 个路由模块挂载）。
+- **Grep 自证**：`apps/brain/src/gateway/routes/uploads.ts` 中 `pet_background` 命中数为 **0**；`UI5-5` 删自定义背景自动回退 `default` 测试原样通过。
+
+---
+
+## 2. 第 2 项（子提交 b，`9b7a4b5`）：`trigger-dream` 双侧原子切换
+
+- **后端切换**：删除 `apps/brain/src/gateway/routes/pet.ts` 中的 `POST /api/pet/trigger-dream` 及其 `runNightlyDreaming` import（不留兼容别名）；在 `apps/brain/src/gateway/routes/ops.ts:164` 挂载 `POST /api/ops/trigger-dream`，handler 逻辑（调用 `runNightlyDreaming({ db, vault, llm, backup })`）一字未改。
+- **前端切换**：`apps/ui/src/lib/api.ts:489` 将 `'/api/pet/trigger-dream'` 改为 `'/api/ops/trigger-dream'`（全 `apps/ui` 仅此 1 行改动，`triggerDream()` 方法名保持不变，组件侧零改动）。
+- **全仓 Grep 自证**（排除 `node_modules`/`dist`/`target` 及笔记）：仅 2 处命中：
+  1. `apps/brain/src/gateway/routes/ops.ts:164`：`app.post('/api/ops/trigger-dream', async (c) => {`
+  2. `apps/ui/src/lib/api.ts:489`：`return request('/api/ops/trigger-dream', { method: 'POST' });`
+- **运行期行为探针实测**（对编译产物 `apps/brain/dist/gateway/app.js` 发起真实请求）：
+  - `POST /api/pet/trigger-dream`（带有效鉴权）→ **`404`**
+  - `POST /api/ops/trigger-dream`（无鉴权）→ **`401`**
+  - `POST /api/ops/trigger-dream`（带有效鉴权）→ **`200`**，`ok: true`，返回完整字段 `["date","snippetsCreated","mediaCleaned","indexUpdated","gitCommitted","backupOk","backupError","summary"]`。
+
+---
+
+## 3. 第 3 项（子提交 c）：边界守卫核查与全量校验
+
+- **白名单变化**：**12 条 → 12 条**（`0` 新增、`0` 过期）。`scripts/boundaries.allowlist.json` 现存 12 条均为非 gateway 层的 `EXTRA-*`（`persona/pet`、`approval/service`、`runtime/engine`、`adapters/*`、`memory/*`）；`gateway/routes/*.ts` 均归属 `gateway` 组合层且不触碰 `memory/sanitizer.ts`，R1/R2/R3/R4/R5 全部 0 违规。
+- **路由总数与一致性核查**：`apps/brain/src/gateway/routes/*.ts` 共注册 **56** 条路由（55 条路径/方法/鉴权/语义与改造前逐条一致，1 条 `#50` 迁至 `POST /api/ops/trigger-dream`）。
+- **五项全绿结果**：
+  - `pnpm check:boundaries`：**PASS**（115 files, 509 imports, 0 violations, R4 allowlisted 12/12）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm typecheck`：**PASS**（shared + brain + ui 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+  - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动；使用 `.agent-data\tmp` 规避 C 盘 85% 保护线并在测后清理）
+- **冻结路径零改动核查**：
+  - `git diff e61fd28 --stat -- ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary apps/brain/src/persona/pet.ts apps/brain/src/runtime/engine.ts apps/brain/src/brain.test.ts packages/shared/src/index.test.ts` → **空（0 行改动）**。
+  - `git diff e61fd28 --stat -- apps/ui` → **仅 `apps/ui/src/lib/api.ts`（+1 / -1 行）**。
