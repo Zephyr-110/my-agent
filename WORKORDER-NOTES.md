@@ -1523,3 +1523,59 @@ Scope: **纯前端批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`ap
 - **冻结自证**：
   - `git diff b90bcb9 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/lib/petState.ts apps/ui/src/lib/stateBackgroundQueue.ts apps/ui/public/backgrounds/kuku` → **空（0 行改动）**。
   - 宠物主题 CSS 块（`apps/ui/src/index.css` L1–L125）与基线 `b90bcb9` 逐字节 SHA-256 校验完全一致：`5bbc3fd6a6710245a8656f76a01b25cf8e9bb4ee75149d07a4ede3edb93ad71a`。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（运维正文字体 + 桌面右栏可收起）
+
+Baseline: `038ea27`  
+Scope: **纯前端 UI 改造**，`apps/brain/**`、`packages/shared/**`、`ops-hand/**` 零改动；宠物主题色值与字体（`index.css` L1–L125）逐字节冻结；动效严格遵守 Veritas 冻结语言（`cubic-bezier(0.16, 1, 0.3, 1)` + 面板级 `240ms`）与 `apps/ui/UI_RULES.md`。
+
+---
+
+## 1. 逐项改动与提交清单（本地提交，未 push）
+
+1. **第 1 项 — 运维正文字体改为无衬线、等宽收回数据与代码专用（commit `245a955`）**：
+   - `apps/ui/src/index.css`（`[data-theme='ops']` L155–L158）：`--font-ui` 改为与宠物侧同族的无衬线栈 `'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif`。
+   - `--font-mono` 与 `--font-data` 保持 `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`，`code, pre, .font-mono` 保持等宽；新增 `[data-theme='ops'] .tabular-nums { font-family: var(--font-data); }`，确保所有运维数字指标使用等宽字体。
+   - 宠物主题 `:root, [data-theme='pet']` 块（L1–L125）一字未改。
+2. **第 2 项 — 桌面右栏 `OpsLivingPanel` 可收起 / 展开 + 本机持久化（commit `f69993d`）**：
+   - 新建 `apps/ui/src/lib/opsLivingPanel.ts`（22 行，符合 `UI_RULES.md` `≤ 250` 行且零组件反向依赖）：参照 `opsStateBackground.ts` 先例以 `localStorage`（key `my_agent_ops_living_panel_collapsed`）持久化右栏收起偏好。
+   - `apps/ui/src/index.css`（`@layer base :root`，严格位于宠物块 L1–L125 之外）：声明冻结动效变量 `--motion-ease-signature: cubic-bezier(0.16, 1, 0.3, 1)` 与 `--motion-duration-panel: 240ms`（不新增任何业务专用类，组件内零字面量 `cubic-bezier` / `transition-duration`）。
+   - `apps/ui/src/components/OpsLivingPanel.tsx`：
+     - 右栏右上留白区新增收起按钮（`PanelRightClose` + `收起`，`data-ops-living-toggle="collapse"`），并导出同域展开按钮 `OpsLivingExpandButton`（`PanelRightOpen` + `展开生活区`，`hidden lg:inline-flex`，`data-ops-living-toggle="expand"`）挂入 `ChatView` 桌面顶栏右侧。
+     - 收起时保持组件挂载（不销毁 `metrics` / `pendingDraftCount` 本地状态），同步置 `aria-hidden` + `inert` + `opacity-0` 并立即 `emitBounds(null)`，由既有 `App.tsx` 自动把根 `<StateBackgroundPlayer />` 切回 `surfaceContext="chat-full"` 全屏背景形态；暂停 30s 轮询但保留被动 WS 订阅。
+     - 展开时平滑恢复分栏，复用已缓存指标且 30s 内跳过冗余重拉，零占位闪烁；刷新时若处于收起态则跳过初始轮询并在首次展开时立即拉取。
+   - `apps/ui/src/components/ChatView.tsx`（净增 `+25` 行，符合 `UI_RULES.md` 豁免文件 `≤ +30` 行上限）：接入持久化收起状态；左栏通过 `lg:transition-[width,border-color]` 与内层容器 `lg:max-w-4xl` 在 `240ms cubic-bezier(0.16, 1, 0.3, 1)` 下平滑扩宽/收窄（`motion-reduce:transition-none` 兜底）；移动端（`<1024px`）与宠物模式零变化。
+
+---
+
+## 2. 无头 Chromium 实机验证证据（`1280` / `1440` / `1920` / `390` + 双主题）
+
+- **第 1 项字体实测（`1440×900` 运维长中文巡检报告 + 宠物模式对比）**：
+  - 运维正文 `<p>` 计算字体：`Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`（无衬线）。
+  - 行内 `<code>`、围栏代码块 `<pre><code>`、右栏 `.tabular-nums` 指标计算字体：`"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`（等宽）。
+  - 宠物模式 `--bg-canvas: #faf6f0`、`--primary: #d4564a`、`--font-ui` 与基线一致，无任何运维右栏开关。
+- **第 2 项三档桌面 + 移动端实测**：
+  - 动效计算样式验证：左栏与 `OpsLivingPanel` 均为 `transitionDuration: 0.24s`、`transitionTimingFunction: cubic-bezier(0.16, 1, 0.3, 1)`。
+  - `1440×900`：分栏左宽 `669px` / 右宽 `547px`（`chat-desktop-split`）→ 收起后左宽 `1216px` / 右宽 `0px`、`opacity: 0`、`inert: true`、`chat-full` 全屏背景 + 顶栏出现「展开生活区」+ `localStorage === 'true'`。
+  - 零闪烁 / 零重拉验证：收起后再点击展开，首帧 DOM 即包含 `CPU 18%`、`hasLoadingPlaceholder: false`，`/api/ops/metrics` 与 `/api/ops/pet-drafts` 请求计数保持 `1 → 1`（0 次冗余重拉）。
+  - 刷新持久化验证：收起态下 `Page.reload()` 后仍保持 `data-ops-living-collapsed="true"`、`chat-full`、右宽 `0px`、「展开生活区」可见，且刷新后未触发无效轮询（请求计数维持 `1 → 1`）。
+  - `1280×800`：收起左宽 `1056px`（`chat-full`，顶栏不换行）↔ 展开左宽 `581px` / 右宽 `475px`（`chat-desktop-split`，指标完整）。
+  - `1920×1080`：展开左宽 `760px` / 右宽 `936px`（`chat-desktop-split`）↔ 收起左宽 `1696px` / 右宽 `0px`（`chat-full`，气泡/输入区可读性良好）。
+  - `390×844` 移动端：收起/展开按钮均不可见（`collapseVisible: false`, `expandVisible: false`），维持 `chat-full` 原貌零回退。
+
+---
+
+## 3. 五项全绿与冻结自证
+
+- **五项验收 + 前端单测**：
+  - `pnpm check:boundaries`：**PASS**（0 违规，R1/R2/R3/R5: 0，R4 存量白名单 `12/12` 全部匹配，0 新增）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 45 files, 0 warnings, 0 errors）
+  - `pnpm test` + `pnpm --filter @my-agent/ui test`：**PASS**（`@my-agent/shared` **3/3**、`@my-agent/brain` **17/17**、`@my-agent/ui` `node --test` **5/5**；brain 测试使用 `.agent-data\tmp` 规避 C 盘 85% 保护线并在测后清理）
+- **冻结自证（`038ea27..HEAD`）**：
+  - `git diff 038ea27..HEAD --stat -- apps/brain packages/shared ops-hand` → **空（0 行改动）**。
+  - 宠物主题 CSS 块（`apps/ui/src/index.css` L1–L125）与基线 `038ea27` 逐字节 SHA-256 完全一致：`5bbc3fd6a6710245a8656f76a01b25cf8e9bb4ee75149d07a4ede3edb93ad71a`。
+  - `UI_RULES.md` 纪律核查：`ChatView.tsx` 净增 `+25` 行（`≤ +30`）、`index.css` 净增 `+6` 行（`≤ +30`，零新增业务类）、`lib/opsLivingPanel.ts` 22 行（`≤ 250`）、`git diff 038ea27..HEAD -- apps/ui/src/components` 无新增硬编码语义 hex、无新写 `transition-duration`/`cubic-bezier` 字面量、无 `scrollIntoView`/`behavior: 'smooth'`。
