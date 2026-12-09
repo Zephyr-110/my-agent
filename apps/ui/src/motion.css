@@ -5,6 +5,58 @@
  * ============================================================================ */
 
 /* ============================================================================
+ * Item 2: Decorative Warm Token Group (--deco-warm-*)
+ * - Physically isolated from semantic tokens (--primary/--warning/--danger/--success)
+ * - NEVER referenced by any approval, risk-level, or status indicator style
+ * - Hue 26-28deg pastel peach-apricot (#FFD9B8 / #FFE6CF) intentionally separated in hue
+ *   & lightness from L2 warning amber (#A86A0C / #FBBF24, 36-43deg high-saturation amber)
+ * ============================================================================ */
+
+:root,
+[data-theme='pet'] {
+  --deco-warm-peach: #ffd9b8;
+  --deco-warm-apricot: #ffe6cf;
+  --deco-warm-glow-strong: rgba(255, 217, 184, 0.54);
+  --deco-warm-glow-soft: rgba(255, 230, 207, 0.34);
+  --deco-warm-divider: rgba(242, 188, 152, 0.54);
+  --deco-warm-empty-halo: radial-gradient(
+    ellipse 68% 54% at 50% 42%,
+    rgba(255, 217, 184, 0.34) 0%,
+    rgba(255, 230, 207, 0.14) 50%,
+    rgba(255, 217, 184, 0) 76%
+  );
+}
+
+[data-theme='ops'] {
+  /* Ops keeps ONLY Item 1's localized desk-lamp glow — no corner warm wash */
+  --deco-warm-peach: transparent;
+  --deco-warm-apricot: transparent;
+  --deco-warm-glow-strong: transparent;
+  --deco-warm-glow-soft: transparent;
+  --deco-warm-divider: var(--border);
+  --deco-warm-empty-halo: none;
+}
+
+.deco-pet-warm-corners {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 56% 48% at 0% 0%,
+      var(--deco-warm-glow-strong) 0%,
+      var(--deco-warm-glow-soft) 36%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 52% 46% at 100% 100%,
+      var(--deco-warm-glow-soft) 0%,
+      rgba(255, 217, 184, 0.16) 42%,
+      transparent 72%
+    );
+}
+
+/* ============================================================================
  * Item 1: Scene Ambient Breathing Overlay
  * - (a) Lamp-region radial warm glow breathing 0.25 <-> 0.40 on a 5s cycle
  * - (b) Faint diagonal light band sweeping across every 24s (20-30s)
@@ -65,8 +117,8 @@
 [data-ambient-theme='pet'] .ambient-lamp-glow {
   background: radial-gradient(
     ellipse 54% 48% at 24% 16%,
-    rgba(255, 217, 184, 0.54) 0%,
-    rgba(255, 226, 200, 0.22) 48%,
+    var(--deco-warm-glow-strong) 0%,
+    var(--deco-warm-glow-soft) 46%,
     rgba(255, 217, 184, 0) 78%
   );
 }

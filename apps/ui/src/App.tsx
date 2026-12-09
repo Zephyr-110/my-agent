@@ -784,6 +784,7 @@ export function App() {
           opsBgMode={opsBgMode}
           opsStageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
           opsSurfaceContext={opsSurfaceContext}
+          isPetDefaultBg={petBgId === 'default'}
         />
       </div>
 

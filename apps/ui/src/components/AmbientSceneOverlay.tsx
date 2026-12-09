@@ -8,6 +8,8 @@ interface AmbientSceneOverlayProps {
   opsBgMode: OpsBackgroundMode;
   opsStageBounds: StateBackgroundStageBounds | null;
   opsSurfaceContext: 'chat-desktop-split' | 'chat-full' | 'panel';
+  /** True only when Pet theme is on its built-in default canvas (never stacked over custom backgrounds) */
+  isPetDefaultBg: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export function AmbientSceneOverlay({
   opsBgMode,
   opsStageBounds,
   opsSurfaceContext,
+  isPetDefaultBg,
 }: AmbientSceneOverlayProps) {
   if (theme === 'ops' && opsBgMode !== 'nook') {
     return null;
@@ -57,9 +60,13 @@ export function AmbientSceneOverlay({
       data-ambient-overlay="true"
       data-ambient-theme={theme}
       data-ambient-split={isSplitOps ? 'true' : 'false'}
+      data-deco-pet-default={theme === 'pet' && isPetDefaultBg ? 'true' : 'false'}
       className="pointer-events-none absolute z-[1] overflow-hidden"
       style={containerStyle}
     >
+      {theme === 'pet' && isPetDefaultBg && (
+        <div data-deco-pet-warm-corners="true" className="deco-pet-warm-corners" />
+      )}
       <div className="ambient-lamp-glow" />
       <div className="ambient-light-sweep" />
     </div>

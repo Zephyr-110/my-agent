@@ -206,7 +206,10 @@ export function ApprovalsView({
             </div>
           </div>
         ) : visibleItems.length === 0 ? (
-          <div className="muse-card px-6 py-12 flex flex-col items-center text-center">
+          <div
+            className="muse-card px-6 py-12 flex flex-col items-center text-center"
+            style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
+          >
             <PetAvatar persona={activeTheme} variant="hero" size="lg" interactive state="idle" />
             <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
               {filter === 'PENDING' ? '当前没有待审批操作' : '还没有历史审批记录'}

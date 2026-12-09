@@ -1405,7 +1405,10 @@ export function ChatView({
                   !liveShell &&
                   sessionTurnAvatarState !== 'awake' &&
                   sessionTurnAvatarState !== 'thinking' && (
-                  <div className="my-auto py-8 flex flex-col items-center text-center">
+                  <div
+                    className="my-auto py-8 px-4 rounded-[var(--radius-card-lg)] flex flex-col items-center text-center"
+                    style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
+                  >
                     <PetAvatar
                       persona={chatPersona}
                       variant="hero"
@@ -1564,11 +1567,11 @@ export function ChatView({
                                   keyPrefix={m.id}
                                 />
                                 <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
-                                  <span className="h-px flex-1 bg-[var(--border)]" />
+                                  <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
                                   <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
                                     最终答复
                                   </span>
-                                  <span className="h-px flex-1 bg-[var(--border)]" />
+                                  <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
                                 </div>
                               </>
                             )}
