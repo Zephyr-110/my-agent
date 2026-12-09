@@ -27,6 +27,10 @@ import {
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import {
+  EMPTY_APPROVAL_SUMMARY,
+  type PendingApprovalSummary,
+} from '../lib/approvalSummary';
+import {
   type OptimisticUserMessage,
   promoteOptimisticToPersisted,
   reconcileOptimisticWithPersisted,
@@ -90,7 +94,7 @@ interface ChatViewProps {
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
-  pendingApprovalsCount?: number;
+  approvalSummary?: PendingApprovalSummary;
   draftReviewSignal?: number;
   onOpsStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
   onUserMessageSent?: () => void;
@@ -337,7 +341,7 @@ export function ChatView({
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
-  pendingApprovalsCount = 0,
+  approvalSummary = EMPTY_APPROVAL_SUMMARY,
   draftReviewSignal = 0,
   onOpsStageBoundsChange,
   onUserMessageSent,
@@ -2090,7 +2094,7 @@ export function ChatView({
           {currentMode === 'main' && (
             <OpsLivingPanel
               isActive={isActive && currentMode === 'main'}
-              pendingApprovalsCount={pendingApprovalsCount}
+              approvalSummary={approvalSummary}
               draftReviewSignal={draftReviewSignal}
               subscribeWs={subscribeWs}
               onJumpApprovals={() => onJumpApprovals()}

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Cpu, LogOut, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
 import type { AppTheme } from '../lib/theme';
+import type { ApprovalNavBadge } from '../lib/approvalSummary';
 import {
   shouldCancelHorizontalSwipe,
   shouldCloseSidebarOnSwipe,
@@ -16,7 +17,7 @@ export interface MobileNavItem {
   label: string;
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
-  badge?: number;
+  badges?: ApprovalNavBadge[];
 }
 
 interface MobileSidebarDrawerProps {
@@ -180,9 +181,22 @@ export function MobileSidebarDrawer({
                     />
                     <span className="truncate">{item.shortLabel}</span>
                   </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
-                      {item.badge}
+                  {item.badges && item.badges.length > 0 && (
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {item.badges.map((b) => (
+                        <span
+                          key={b.key}
+                          title={b.title}
+                          data-approval-badge={b.key}
+                          className={`min-w-[18px] h-[18px] px-1 rounded-[var(--radius-pill)] text-[10px] font-mono font-bold tabular-nums flex items-center justify-center shrink-0 ${
+                            b.tone === 'danger'
+                              ? 'bg-[var(--danger)] text-[var(--danger-fg)]'
+                              : 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]'
+                          }`}
+                        >
+                          {b.count}
+                        </span>
+                      ))}
                     </span>
                   )}
                 </button>

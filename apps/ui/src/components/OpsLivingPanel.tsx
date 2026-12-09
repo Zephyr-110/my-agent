@@ -9,6 +9,10 @@ import {
 } from 'lucide-react';
 import type { SysMetricsData } from '@my-agent/shared';
 import { api } from '../lib/api';
+import {
+  getApprovalNavBadges,
+  type PendingApprovalSummary,
+} from '../lib/approvalSummary';
 import type { WsSubscribeFn } from '../lib/ws';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
@@ -17,7 +21,7 @@ const DESKTOP_SPLIT_MIN_WIDTH = 1024; // Tailwind `lg` breakpoint
 
 interface OpsLivingPanelProps {
   isActive: boolean;
-  pendingApprovalsCount: number;
+  approvalSummary: PendingApprovalSummary;
   draftReviewSignal: number;
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: () => void;
@@ -49,7 +53,7 @@ function boundsEqual(
  */
 export function OpsLivingPanel({
   isActive,
-  pendingApprovalsCount,
+  approvalSummary,
   draftReviewSignal,
   subscribeWs,
   onJumpApprovals,
@@ -199,6 +203,7 @@ export function OpsLivingPanel({
     healthAlerts.push(`磁盘 ${diskPct.toFixed(0)}%`);
   }
   const hasHealthAlert = healthAlerts.length > 0;
+  const approvalSegments = getApprovalNavBadges(approvalSummary);
 
   return (
     <aside
@@ -215,11 +220,18 @@ export function OpsLivingPanel({
           <span>OPS BRIEF</span>
         </div>
 
-        {/* 1. Pending Approvals Summary */}
+        {/* 1. Pending Approvals Summary (strictly split by persona: Ops L3 danger vs Pet L2 warning) */}
         <button
           type="button"
           onClick={onJumpApprovals}
-          className="btn-tactile w-full text-left rounded-[var(--radius-card)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+          data-approval-card-tone={approvalSummary.tone}
+          className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
+            approvalSummary.tone === 'danger'
+              ? 'border-[var(--danger-border)] hover:border-[var(--danger)]'
+              : approvalSummary.tone === 'warning'
+                ? 'border-[var(--warning-border)] hover:border-[var(--warning)]'
+                : 'border-[var(--border)] hover:border-[var(--border-strong)]'
+          }`}
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',
             backdropFilter: 'blur(10px)',
@@ -229,26 +241,53 @@ export function OpsLivingPanel({
           <div className="flex items-center gap-2.5 min-w-0">
             <Inbox
               className={`h-4 w-4 shrink-0 ${
-                pendingApprovalsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'
+                approvalSummary.tone === 'danger'
+                  ? 'text-[var(--danger)]'
+                  : approvalSummary.tone === 'warning'
+                    ? 'text-[var(--warning)]'
+                    : 'text-[var(--text-muted)]'
               }`}
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-xs font-semibold text-[var(--text-primary)]">待审批</span>
-                <span
-                  className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] ${
-                    pendingApprovalsCount > 0
-                      ? 'bg-[var(--danger-soft)] text-[var(--danger)] font-bold'
-                      : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {pendingApprovalsCount}
-                </span>
+                {approvalSegments.length > 0 ? (
+                  approvalSegments.map((seg) => (
+                    <span
+                      key={seg.key}
+                      data-approval-count={seg.key}
+                      className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] font-bold ${
+                        seg.tone === 'danger'
+                          ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                          : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                      }`}
+                    >
+                      {seg.persona} {seg.count}
+                    </span>
+                  ))
+                ) : (
+                  <span className="font-mono text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-muted)]">
+                    0
+                  </span>
+                )}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-                {pendingApprovalsCount > 0
-                  ? `${pendingApprovalsCount} 项高危或外发操作待确认`
-                  : '暂无待审批操作'}
+              <div className="mt-0.5 space-y-0.5">
+                {approvalSegments.length > 0 ? (
+                  approvalSegments.map((seg) => (
+                    <div
+                      key={seg.key}
+                      className={`text-[11px] truncate ${
+                        seg.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
+                      }`}
+                    >
+                      {seg.label}
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                    暂无待审批操作
+                  </div>
+                )}
               </div>
             </div>
           </div>

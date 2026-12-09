@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   Activity,
-  Bell,
   BookOpen,
   Inbox,
   LogOut,
@@ -11,7 +10,7 @@ import {
   Sliders,
   Sparkles,
 } from 'lucide-react';
-import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
+import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
 import { GlobalSearchOverlay } from './components/GlobalSearchOverlay';
@@ -28,6 +27,11 @@ import {
 } from './components/StateBackgroundPlayer';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
+import {
+  type ApprovalNavBadge,
+  getApprovalNavBadges,
+  summarizePendingApprovals,
+} from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
   isLeftEdgeSwipeStart,
@@ -132,8 +136,13 @@ export function App() {
   // Desktop wide-screen right living zone rect reported by OpsLivingPanel inside ChatView
   const [opsStageBounds, setOpsStageBounds] = useState<StateBackgroundStageBounds | null>(null);
 
-  // Real-event turn state machine & avatar signals (zero client-side fake timers)
-  const [pendingCount, setPendingCount] = useState(0);
+  // Real-event turn state machine & persona-split approval summary (zero client-side fake timers)
+  const [pendingApprovals, setPendingApprovals] = useState<ApprovalDto[]>([]);
+  const approvalSummary = useMemo(
+    () => summarizePendingApprovals(pendingApprovals),
+    [pendingApprovals]
+  );
+  const pendingCount = approvalSummary.total;
   const [approvalSignal, setApprovalSignal] = useState(0);
   const [draftReviewSignal, setDraftReviewSignal] = useState(0);
   const [backupSignal, setBackupSignal] = useState(0);
@@ -364,7 +373,7 @@ export function App() {
   const refreshPendingCount = useCallback(async () => {
     try {
       const pending = await api.listApprovals('PENDING');
-      setPendingCount(pending.length);
+      setPendingApprovals(pending);
       dispatchTurn({ type: 'approvals_synced', pendingCount: pending.length });
     } catch {
       // ignore
@@ -409,7 +418,7 @@ export function App() {
       .listApprovals('PENDING')
       .then((pending) => {
         if (!cancelled) {
-          setPendingCount(pending.length);
+          setPendingApprovals(pending);
           dispatchTurn({ type: 'approvals_synced', pendingCount: pending.length });
         }
       })
@@ -476,13 +485,13 @@ export function App() {
 
   const sessionTurnAvatarState = deriveSessionTurnAvatarState(turnState, activeChatSessionId);
 
+  const isWaitingDanger = petState === 'waiting_approval' && approvalSummary.tone === 'danger';
+
   const statusText =
     petState === 'alert'
       ? turnState.summaryText
       : petState === 'waiting_approval'
-        ? pendingCount > 0
-          ? `有 ${pendingCount} 项高危或外发操作待审批`
-          : turnState.summaryText
+        ? turnState.summaryText
         : petState === 'working' || petState === 'thinking' || petState === 'awake'
           ? turnState.summaryText
           : petState === 'sleeping'
@@ -492,7 +501,7 @@ export function App() {
               : '正在重连服务端…';
 
   const statusDotColor =
-    petState === 'alert'
+    petState === 'alert' || isWaitingDanger
       ? 'bg-[var(--danger)]'
       : petState === 'waiting_approval'
         ? 'bg-[var(--warning)]'
@@ -698,17 +707,17 @@ export function App() {
     );
   }
 
-  // Flat 6-item primary navigation — Pet promoted to top-level
+  const approvalNavBadges = getApprovalNavBadges(approvalSummary);
   const navItems: Array<{
     key: TabKey;
     label: string;
     shortLabel: string;
     icon: typeof MessageCircle;
-    badge?: number;
+    badges?: ApprovalNavBadge[];
   }> = [
     { key: 'chat', label: '对话', shortLabel: '对话', icon: MessageCircle },
     { key: 'pet', label: '宠物', shortLabel: '宠物', icon: Sparkles },
-    { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox, badge: pendingCount },
+    { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox, badges: approvalNavBadges },
     { key: 'vault', label: '记忆', shortLabel: '记忆', icon: BookOpen },
     { key: 'ops', label: '主机体检', shortLabel: '体检', icon: Activity },
     { key: 'settings', label: '设置', shortLabel: '设置', icon: Sliders },
@@ -823,9 +832,22 @@ export function App() {
                     />
                     {item.label}
                   </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[11px] font-mono font-bold flex items-center justify-center">
-                      {item.badge}
+                  {item.badges && item.badges.length > 0 && (
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {item.badges.map((b) => (
+                        <span
+                          key={b.key}
+                          title={b.title}
+                          data-approval-badge={b.key}
+                          className={`min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-bold tabular-nums flex items-center justify-center ${
+                            b.tone === 'danger'
+                              ? 'bg-[var(--danger)] text-[var(--danger-fg)]'
+                              : 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]'
+                          }`}
+                        >
+                          {b.count}
+                        </span>
+                      ))}
                     </span>
                   )}
                 </button>
@@ -848,7 +870,7 @@ export function App() {
 
       {/* Main Column */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Clean Status Bar: Mobile sidebar avatar trigger + Status pill on left; Search & Pending Approvals on right */}
+        {/* Clean Status Bar: Mobile sidebar trigger + sole active status/approval pill on left; Search on right */}
         <header className="h-14 md:h-13 shrink-0 px-3 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
@@ -864,6 +886,7 @@ export function App() {
 
             <button
               type="button"
+              data-status-pill-tone={petState === 'waiting_approval' ? approvalSummary.tone : petState}
               onClick={() => {
                 if (pendingCount > 0) navigateTab('approvals');
                 else if (turnState.phase === 'error') {
@@ -872,8 +895,8 @@ export function App() {
                   navigateTab('ops');
                 }
               }}
-              className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[75%] ${
-                petState === 'alert'
+              className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[85%] ${
+                petState === 'alert' || isWaitingDanger
                   ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                   : petState === 'waiting_approval'
                     ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
@@ -885,7 +908,26 @@ export function App() {
               }`}
             >
               <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
-              <span className="truncate">{statusText}</span>
+              {petState === 'waiting_approval' && approvalNavBadges.length > 0 ? (
+                <span className="truncate inline-flex items-center gap-1.5 min-w-0">
+                  {approvalNavBadges.map((b, idx) => (
+                    <span key={b.key} className="inline-flex items-center gap-1.5 shrink-0">
+                      {idx > 0 && <span className="opacity-60">·</span>}
+                      <span
+                        className={
+                          b.tone === 'danger'
+                            ? 'text-[var(--danger)] font-semibold'
+                            : 'text-[var(--warning)]'
+                        }
+                      >
+                        {b.label}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="truncate">{statusText}</span>
+              )}
             </button>
           </div>
 
@@ -902,17 +944,6 @@ export function App() {
             >
               <Search className="h-4 w-4" />
             </button>
-            {pendingCount > 0 && (
-              <button
-                type="button"
-                onClick={() => navigateTab('approvals')}
-                className="btn-danger border border-transparent h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                <span>待审批</span>
-                <span className="font-mono font-bold tabular-nums">{pendingCount}</span>
-              </button>
-            )}
           </div>
         </header>
 
@@ -935,7 +966,7 @@ export function App() {
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
                 sessionTurnAvatarState={sessionTurnAvatarState}
-                pendingApprovalsCount={pendingCount}
+                approvalSummary={approvalSummary}
                 draftReviewSignal={draftReviewSignal}
                 onOpsStageBoundsChange={setOpsStageBounds}
                 onUserMessageSent={handleUserMessageSent}
