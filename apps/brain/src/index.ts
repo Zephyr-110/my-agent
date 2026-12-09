@@ -20,14 +20,20 @@ import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
 import { UploadService } from './media/uploads.js';
 import { BackupService } from './memory/backup.js';
+import { createBackupWatchdogJob } from './memory/backup-watchdog-job.js';
 import { AgentDatabase } from './memory/db.js';
+import { createNightlyDreamingJob } from './memory/dreaming-job.js';
 import { VaultManager } from './memory/vault.js';
 import { createEtckeeperApprovalExecutor } from './ops/etckeeper-approval-executor.js';
+import { createOpsHealthCheckJob } from './ops/health-check-job.js';
+import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { PetPersonaService } from './persona/pet.js';
+import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
 import { SkillRegistry } from './persona/skills.js';
 import { RuntimeEngine } from './runtime/engine.js';
-import { HeartbeatScheduler, OPS_WS_TOPIC } from './runtime/heartbeat.js';
+import { HeartbeatScheduler } from './runtime/heartbeat.js';
+import { createHeartbeatChecklistJob } from './runtime/heartbeat-checklist-job.js';
 import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
 import { createSocialApprovalExecutor } from './social/social-approval-executor.js';
 import { makeId } from './utils/id.js';
@@ -70,18 +76,37 @@ export function bootstrapBrain(
   });
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
-  const heartbeat = new HeartbeatScheduler(
-    config,
-    db,
-    vault,
-    hand,
-    llm,
-    runtime,
-    pet,
-    notify,
-    wsHub,
-    backup
+  const heartbeat = new HeartbeatScheduler(db, runtime);
+  heartbeat.registerJob(createOpsMetricsBroadcastJob({ hand, wsHub }));
+  heartbeat.registerJob(
+    createOpsHealthCheckJob({
+      hand,
+      llm,
+      notify,
+      intervalMs: config.heartbeatIntervalMs,
+    })
   );
+  heartbeat.registerJob(
+    createNightlyDreamingJob({
+      dreamHourLocal: config.dreamHourLocal,
+      db,
+      vault,
+      llm,
+      backup,
+      onErrorAlert: (errMsg) => {
+        void notify.send({
+          title: '[Dreaming 告警] 夜间记忆整理与备份异常',
+          message: errMsg,
+          priority: 4,
+          tags: ['warning'],
+          clickPath: '/ops',
+        });
+      },
+    })
+  );
+  heartbeat.registerJob(createBackupWatchdogJob(backup));
+  heartbeat.registerJob(createPetDailyDraftJob({ port: petCapabilityPort, pet }));
+  heartbeat.registerJob(createHeartbeatChecklistJob({ llm, vault }));
 
   const deps: BrainAppDeps = {
     config,
