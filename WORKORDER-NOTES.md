@@ -873,3 +873,53 @@ Scope: **纯结构改造，零功能变更、零运行期行为变更**；仅改
 - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
 - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，沿用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
 - **冻结核查**：`git diff 3aa9f27 --stat -- apps/ui ops-hand packages/shared apps/brain/src/brain.test.ts` — **0 行改动**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 3 批：PetCapabilityPort 端口结构隔离 + 消毒门统一入口 + R5 守卫收紧）
+
+Baseline: `30f6bae`  
+Scope: **纯结构隔离改造，零功能变化、零消毒规则变更、零草稿/审批流/数据库变更**；`apps/ui/**`、`ops-hand/**`、`apps/brain/src/memory/sanitizer.ts`、`apps/brain/src/brain.test.ts` 与 `packages/shared/src/index.test.ts` 均 **零改动**。
+
+---
+
+## 0. 第 0 步：现状调用盘点与 `PetCapabilityPort` 能力清单冻结
+
+通读 `apps/brain/src/persona/pet.ts`（L1–L304）后的全量外部依赖与实际调用清单：
+
+### 0.1 `persona/pet.ts` 现状实际调用逐条清单
+
+| 外部依赖 | 导入来源 / 对应例外 | 实际调用点（行号） | 真实用途说明 | 处置方式 |
+| --- | --- | --- | --- | --- |
+| `db` (`AgentDatabase`) | `../memory/db.js` (`AUDIT-2.3`) | L47 (`listPetSnippets(undefined, 8)`)、L106 (`listPetSnippets(false, 5)`)、L192 (`listPetSnippets(undefined, 5)`) | 读取宠物脱敏片段池（全部或仅未用） | 收入端口 `listSanitizedSnippets`（实现类内部二次过消毒门） |
+| `db` (`AgentDatabase`) | `../memory/db.js` (`AUDIT-2.3`) | L136 (`markPetSnippetUsed(chosenSnippet.id)`) | 标记已消费的日常片段 | 收入端口 `markSnippetUsed` |
+| `db` (`AgentDatabase`) | `../memory/db.js` (`AUDIT-2.3`) | L141 (`daily`)、L225 (`promo`)、L280 (`reply`)：`createSocialPost({ ..., status: 'DRAFT' })` | 持久化 `DRAFT` 态社媒草稿（永不直接发 `PUBLISHED`） | 收入端口 `createDraftPost`（实现类写死 `status: 'DRAFT'`） |
+| `db` (`AgentDatabase`) | `../memory/db.js` (`AUDIT-2.3`) | L73 (`createPetDraftReview(...)`) | 写入运维草稿审核队列 | 收入端口 `submitDraftToOpsReview` |
+| `vault` (`VaultManager`) | `../memory/vault.js` (`AUDIT-2.4`) | L46 (`assembleMemoryPrompt({ petMode: true })`) | 读取公开人格与公开记忆拼装 Prompt | 收入端口 `readPublicMemoryPrompt`（写死 `petMode: true`） |
+| `vault` (`VaultManager`) | `../memory/vault.js` (`AUDIT-2.4`) | L186 (`readMemory('profile/freelance-card.md', { petMode: true })`) | 读取公开接单名片 | 收入端口 `readFreelanceCard`（写死路径与 `petMode: true`） |
+| `vault` (`VaultManager`) | `../memory/vault.js` (`AUDIT-2.4`) | L71 (`readPublicBoundaryDoc().content`) | 仅供 `submitDraftToOpsReview` 传给客观边界探针 | 收拢进端口 `submitDraftToOpsReview` 内部 |
+| `approvals` (`ApprovalService`) | `../approval/service.js` (`AUDIT-2.5`) | L148 (`social_reply`, L2)、L232 (`social_promo`, L2)、L287 (`social_reply`, L2) | 为草稿发起主人 L2 审批 | 收入端口 `requestDraftApproval`（类型锁死 `social_promo \| social_reply`，实现类写死 `riskLevel: 'L2'`） |
+| `_social` (`SocialAdapter`) | `../adapters/social.js` (`AUDIT-2.6`) | **0 次实际调用**（仅 L167 `void this._social;` 死代码） | 无任何真实调用（按原则不预留未使用能力） | **直接删除**，不进 `PetCapabilityPort` |
+| `wsHub` (`WsHub`) | `../gateway/ws-hub.js` (`EXTRA-2`) | L80 (`broadcast({ type: 'pet.draft_submitted', ... })`) | 仅在 `submitDraftToOpsReview` 中通知草稿入队 | 收拢进端口 `submitDraftToOpsReview` 内部，同步消除 `EXTRA-2` |
+| `sanitizer` | `../memory/sanitizer.js` (`EXTRA-3`) | L72 (`probeDraftAgainstPublicBoundary`)；L113/122/194/201/212/242/261/268/270 (`sanitizeForPet` × 9) | 探针归 `submitDraftToOpsReview`；其余用于清洗提示词/指令/外网评论/LLM 输出 | 探针收拢进 `submitDraftToOpsReview`；文本清洗收入端口 `sanitizeText`（实现类经统一边界模块调用），同步消除 `EXTRA-3` |
+| `skills` (`SkillRegistry`) | `./skills.js`（同层无越界） | L55 (`getEnabledSkills('pet_social')`) | 宠物侧同层技能读取 | 保留为 `PetPersonaService` 同层直接依赖 |
+| `llm` (`LlmRouter`) | `../adapters/llm.js` (`EXTRA-1`) | L116/118、L197/199、L264/266 (`hasConfiguredRole` / `generateTextForRole('pet_social', ...)`) | 宠物文案模型生成（工单明示确认后保留该项直接依赖） | 保留为 `PetPersonaService` 唯一跨层直接依赖（`EXTRA-1`） |
+
+### 0.2 冻结版 `PetCapabilityPort` 方法集（8 项，零预留未使用方法）
+
+接口定义位置：`packages/shared/src/pet/port.ts`（纯 TypeScript 类型、零运行时代码），经 `packages/shared/src/pet/index.ts` 与 `packages/shared/src/index.ts` 以 `export type *` 导出。
+
+1. `readPublicMemoryPrompt(): string` — 读宠物公开人格与公开记忆 Prompt（`petMode: true`）。
+2. `readFreelanceCard(): string | null` — 读公开接单名片 `profile/freelance-card.md`（`petMode: true`，不存在返回 `null`）。
+3. `listSanitizedSnippets(options?: ListPetSnippetsOptions): PetSnippetDto[]` — 读脱敏片段池（`unusedOnly` / `limit`），实现类内部对每条 `content` 再过统一消毒门。
+4. `markSnippetUsed(snippetId: string): void` — 标记单条脱敏片段已用。
+5. `sanitizeText(raw: string): string` — 宠物侧文本清洗（用于提示、用户指令、外网评论及 LLM 生成正文，经统一边界模块执行）。
+6. `createDraftPost(input: CreatePetDraftPostInput): SocialPostDto` — 创建 `DRAFT` 态社媒草稿（类型上不可直接发布）。
+7. `requestDraftApproval(input: RequestPetDraftApprovalInput): Promise<ApprovalDto>` — 发起 L2 社媒审批（`category` 收窄为 `'social_promo' | 'social_reply'`，实现类固定 `riskLevel: 'L2'`，类型上不可触达 `ops_shell`/`L3`）。
+8. `submitDraftToOpsReview(input: SubmitPetDraftReviewInput): PetDraftReviewDto` — 内部读 `public-memory.md`、执行客观边界探针、写入 `pet_draft_reviews` 并广播 `pet.draft_submitted`。
+
+### 0.3 架构落位说明（严守 R4 零新增例外）
+- `scripts/check-boundaries.mjs` R4 禁止 `persona/**` 引用 `memory/approval/adapters/gateway/media`，且禁止 `runtime/**`、`memory/**` 引用 `persona/**`。
+- 因此将**底座适配实现类**与**唯一消毒边界模块**统一落位在脑侧独立边界层 `apps/brain/src/boundary/`：
+  - `apps/brain/src/boundary/pet-capability-adapter.ts`（`PetCapabilityPort` 实现类，由 `apps/brain/src/index.ts` 装配并注入 `PetPersonaService`）；
+  - `apps/brain/src/boundary/pet-boundary.ts`（全仓唯一合法 `import memory/sanitizer` 的跨界入口，受新规则 **R5** 零例外保护）。
