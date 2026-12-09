@@ -2,6 +2,7 @@ import { isValidElement, memo, type ReactNode, useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { highlightCodeToHtml } from '../lib/codeHighlight';
 import { splitMarkdownSegments } from '../lib/markdownSegments';
 import { CopyButton } from './CopyButton';
 
@@ -59,7 +60,15 @@ function normalizeLegacyGuidanceLinks(content: string): string {
     );
 }
 
-function CodeBlock({ code, language }: { code: string; language: string }) {
+const CodeBlock = memo(function CodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language: string;
+}) {
+  const highlighted = useMemo(() => highlightCodeToHtml(code, language), [code, language]);
+
   return (
     <div className="my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
       <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
@@ -81,12 +90,16 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
         />
       </div>
 
-      <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-x-auto leading-[1.65] whitespace-pre">
-        <code>{code}</code>
+      <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-x-auto max-w-full leading-[1.65] whitespace-pre">
+        <code
+          data-hl-lang={highlighted.resolvedLanguage ?? 'plain'}
+          className="code-hl block w-max min-w-full"
+          dangerouslySetInnerHTML={{ __html: highlighted.html }}
+        />
       </pre>
     </div>
   );
-}
+});
 
 export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBodyProps) {
   const renderedContent = onNavigate ? normalizeLegacyGuidanceLinks(content) : content;

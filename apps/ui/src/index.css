@@ -939,3 +939,120 @@
     animation: none;
   }
 }
+
+/* ============================================================================
+ * UI7-5: Dual-Theme CodeBlock Syntax Highlighting (WCAG AA+ on dark code bubbles)
+ * - Pet theme dark code surface: #231d1a (warm espresso)
+ * - Ops theme dark code surface: #070a0e (deep obsidian HUD)
+ * - Scoped strictly to `.code-hl .hljs-*` tokens; no line numbers, no diff coloring
+ * ============================================================================ */
+
+/* Pet theme palette (warm dark espresso #231d1a) */
+.code-hl .hljs-keyword,
+.code-hl .hljs-selector-tag,
+.code-hl .hljs-doctag,
+.code-hl .hljs-meta .hljs-keyword {
+  color: #ff8b7b;
+  font-weight: 600;
+}
+
+.code-hl .hljs-string,
+.code-hl .hljs-regexp,
+.code-hl .hljs-template-tag {
+  color: #8be29a;
+}
+
+.code-hl .hljs-comment,
+.code-hl .hljs-quote {
+  color: #a9988d;
+  font-style: italic;
+}
+
+.code-hl .hljs-number,
+.code-hl .hljs-literal,
+.code-hl .hljs-symbol,
+.code-hl .hljs-bullet {
+  color: #f7c56e;
+}
+
+.code-hl .hljs-title,
+.code-hl .hljs-title.function_,
+.code-hl .hljs-section {
+  color: #82cfff;
+}
+
+.code-hl .hljs-built_in,
+.code-hl .hljs-type,
+.code-hl .hljs-title.class_ {
+  color: #d3a6ff;
+}
+
+.code-hl .hljs-variable,
+.code-hl .hljs-template-variable,
+.code-hl .hljs-attr,
+.code-hl .hljs-attribute,
+.code-hl .hljs-property,
+.code-hl .hljs-name,
+.code-hl .hljs-params {
+  color: #f6ad7b;
+}
+
+.code-hl .hljs-meta,
+.code-hl .hljs-subst {
+  color: #e6d5c8;
+}
+
+/* Ops theme palette (deep HUD obsidian #070a0e) */
+[data-theme='ops'] .code-hl .hljs-keyword,
+[data-theme='ops'] .code-hl .hljs-selector-tag,
+[data-theme='ops'] .code-hl .hljs-doctag,
+[data-theme='ops'] .code-hl .hljs-meta .hljs-keyword {
+  color: #38e2f8;
+  font-weight: 600;
+}
+
+[data-theme='ops'] .code-hl .hljs-string,
+[data-theme='ops'] .code-hl .hljs-regexp,
+[data-theme='ops'] .code-hl .hljs-template-tag {
+  color: #52e596;
+}
+
+[data-theme='ops'] .code-hl .hljs-comment,
+[data-theme='ops'] .code-hl .hljs-quote {
+  color: #8397ad;
+  font-style: italic;
+}
+
+[data-theme='ops'] .code-hl .hljs-number,
+[data-theme='ops'] .code-hl .hljs-literal,
+[data-theme='ops'] .code-hl .hljs-symbol,
+[data-theme='ops'] .code-hl .hljs-bullet {
+  color: #fbbf24;
+}
+
+[data-theme='ops'] .code-hl .hljs-title,
+[data-theme='ops'] .code-hl .hljs-title.function_,
+[data-theme='ops'] .code-hl .hljs-section {
+  color: #7dd3fc;
+}
+
+[data-theme='ops'] .code-hl .hljs-built_in,
+[data-theme='ops'] .code-hl .hljs-type,
+[data-theme='ops'] .code-hl .hljs-title.class_ {
+  color: #c4b5fd;
+}
+
+[data-theme='ops'] .code-hl .hljs-variable,
+[data-theme='ops'] .code-hl .hljs-template-variable,
+[data-theme='ops'] .code-hl .hljs-attr,
+[data-theme='ops'] .code-hl .hljs-attribute,
+[data-theme='ops'] .code-hl .hljs-property,
+[data-theme='ops'] .code-hl .hljs-name,
+[data-theme='ops'] .code-hl .hljs-params {
+  color: #fda4af;
+}
+
+[data-theme='ops'] .code-hl .hljs-meta,
+[data-theme='ops'] .code-hl .hljs-subst {
+  color: #b8cde0;
+}
