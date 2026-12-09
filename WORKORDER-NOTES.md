@@ -1099,3 +1099,57 @@ Scope: **纯结构改造，零功能变更、零常量/节拍/阈值/冷却变�
 - `ScheduledJob`：`id`、`schedule`、可选 `resultKey`（由各 job 声明自身在周期汇总对象中的键名，使 `heartbeat.ts` 无需出现 `pet`/`dreaming` 等领域词而保持 `runPeriodicBusinessTick` 返回结构完全等价）、可选 `isDue(ctx)`、可选 `cooldownMs`（由调度核在 `run` 返回 `true` 后自动记录并校验冷却）、`run(ctx): Promise<boolean | void>`。
 - `JobRegistry`：`register(job)`、`listBySchedule(kind)`、`get(id)`、`listAll()`。
 - **能力核验结论**：宠物每日切片 job 直接复用 Batch 3 既有 `PetCapabilityPort.listSanitizedSnippets` 与 `PetPersonaService.draftDailyPost`，**无需给 `PetCapabilityPort` 新增任何方法，也无需改动 `persona/pet.ts` 与 `packages/shared`**。
+
+---
+
+## 1. 第 1 项：通用调度契约与 `JobRegistry`（commit `3d5250c`）
+
+- 新增 `apps/brain/src/runtime/scheduler.ts`，定义 `ScheduledJob`、`ScheduledJobContext`（含 `enqueueHeartbeatSession`）、`JobSchedule`（`'interval'` / `'periodic'`）与 `JobRegistry`（`register` / `get` / `listAll` / `listBySchedule`）。
+- 本步零双跑：原 `heartbeat.ts` 内联路径保持不动，五项全套校验全绿后进入原子切换。
+
+---
+
+## 2. 第 2 项：6 项 job 归位所属层与 `HeartbeatScheduler` 切换（commit `98f6d7e`）
+
+- **各 job 归属路径**：
+  - 运维侧：`apps/brain/src/ops/metrics-broadcast-job.ts`（含 `OPS_WS_TOPIC = 'ops'`、`OPS_METRICS_INTERVAL_MS = 5_000`）与 `apps/brain/src/ops/health-check-job.ts`（含 `CPU/MEM/DISK_ALERT_PCT = 85`、`ALERT_COOLDOWN_MS = 15 * 60 * 1000`）
+  - 记忆侧：`apps/brain/src/memory/dreaming-job.ts` 与 `apps/brain/src/memory/backup-watchdog-job.ts`（严格同层 `memory/*` 导入，零新增跨层依赖）
+  - 宠物侧：`apps/brain/src/persona/pet-daily-job.ts`（`PET_DAILY_MIN_HOUR = 19`；仅依赖 `@my-agent/shared` `PetCapabilityPort` 与同层 `./pet.js`，未改动 `persona/pet.ts`）
+  - 运行底座 job：`apps/brain/src/runtime/heartbeat-checklist-job.ts`（`HEARTBEAT_TASK_COOLDOWN_MS = 6 * 60 * 60 * 1000`，由调度核心通用 `cooldownMs` 管理冷却；选择登记为底座 job 使 `heartbeat.ts` 彻底纯化为无业务/无 vault/无 llm 依赖的调度核）
+- **组合点登记**：在 `apps/brain/src/index.ts`（`bootstrapBrain`）构造 `new HeartbeatScheduler(db, runtime)` 并按原执行顺序统一注册 6 项 job。
+- **`heartbeat.ts` 瘦身**：仅保留定时器管理、到期判断、通用冷却跟踪、`enqueueHeartbeatSession` 及 `runPeriodicBusinessTick` / `runJobById`。
+
+### 2.1 每个 job 改造前后触发条件逐项数值对照表
+
+| Job ID | 改造前（节拍 / 时刻 / 阈值 / 冷却） | 改造后（节拍 / 时刻 / 阈值 / 冷却） | 核验 |
+| --- | --- | --- | --- |
+| `ops.metrics_broadcast` | 每 `5_000 ms`；仅当 `wsHub.hasSubscribers('ops')`；无冷却 | 每 `5_000 ms`；`isDue: wsHub.hasSubscribers('ops')`；无冷却 | [x] 数值逐项一致 |
+| `ops.health_check` | 每 `config.heartbeatIntervalMs`（默认 `60_000 ms`）；`CPU >= 85% \|\| RAM >= 85% \|\| Disk >= 85%`；冷却 `15 * 60 * 1000 ms`（15 min） | 每 `config.heartbeatIntervalMs`（默认 `60_000 ms`）；`CPU/MEM/DISK_ALERT_PCT = 85`；`ALERT_COOLDOWN_MS = 15 * 60 * 1000 ms` | [x] 数值逐项一致 |
+| `memory.nightly_dreaming` | 10 分钟周期节拍（`600_000 ms`）；`hour === config.dreamHourLocal`（默认 `3`）；每日 1 次（`lastDreamDate !== today`） | 10 分钟周期节拍（`PERIODIC_TICK_INTERVAL_MS = 600_000 ms`）；`hour === dreamHourLocal`；每日 1 次（`lastDreamDate !== today`） | [x] 数值逐项一致 |
+| `memory.backup_watchdog` | 10 分钟周期节拍（`600_000 ms`）；每次 tick 执行 `backup.checkStaleBackupAndAlert()` | 10 分钟周期节拍（`600_000 ms`）；每次 tick 执行 `backup.checkStaleBackupAndAlert()` | [x] 数值逐项一致 |
+| `pet.daily_draft` | 10 分钟周期节拍（`600_000 ms`）；`hour >= 19` 且有未用切片（`limit: 1`）；每日 1 次（`lastPetDailyDate !== today`） | 10 分钟周期节拍（`600_000 ms`）；`hour >= 19` 且 `port.listSanitizedSnippets({ unusedOnly: true, limit: 1 }).length > 0`；每日 1 次（`lastPetDailyDate !== today`） | [x] 数值逐项一致 |
+| `runtime.heartbeat_checklist` | 10 分钟周期节拍（`600_000 ms`）；`fast_worker` 已配置且存在 `- [ ]` 项；冷却 `6 * 60 * 60 * 1000 ms`（6 h） | 10 分钟周期节拍（`600_000 ms`）；`isDue: fast_worker` 已配置且存在 `- [ ]` 项；调度核通用 `cooldownMs = 6 * 60 * 60 * 1000 ms`（6 h） | [x] 数值逐项一致 |
+
+- **验收自证**：
+  - `Select-String -Path "apps\brain\src\runtime\heartbeat.ts" -Pattern "pet|dream|ops|metrics|PetPersonaService|ws-hub|WsHub|backup|social"` → **0 匹配**。
+  - 全 6 项 job 等价探针（`HEARTBEAT_JOBS_EQUIVALENCE_OK`）实测通过：订阅门控指标推送、85% 越界告警与 15 分钟冷却、3:00 Dreaming 日去重、19:00 宠物日记触发、`HEARTBEAT.md` 6 小时冷却均与现状逐项一致。
+
+---
+
+## 3. 第 3 项：守卫白名单删减与自证（本提交）
+
+- 从 `scripts/boundaries.allowlist.json` 删除 **2 条**因本次改造彻底消除的 R4 例外，例外总数由 **15 → 13**（**0 新增、0 过期**，13/13 全命中）：
+  1. `AUDIT-2.2`：`apps/brain/src/runtime/heartbeat.ts` → `apps/brain/src/persona/pet.ts`（`heartbeat->pet`）
+  2. `EXTRA-8`：`apps/brain/src/runtime/heartbeat.ts` → `apps/brain/src/gateway/ws-hub.ts`（`heartbeat->ws-hub`）
+- 新增 6 个 job 文件与 `scheduler.ts` 均 **零新增跨层违规**（其中审计第 2 节 8 项中已累计消除 7 项，仅余 `AUDIT-2.1` `engine->pet`）。
+
+---
+
+## 4. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（99 files, 442 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `13/13` matched, 0 stale）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`，UI 产包哈希 `index-D1mykKb7.js` 逐字节无变化）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff 557de93 --stat -- apps/ui ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary/pet-boundary.ts apps/brain/src/persona/pet.ts apps/brain/src/brain.test.ts` — **0 行改动**。
