@@ -4,6 +4,7 @@ import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import type { SocialAdapter } from '../adapters/social.js';
+import type { WebAdapter } from '../adapters/web.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { BrainConfig } from '../config.js';
 import type { UploadService } from '../media/uploads.js';
@@ -26,6 +27,7 @@ export interface BrainAppDeps {
   hand: HandClientLike;
   notify: NotifyAdapter;
   social: SocialAdapter;
+  web: WebAdapter;
   approvals: ApprovalService;
   pet: PetPersonaService;
   opsPetBridge: OpsPetBridgeService;

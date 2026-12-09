@@ -33,6 +33,12 @@ export interface BrainConfig {
   mainMaxSteps: number;
   subagentMaxSteps: number;
   llmStepTimeoutMs: number;
+  webSearchProvider: string;
+  webSearchApiKey: string | null;
+  webSearchBaseUrl: string | null;
+  webFetchTimeoutMs: number;
+  webFetchMaxBytes: number;
+  webFetchMaxChars: number;
   uiDistDir: string | null;
 }
 
@@ -58,6 +64,17 @@ function parsePositiveMs(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 1000) return fallback;
   return Math.min(600_000, Math.floor(n));
+}
+
+function parseBoundedInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min) return fallback;
+  return Math.min(max, Math.floor(n));
 }
 
 export function loadEnvFile(filePath: string): void {
@@ -235,6 +252,31 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
       parseStepLimit(process.env.SUBAGENT_MAX_TURNS ?? process.env.SUBAGENT_MAX_STEPS, 50),
     llmStepTimeoutMs:
       overrides.llmStepTimeoutMs ?? parsePositiveMs(process.env.LLM_STEP_TIMEOUT_MS, 45_000),
+    webSearchProvider:
+      overrides.webSearchProvider ??
+      (process.env.WEB_SEARCH_PROVIDER?.trim().toLowerCase() || 'duckduckgo'),
+    webSearchApiKey:
+      overrides.webSearchApiKey !== undefined
+        ? overrides.webSearchApiKey
+        : normalizeSecretValue(
+            process.env.WEB_SEARCH_API_KEY ||
+              process.env.BRAVE_SEARCH_API_KEY ||
+              process.env.TAVILY_API_KEY ||
+              ''
+          ) || null,
+    webSearchBaseUrl:
+      overrides.webSearchBaseUrl !== undefined
+        ? overrides.webSearchBaseUrl
+        : (process.env.WEB_SEARCH_BASE_URL || process.env.SEARXNG_BASE_URL || '').trim() || null,
+    webFetchTimeoutMs:
+      overrides.webFetchTimeoutMs ??
+      parseBoundedInt(process.env.WEB_FETCH_TIMEOUT_MS, 12_000, 1_000, 30_000),
+    webFetchMaxBytes:
+      overrides.webFetchMaxBytes ??
+      parseBoundedInt(process.env.WEB_FETCH_MAX_BYTES, 1_048_576, 16_384, 5_242_880),
+    webFetchMaxChars:
+      overrides.webFetchMaxChars ??
+      parseBoundedInt(process.env.WEB_FETCH_MAX_CHARS, 16_000, 500, 32_000),
     uiDistDir: overrides.uiDistDir ?? (process.env.UI_DIST_DIR || null),
   };
 }

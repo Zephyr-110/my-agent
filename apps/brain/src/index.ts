@@ -6,6 +6,7 @@ import { HandClient, type HandClientLike } from './adapters/hand-client.js';
 import { LlmRouter } from './adapters/llm.js';
 import { NotifyAdapter } from './adapters/notify.js';
 import { SocialAdapter } from './adapters/social.js';
+import { WebAdapter } from './adapters/web.js';
 import { hmacSecretFingerprint } from './approval/hmac.js';
 import { ApprovalService } from './approval/service.js';
 import { PetCapabilityAdapter } from './boundary/pet-capability-adapter.js';
@@ -30,6 +31,7 @@ import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadc
 import { createOpsTools } from './ops/ops-tools.js';
 import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
+import { createOpsWebTools } from './ops/web-tools.js';
 import { PetPersonaService } from './persona/pet.js';
 import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
 import { createPetTools } from './persona/pet-tools.js';
@@ -63,6 +65,26 @@ export function bootstrapBrain(
   const llm = new LlmRouter(db, config);
   const notify = new NotifyAdapter(config);
   const social = new SocialAdapter(config);
+  const web = new WebAdapter(config, {
+    resolveSearchConfig: () => {
+      const saved = db.getAppSetting<{
+        provider?: string;
+        base_url?: string | null;
+        env_key_name?: string | null;
+      }>('web_search_provider');
+      if (!saved?.value) return null;
+      const envKeyName = saved.value.env_key_name?.trim();
+      const apiKey =
+        envKeyName && process.env[envKeyName]?.trim()
+          ? process.env[envKeyName]!.trim()
+          : undefined;
+      return {
+        ...(saved.value.provider ? { provider: saved.value.provider } : {}),
+        ...(saved.value.base_url !== undefined ? { baseUrl: saved.value.base_url } : {}),
+        ...(apiKey !== undefined ? { apiKey } : {}),
+      };
+    },
+  });
   const hand = customHand ?? new HandClient(config, db, wsHub);
   const approvals = new ApprovalService(db, wsHub, notify);
   approvals.registerExecutor(createEtckeeperApprovalExecutor(hand, config.handHmacSecret));
@@ -81,6 +103,7 @@ export function bootstrapBrain(
   runtime.registerTools([
     ...createBaseTools({ db, vault, llm, enableDailySanitizeFeed: true }),
     ...createOpsTools({ hand, approvals, opsPetBridge }),
+    ...createOpsWebTools({ web }),
     ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
   runtime.registerTurnHook(createPetTurnHook(pet));
@@ -128,6 +151,7 @@ export function bootstrapBrain(
     hand,
     notify,
     social,
+    web,
     approvals,
     pet,
     opsPetBridge,
