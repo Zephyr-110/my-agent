@@ -30,6 +30,7 @@ import {
   shouldOpenSidebarOnSwipe,
   type SwipePoint,
 } from './lib/mobileSwipe';
+import { getStoredOpsStateBgEnabled } from './lib/opsStateBackground';
 import {
   getStoredPetBackgroundId,
   isValidPetBackgroundId,
@@ -112,8 +113,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Pet-only switchable background (persisted in localStorage)
+  // Pet-only switchable background (persisted in localStorage + server sync)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
+  // Ops-only animated state background toggle (default ON; localStorage persisted per zero-backend freeze)
+  const [opsStateBgEnabled] = useState<boolean>(() => getStoredOpsStateBgEnabled());
 
   // Real-event turn state machine & avatar signals (zero client-side fake timers)
   const [pendingCount, setPendingCount] = useState(0);
@@ -875,6 +878,9 @@ export function App() {
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
                 sessionTurnAvatarState={sessionTurnAvatarState}
+                turnPhase={turnState.phase}
+                isSleeping={isSleeping}
+                opsStateBgEnabled={opsStateBgEnabled}
                 onUserMessageSent={handleUserMessageSent}
                 onActiveTaskDetected={handleActiveTaskDetected}
                 petBgId={petBgId}

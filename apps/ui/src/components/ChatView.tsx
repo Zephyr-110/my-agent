@@ -27,12 +27,17 @@ import {
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import {
+  OPS_STATE_BG_MANIFEST_URL,
+  OPS_STATE_BG_SCRIM_COLOR,
+} from '../lib/opsStateBackground';
+import {
   type OptimisticUserMessage,
   promoteOptimisticToPersisted,
   reconcileOptimisticWithPersisted,
 } from '../lib/optimisticMessages';
 import type { PetBackgroundId } from '../lib/petBackgrounds';
 import type { PetAvatarState } from '../lib/petState';
+import type { TurnPhase } from '../lib/turnStateMachine';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -46,6 +51,7 @@ import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
+import { StateBackgroundPlayer } from './StateBackgroundPlayer';
 
 interface ToolCallItem {
   tool: string;
@@ -90,6 +96,9 @@ interface ChatViewProps {
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
+  turnPhase?: TurnPhase;
+  isSleeping?: boolean;
+  opsStateBgEnabled?: boolean;
   onUserMessageSent?: () => void;
   onActiveTaskDetected?: (task: TaskDto | null, sessionId: string) => void;
   petBgId?: PetBackgroundId;
@@ -337,6 +346,9 @@ export function ChatView({
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
+  turnPhase = 'idle',
+  isSleeping = false,
+  opsStateBgEnabled = true,
   onUserMessageSent,
   onActiveTaskDetected,
   petBgId = 'default',
@@ -1333,6 +1345,16 @@ export function ChatView({
               isPetTheme={isPetTheme}
               isActiveSurface={isActive && currentMode === 'pet'}
               onMissingBackground={onMissingPetBg}
+            />
+          )}
+          {currentMode === 'main' && (
+            <StateBackgroundPlayer
+              manifestUrl={OPS_STATE_BG_MANIFEST_URL}
+              turnPhase={turnPhase}
+              isSleeping={isSleeping}
+              enabled={!isPetTheme && opsStateBgEnabled}
+              isActiveSurface={isActive && currentMode === 'main'}
+              scrimColor={OPS_STATE_BG_SCRIM_COLOR}
             />
           )}
 
