@@ -1465,3 +1465,61 @@ Scope: **纯前端改造（仅动 `apps/ui/**`、`docs/screenshots/**`、`WORKOR
 - **冻结路径零改动自证**：
   - `git diff 15c69a6 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/lib/petState.ts apps/ui/src/lib/stateBackgroundQueue.ts apps/ui/public/backgrounds/kuku/manifest.json "apps/ui/public/backgrounds/kuku/*.webm"` → **空（0 行改动）**。
   - `apps/ui/src/**` 全局搜索 `kuku`（忽略大小写）仅命中 `apps/ui/src/lib/opsStateBackground.ts` 第 6、9 行，播放器组件保持人格解耦。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（提醒分流 + 气泡分段 + 四向柔边 + 窄屏拉宽修护 + 清理 + UI_RULES）
+
+Baseline: `b90bcb9`  
+Scope: **纯前端批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`apps/brain/**`、`packages/shared/**`、`ops-hand/**`、状态机契约（`turnStateMachine.ts` / `petState.ts` / `stateBackgroundQueue.ts`）、视频资产与宠物主题色值均 **零改动**；动效语言冻结。
+
+---
+
+## 1. 逐项实施与提交记录
+
+1. **第 1 项 — 提醒去重 + 按类别与人格分流（commit `334990f`）**：
+   - 新增纯函数模块 `apps/ui/src/lib/approvalSummary.ts`（`122` 行 ≤ `250` 行上限）：`summarizePendingApprovals(ApprovalDto[])` 与 `getApprovalNavBadges`，将待审批严格按人格/风险分流——运维侧（酷酷：`ops_shell` / `L3`）产出「`N 项高危运维操作待审批`」+ `danger` 色阶；宠物侧（抠抠：`social_promo` / `social_reply` / `L2`）产出「`N 条社媒外发待确认`」+ `warning` 色阶（绝不出现「高危」与红色）；两侧并存时并列输出两组计数与文案，绝不混报总数。
+   - `App.tsx` 改存 `pendingApprovals: ApprovalDto[]`（总条数仍原样喂给 `turnStateMachine` 与休眠守卫，契约零改动）；删除顶栏右侧冗余红色「待审批」按钮及未用 `Bell` 导入，顶栏左胶囊成为唯一主动提醒条，文案与色阶读取 `approvalSummary`；左侧桌面导航与 `MobileSidebarDrawer`「审批」角标改为按侧并列角标（纯 L2 仅琥珀色，L2+L3 并列红/琥珀双角标）。
+   - `OpsLivingPanel.tsx` 审批卡改吃 `approvalSummary`，按酷酷/抠抠分列角标、色阶与独立说明行；待审草稿卡维持独立。
+2. **第 2 项 — 气泡分段粒度与流式前缀单测（commit `23b5916`）**：
+   - 将 `apps/ui/src/lib/markdownSegments.ts` 的 `isHeadingOnlyBlock` 扩展为 `isLeadInBlock`，新增两条单行引导块判定：① 纯加粗小标题（`/^\s*\*\*[^*\n]+\*\*[:：]?\s*$/` 且 `≤ 40` 字符）；② 单行非列表非引用、以中英文冒号结尾且 `≤ 45` 字符的引语。命中时仅延迟 `flush` 与紧随内容合并，绝不回改已完成段。
+   - 新增 `apps/ui/tests/markdownSegments.test.mjs`（并在 `apps/ui/package.json` 增加 `"test": "node --test tests/*.test.mjs"`），覆盖 `#` 标题、纯加粗标题+列表（含 `40/41` 边界）、短冒号引语+列表（含列表/引用/45/46 排除）、加粗标题+围栏代码块、逐字符全路径流式前缀不变性，**5/5 全绿**。
+3. **第 3 项 — 小窝舞台四向柔边（commit `b25fbe2`）**：
+   - 在 `apps/ui/src/components/StateBackgroundPlayer.tsx` 中为桌面分栏（`isSplitStage`）下的底层场景图启用四向柔边合成遮罩（垂直 `0%→22% / 78%→100%`、水平 `0%→10% / 90%→100%`，`maskComposite: 'intersect'` / `WebkitMaskComposite: 'source-in'`），底部可读性渐变由 `22%` 延长至 `32%`；完整保留 `isolation: isolate` 以保护视频层 `lighten` 混合；移动端 `chat-full` 与非对话 `panel` 原样不动。
+4. **第 4 项 — 右栏窄屏拉宽立即加载修护（commit `9cc10a6`）**：
+   - 将 `OpsLivingPanel.tsx` 的 `loadSummaries` 提至稳定 `useCallback`，在既有 `resize` 监听中追踪 `wasDesktopWideRef` 与 `metricsRef`：当视口从 `< 1024px` 跨入 `≥ 1024px` 且 `metrics === null` 时立即触发一次 `loadSummaries()`，消除最多 30 秒空白等待。
+5. **第 5 项 — 徽章内边距与 CSS 去重清理（commit `a7e0869`）**：
+   - 将 `OpsLivingPanel.tsx` 全部待审批 / 主机健康 / 待审草稿徽章的无效 `py-0.2` 统一改为 `py-0.5`（实测计算内边距 `2px`）。
+   - 将 `apps/ui/src/index.css` 中 `.assistant-bubble-streaming` 两处独立声明（原 L555 `border-color` 与 L941 `position: relative`）合并为一处（无中间覆盖规则，计算属性严格等价，`index.css` 净减 3 行至 `1084` 行）。
+   - **`.btn-danger-outline` / `.btn-icon` 保留说明**：经核查，二者在 `index.css` 中属于统一按钮族的「共享组选择器打底（L332 触摸与过渡、L495 `:disabled`、L509 `[data-loading]`、L521 移动端 40px 触达）+ 独立变体声明（L413/L431）+ `[data-theme='ops']` 覆写（L479/L486）」结构，与 `.btn-primary`/`.btn-secondary`/`.btn-approve`/`.btn-danger` 完全同构；强行拆出组选择器会复制 7 组公共规则且引入级联顺序风险，故按工单要求原样保留。
+6. **第 6 项 — `apps/ui/UI_RULES.md` 落地（commit `a9543c6`）**：
+   - 新建 `apps/ui/UI_RULES.md`，明确新建组件 `≤ 350` 行、新建 `lib` 模块 `≤ 250` 行、领域子目录归属（`components/{chat,pet,ops,settings}/`）、禁向 `index.css` 新增业务类、禁组件内新写 `transition-duration`/`cubic-bezier` 字面量、语义色仅用变量禁硬编码 hex、双人格分流原则，以及 9 个超标豁免文件登记基线（只许减、单次提交净增 `≤ +30` 行）。
+
+---
+
+## 2. 实机浏览器自动化验证与五项全绿证据
+
+### 2.1 无头 Chromium 实测结果（`verify-batch.mjs` 全通）
+- **第 1 项（桌面 `1440×900` + 移动 `390×844` 四态实测）**：
+  - `0 条`：无红点、无「高危」、无顶栏右侧按钮、右栏「暂无待审批操作」；
+  - `纯 L2（2 条社媒外发）`：全站提醒区（顶栏 / 侧栏 / 右栏）**0 处「高危」字样、0 处红色警示**，顶栏左胶囊 `warning` 色阶显示 `2 条社媒外发待确认`，侧栏仅琥珀色角标 `2`，右栏审批卡 `抠抠 2`；
+  - `纯 L3（1 项运维 Shell）`：顶栏左胶囊 `danger` 色阶显示 `1 项高危运维操作待审批`，侧栏红色角标 `1`，右栏审批卡 `酷酷 1`；
+  - `L2 + L3 混合`：顶栏左胶囊并列显示 `1 项高危运维操作待审批 · 2 条社媒外发待确认`，侧栏并列红 `1` + 琥珀 `2` 双角标，右栏审批卡分两行呈现（草稿卡独立）；点击顶栏胶囊正常跳转 `/approvals`。
+- **第 3 项（三档桌面 + 移动实拍核验）**：
+  - `1280×800`、`1440×900`（`125%` 缩放）、`1920×1080` 下计算样式均为 `isolation: isolate`、`maskComposite: source-in`（`intersect`）、四向渐隐（`22%/78%` + `10%/90%`）与 `32%` 底渐变；肉眼复核截图四边无硬切线、角色脚底地毯无裁切；`390×844` 移动端保持原垂直遮罩零退化。
+- **第 4 项（窄屏拉宽耗时实测）**：
+  - `900×800` 刷新进入对话页时 `/api/ops/metrics` 请求数为 `0`；拉宽至 `1440×900` 后右栏指标与草稿数在 **`46ms`**（`< 1000ms`）内完成填充。
+- **第 5 项（徽章与流式气泡计算样式实测）**：
+  - `OpsLivingPanel` 徽章计算内边距 `paddingTop: 2px` / `paddingBottom: 2px`，`100%` 与 `125%` 缩放下文字居中；`.assistant-bubble-streaming` 计算属性 `position: relative`、`borderTopColor: rgba(34, 211, 238, 0.36)` 与合并前完全一致。
+
+### 2.2 全仓五项 + 前端单测全绿与冻结自证
+- `pnpm check:boundaries`：**PASS**（117 files, 520 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 44 files, 0 warnings, 0 errors）
+- `pnpm --filter @my-agent/ui test`：**PASS**（`node --test tests/*.test.mjs`, **5/5**）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结自证**：
+  - `git diff b90bcb9 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/lib/petState.ts apps/ui/src/lib/stateBackgroundQueue.ts apps/ui/public/backgrounds/kuku` → **空（0 行改动）**。
+  - 宠物主题 CSS 块（`apps/ui/src/index.css` L1–L125）与基线 `b90bcb9` 逐字节 SHA-256 校验完全一致：`5bbc3fd6a6710245a8656f76a01b25cf8e9bb4ee75149d07a4ede3edb93ad71a`。
