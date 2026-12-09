@@ -1,0 +1,166 @@
+{
+  "description": "Registered legacy R4 cross-layer imports in apps/brain/src. R1/R2/R3 accept zero exceptions. Remove entries here as decoupling batches eliminate them.",
+  "exceptions": [
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/runtime/engine.ts",
+      "target": "apps/brain/src/persona/pet.ts",
+      "auditRef": "AUDIT-2.1",
+      "reason": "Legacy runtime engine directly invokes Pet persona prompt & draft helpers (engine->pet); to be decoupled behind persona port."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/runtime/heartbeat.ts",
+      "target": "apps/brain/src/persona/pet.ts",
+      "auditRef": "AUDIT-2.2",
+      "reason": "Legacy heartbeat scheduler directly triggers Pet daily drafts (heartbeat->pet); to be decoupled via event/job port."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/memory/db.ts",
+      "auditRef": "AUDIT-2.3",
+      "reason": "Legacy Pet persona directly reads/writes SQLite db (pet->db); to be isolated behind repository interface."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/memory/vault.ts",
+      "auditRef": "AUDIT-2.4",
+      "reason": "Legacy Pet persona directly imports VaultManager (pet->vault); to be isolated behind read-only public memory port."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/approval/service.ts",
+      "auditRef": "AUDIT-2.5",
+      "reason": "Legacy Pet persona directly queues approvals on ApprovalService (pet->approval); to be decoupled behind approval port."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/adapters/social.ts",
+      "auditRef": "AUDIT-2.6",
+      "reason": "Legacy Pet persona directly imports SocialAdapter (pet->social); to be decoupled behind publishing port."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/approval/service.ts",
+      "target": "apps/brain/src/adapters/hand-client.ts",
+      "auditRef": "AUDIT-2.7",
+      "reason": "Legacy ApprovalService directly references HandClient (approval->hand); to be decoupled behind execution callback."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/approval/service.ts",
+      "target": "apps/brain/src/adapters/social.ts",
+      "auditRef": "AUDIT-2.8",
+      "reason": "Legacy ApprovalService directly publishes via SocialAdapter (approval->social); to be decoupled behind action dispatcher."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/adapters/llm.ts",
+      "auditRef": "EXTRA-1",
+      "reason": "Report-outside finding: Pet persona directly imports LlmRouter adapter (pet->llm)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/gateway/ws-hub.ts",
+      "auditRef": "EXTRA-2",
+      "reason": "Report-outside finding: Pet persona directly broadcasts over gateway WsHub (pet->ws-hub)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/persona/pet.ts",
+      "target": "apps/brain/src/memory/sanitizer.ts",
+      "auditRef": "EXTRA-3",
+      "reason": "Report-outside finding: Pet persona directly imports objective boundary probe from memory/sanitizer (pet->sanitizer)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/approval/service.ts",
+      "target": "apps/brain/src/adapters/notify.ts",
+      "auditRef": "EXTRA-4",
+      "reason": "Report-outside finding: ApprovalService directly imports NotifyService adapter (approval->notify)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/approval/service.ts",
+      "target": "apps/brain/src/gateway/ws-hub.ts",
+      "auditRef": "EXTRA-5",
+      "reason": "Report-outside finding: ApprovalService directly broadcasts over gateway WsHub (approval->ws-hub)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/approval/service.ts",
+      "target": "apps/brain/src/memory/db.ts",
+      "auditRef": "EXTRA-6",
+      "reason": "Report-outside finding: ApprovalService directly depends on concrete SQLite AgentDatabase (approval->db)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/runtime/engine.ts",
+      "target": "apps/brain/src/gateway/ws-hub.ts",
+      "auditRef": "EXTRA-7",
+      "reason": "Report-outside finding: RuntimeEngine directly broadcasts over gateway WsHub (runtime->gateway)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/runtime/heartbeat.ts",
+      "target": "apps/brain/src/gateway/ws-hub.ts",
+      "auditRef": "EXTRA-8",
+      "reason": "Report-outside finding: Heartbeat directly broadcasts metrics over gateway WsHub (runtime->gateway)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/adapters/hand-client.ts",
+      "target": "apps/brain/src/gateway/ws-hub.ts",
+      "auditRef": "EXTRA-9",
+      "reason": "Report-outside finding: HandClient adapter streams shell output directly into gateway WsHub (adapters->gateway)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/adapters/hand-client.ts",
+      "target": "apps/brain/src/memory/db.ts",
+      "auditRef": "EXTRA-10",
+      "reason": "Report-outside finding: HandClient adapter writes audit rows directly to memory/db (adapters->memory)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/adapters/llm.ts",
+      "target": "apps/brain/src/memory/db.ts",
+      "auditRef": "EXTRA-11",
+      "reason": "Report-outside finding: LlmRouter adapter directly queries/updates memory/db provider tables (adapters->memory)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/memory/backup.ts",
+      "target": "apps/brain/src/adapters/notify.ts",
+      "auditRef": "EXTRA-12",
+      "reason": "Report-outside finding: BackupService directly triggers NotifyService adapter on failures (memory->adapters)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/memory/compaction.ts",
+      "target": "apps/brain/src/adapters/llm.ts",
+      "auditRef": "EXTRA-13",
+      "reason": "Report-outside finding: Compaction directly invokes LlmRouter adapter (memory->adapters)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/memory/dreaming.ts",
+      "target": "apps/brain/src/adapters/llm.ts",
+      "auditRef": "EXTRA-14",
+      "reason": "Report-outside finding: Nightly dreaming directly invokes LlmRouter adapter (memory->adapters)."
+    },
+    {
+      "rule": "R4",
+      "file": "apps/brain/src/memory/sanitizer.ts",
+      "target": "apps/brain/src/adapters/llm.ts",
+      "auditRef": "EXTRA-15",
+      "reason": "Report-outside finding: Sanitization gate directly invokes LlmRouter adapter for abstraction (memory->adapters)."
+    }
+  ]
+}

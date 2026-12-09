@@ -12,7 +12,8 @@
     "build:brain": "pnpm --filter @my-agent/brain build",
     "build:ui": "pnpm --filter @my-agent/ui build",
     "typecheck": "pnpm --filter @my-agent/shared typecheck && pnpm --filter @my-agent/brain typecheck && pnpm --filter @my-agent/ui typecheck",
-    "test": "pnpm --filter @my-agent/shared test && pnpm --filter @my-agent/brain test"
+    "test": "pnpm --filter @my-agent/shared test && pnpm --filter @my-agent/brain test",
+    "check:boundaries": "node scripts/check-boundaries.mjs"
   },
   "devEngines": {
     "packageManager": {
