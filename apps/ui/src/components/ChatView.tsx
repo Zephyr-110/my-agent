@@ -375,10 +375,38 @@ export function ChatView({
   const [pendingAttachments, setPendingAttachments] = useState<PendingComposerAttachment[]>([]);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
+  // Tracks IDs of non-streamed brand-new assistant messages eligible for bubble entrance animation (never set for history)
+  const [animatedMsgIds, setAnimatedMsgIds] = useState<Set<string>>(() => new Set());
 
   const streamDraftRef = useRef('');
+  const pendingDeltaRef = useRef('');
+  const deltaRafRef = useRef<number | null>(null);
+  const hadLiveStreamRef = useRef(false);
   const activeIdRef = useRef(activeId);
   const optimisticSeqRef = useRef(0);
+
+  const resetPendingDelta = useCallback(() => {
+    pendingDeltaRef.current = '';
+    if (deltaRafRef.current !== null) {
+      window.cancelAnimationFrame(deltaRafRef.current);
+      deltaRafRef.current = null;
+    }
+  }, []);
+
+  const flushPendingDelta = useCallback(() => {
+    if (deltaRafRef.current !== null) {
+      window.cancelAnimationFrame(deltaRafRef.current);
+      deltaRafRef.current = null;
+    }
+    const chunk = pendingDeltaRef.current;
+    if (!chunk) return;
+    pendingDeltaRef.current = '';
+    setStreamDraft((prev) => {
+      const next = prev + chunk;
+      streamDraftRef.current = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     activeIdRef.current = activeId;
@@ -442,6 +470,10 @@ export function ChatView({
     const urls = previewUrlsRef.current;
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (deltaRafRef.current !== null) {
+        window.cancelAnimationFrame(deltaRafRef.current);
+        deltaRafRef.current = null;
+      }
       for (const u of urls) {
         URL.revokeObjectURL(u);
       }
@@ -460,16 +492,36 @@ export function ChatView({
       if (!sid) return;
       const data = await api.getSessionMessages(sid, 30);
       if (activeIdRef.current !== sid) return;
+      const wasStreamingLive = hadLiveStreamRef.current;
       if (options.replace) {
         setMessages(data.messages);
         setHasMore(data.messages.length >= 30);
       } else {
-        setMessages((prev) => mergeSessionMessages(prev, data.messages));
+        setMessages((prev) => {
+          const prevIds = new Set(prev.map((m) => m.id));
+          const merged = mergeSessionMessages(prev, data.messages);
+          // Only animate brand-new non-streamed assistant replies (streamed bubbles already entered live)
+          if (!wasStreamingLive) {
+            const newlyArrivedAssistantIds = data.messages
+              .filter((m) => m.role !== 'user' && !prevIds.has(m.id))
+              .map((m) => m.id);
+            if (newlyArrivedAssistantIds.length > 0) {
+              setAnimatedMsgIds((old) => {
+                const next = new Set(old);
+                for (const id of newlyArrivedAssistantIds) next.add(id);
+                return next;
+              });
+            }
+          }
+          return merged;
+        });
       }
       setOptimisticMessages((prev) => reconcileOptimisticWithPersisted(prev, data.messages, sid));
       setTasks(data.tasks);
       setSessionApprovals(data.approvals);
       if (options.clearLive !== false) {
+        resetPendingDelta();
+        hadLiveStreamRef.current = false;
         streamDraftRef.current = '';
         setStreamDraft('');
         setLiveInterimNotes([]);
@@ -477,7 +529,7 @@ export function ChatView({
         setLiveShell(null);
       }
     },
-    []
+    [resetPendingDelta]
   );
 
   useEffect(() => {
@@ -538,6 +590,9 @@ export function ChatView({
         setTasks(data.tasks);
         setSessionApprovals(data.approvals);
         setHasMore(data.messages.length >= 30);
+        setAnimatedMsgIds(new Set());
+        resetPendingDelta();
+        hadLiveStreamRef.current = false;
         streamDraftRef.current = '';
         setStreamDraft('');
         setLiveInterimNotes([]);
@@ -551,7 +606,7 @@ export function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [activeId]);
+  }, [activeId, resetPendingDelta]);
 
   const activeSession = sessions.find((s) => s.id === activeId);
   const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
@@ -575,17 +630,23 @@ export function ChatView({
   useEffect(() => {
     return subscribeWs((event) => {
       if (event.type === 'chat.delta' && event.payload.session_id === activeId) {
-        setStreamDraft((prev) => {
-          const next = prev + event.payload.delta_text;
-          streamDraftRef.current = next;
-          return next;
-        });
+        hadLiveStreamRef.current = true;
+        const isFirstChunk = !streamDraftRef.current && !pendingDeltaRef.current;
+        pendingDeltaRef.current += event.payload.delta_text;
+        if (isFirstChunk) {
+          flushPendingDelta();
+        } else if (deltaRafRef.current === null) {
+          deltaRafRef.current = window.requestAnimationFrame(flushPendingDelta);
+        }
       } else if (event.type === 'chat.tool_call' && event.payload.session_id === activeId) {
-        if (event.payload.status === 'started' && streamDraftRef.current.trim()) {
-          const captured = streamDraftRef.current.trim();
-          streamDraftRef.current = '';
-          setStreamDraft('');
-          setLiveInterimNotes((prev) => [...prev, captured]);
+        if (event.payload.status === 'started') {
+          const combined = (streamDraftRef.current + pendingDeltaRef.current).trim();
+          resetPendingDelta();
+          if (combined) {
+            streamDraftRef.current = '';
+            setStreamDraft('');
+            setLiveInterimNotes((prev) => [...prev, combined]);
+          }
         }
         setLiveTools((prev) => {
           const incoming: ToolCallItem = {
@@ -637,7 +698,7 @@ export function ChatView({
         }
       }
     });
-  }, [activeId, reloadSessionData, subscribeWs]);
+  }, [activeId, flushPendingDelta, reloadSessionData, resetPendingDelta, subscribeWs]);
 
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
   const isLoading = loadingInitial || loadingMessages;
@@ -985,6 +1046,8 @@ export function ChatView({
       }
       setPendingAttachments([]);
     }
+    resetPendingDelta();
+    hadLiveStreamRef.current = false;
     streamDraftRef.current = '';
     setStreamDraft('');
     setLiveInterimNotes([]);
@@ -1072,6 +1135,8 @@ export function ChatView({
 
   const handleContinueTask = async (taskId: string) => {
     setContinuingId(taskId);
+    resetPendingDelta();
+    hadLiveStreamRef.current = false;
     streamDraftRef.current = '';
     setStreamDraft('');
     setLiveInterimNotes([]);
@@ -1339,6 +1404,7 @@ export function ChatView({
                 {!isLoading &&
                   messages.map((m, msgIndex) => {
                     const isUser = m.role === 'user';
+                    const isNewlyAnimated = animatedMsgIds.has(m.id);
                     const isLatestAssistant = msgIndex === messages.length - 1 && !isUser;
                     const msgAvatarState: PetAvatarState =
                       isLatestAssistant &&
@@ -1364,7 +1430,11 @@ export function ChatView({
                             className="mt-1"
                           />
                           <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
-                            <div className="w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2">
+                            <div
+                              className={`w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2 ${
+                                isNewlyAnimated ? 'bubble-enter' : ''
+                              }`}
+                            >
                               <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold text-[var(--text-primary)]">
                                   后台分身回报
@@ -1451,7 +1521,11 @@ export function ChatView({
                               </>
                             )}
 
-                            <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3">
+                            <div
+                              className={`max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 ${
+                                isNewlyAnimated ? 'bubble-enter' : ''
+                              }`}
+                            >
                               <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
                                 <span className="font-semibold text-[var(--text-secondary)]">
                                   {m.role === 'system'
@@ -1514,7 +1588,11 @@ export function ChatView({
                             </>
                           )}
 
-                          <SegmentedBubbles content={m.content} onNavigate={onNavigatePath} />
+                          <SegmentedBubbles
+                            content={m.content}
+                            onNavigate={onNavigatePath}
+                            animateEntrance={isNewlyAnimated}
+                          />
 
                           {/* Always-visible Assistant Action Bar once below the last bubble */}
                           <div className="flex items-center gap-1 px-1">
@@ -1553,7 +1631,7 @@ export function ChatView({
                         )}
                         {opt.content.trim().length > 0 && (
                           <div
-                            className={`max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
+                            className={`user-bubble-confirm max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
                               isFailed
                                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
                                 : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
@@ -1697,7 +1775,7 @@ export function ChatView({
                   liveInterimNotes.length === 0 && (
                     <div
                       data-live-turn-avatar={sessionTurnAvatarState}
-                      className="flex items-start gap-2.5 py-0.5"
+                      className="bubble-enter flex items-start gap-2.5 py-0.5"
                     >
                       <PetAvatar variant="hero" size="sm" state={sessionTurnAvatarState} />
                     </div>
@@ -1743,7 +1821,7 @@ export function ChatView({
 
                       {streamDraft &&
                         (activeSession?.kind === 'subagent' ? (
-                          <div className="max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                          <div className="bubble-enter assistant-bubble-streaming max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
                             <SegmentedMarkdown
                               content={streamDraft}
                               onNavigate={onNavigatePath}
@@ -1755,6 +1833,7 @@ export function ChatView({
                             content={streamDraft}
                             onNavigate={onNavigatePath}
                             streaming
+                            animateEntrance
                           />
                         ))}
                     </div>

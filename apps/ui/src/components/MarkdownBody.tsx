@@ -16,6 +16,8 @@ interface SegmentedMarkdownProps {
   className?: string;
   onNavigate?: (path: string) => void;
   streaming?: boolean;
+  animateEntrance?: boolean;
+  staggerMs?: number;
 }
 
 const CODE_FENCE_LINE_RE = /^\s{0,3}(`{3,}|~{3,})/m;
@@ -207,22 +209,14 @@ const MemoMarkdownSegment = memo(function MarkdownSegment({
   segment,
   className,
   onNavigate,
-  isStreamingTail,
 }: {
   segment: string;
   className?: string;
   onNavigate?: (path: string) => void;
-  isStreamingTail: boolean;
 }) {
   return (
     <div className="md-segment">
       <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
-      {isStreamingTail && (
-        <span
-          aria-hidden="true"
-          className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1.5 animate-pulse rounded-[var(--radius-pill)]"
-        />
-      )}
     </div>
   );
 });
@@ -258,7 +252,6 @@ export function SegmentedMarkdown({
           segment={seg}
           className={className}
           onNavigate={onNavigate}
-          isStreamingTail={streaming && idx === segments.length - 1}
         />
       ))}
     </div>
@@ -271,12 +264,16 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
   onNavigate,
   isFirst,
   isStreamingTail,
+  animateEntrance = false,
+  enterDelayMs = 0,
 }: {
   segment: string;
   className?: string;
   onNavigate?: (path: string) => void;
   isFirst: boolean;
   isStreamingTail: boolean;
+  animateEntrance?: boolean;
+  enterDelayMs?: number;
 }) {
   const wideSegment = hasFencedCodeBlock(segment);
   return (
@@ -286,15 +283,12 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
         wideSegment ? 'w-full' : ''
       } ${isFirst ? 'assistant-bubble-first' : ''} ${
         isStreamingTail ? 'assistant-bubble-streaming' : ''
-      }`}
+      } ${animateEntrance ? 'bubble-enter' : ''}`}
+      style={
+        animateEntrance && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined
+      }
     >
       <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
-      {isStreamingTail && (
-        <span
-          aria-hidden="true"
-          className="inline-block w-1.5 h-3.5 bg-[var(--primary)] mt-1.5 animate-pulse rounded-[var(--radius-pill)]"
-        />
-      )}
     </div>
   );
 });
@@ -309,8 +303,11 @@ export function SegmentedBubbles({
   className = '',
   onNavigate,
   streaming = false,
+  animateEntrance = false,
+  staggerMs = 55,
 }: SegmentedMarkdownProps) {
   const segments = useMemo(() => splitMarkdownSegments(content), [content]);
+  const shouldAnimate = animateEntrance || streaming;
 
   if (segments.length === 0) {
     if (!streaming) return null;
@@ -318,7 +315,7 @@ export function SegmentedBubbles({
       <div className="w-full min-w-0 flex flex-col items-start gap-2">
         <div
           data-assistant-bubble="true"
-          className="assistant-bubble assistant-bubble-first assistant-bubble-streaming px-4 py-3"
+          className="assistant-bubble assistant-bubble-first assistant-bubble-streaming bubble-enter px-4 py-3"
         >
           <span
             aria-hidden="true"
@@ -339,6 +336,8 @@ export function SegmentedBubbles({
           onNavigate={onNavigate}
           isFirst={idx === 0}
           isStreamingTail={streaming && idx === segments.length - 1}
+          animateEntrance={shouldAnimate}
+          enterDelayMs={!streaming && shouldAnimate ? Math.min(idx * staggerMs, 220) : 0}
         />
       ))}
     </div>
