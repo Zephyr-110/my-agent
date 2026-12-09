@@ -986,3 +986,42 @@ Scope: **纯结构隔离改造，零功能变化、零消毒规则变更、零�
 - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
 - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
 - **冻结核查**：`git diff 30f6bae --stat -- apps/ui ops-hand apps/brain/src/memory/sanitizer.ts apps/brain/src/brain.test.ts packages/shared/src/index.test.ts` — **0 行改动**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 4 批：审批执行器注册制 + 守卫删减）
+
+Baseline: `cffb230`  
+Scope: **纯结构改造，零功能变化、零协议变更、零数据库变更**；`apps/ui/**`、`ops-hand/**`、`packages/shared/**`、`apps/brain/src/memory/sanitizer.ts`、`apps/brain/src/boundary/pet-boundary.ts`、`apps/brain/src/persona/pet.ts` 与所有测试文件均 **零改动**。
+
+---
+
+## 0. 第 0 步：`approval/service.ts` 现状分支全量盘点与执行器契约冻结
+
+通读 `apps/brain/src/approval/service.ts`（L1–L266）后的逐条分支盘点：
+
+### 0.1 通用底座管道（保留在 `ApprovalService`）
+
+| 环节 | 位置 | 使用依赖 | 副作用与事件 | 保留理由（底座通用依赖） |
+| --- | --- | --- | --- | --- |
+| 建单 `createPending` | L43–L89 | `db`、`wsHub`、`notify` | `db.createApproval` 落库；`wsHub.broadcast('approval.created')`；`notify.send` 按 L2/L3 优先级发审批提醒 | `db` 承担审批表通用持久化；`wsHub` 承担通用建单事件广播；`notify` 承担所有 L2/L3 待审批通用推送——三者不认识任何业务领域，属审批管道底座能力 |
+| 决策落库 `decide`（前置） | L91–L133 | `db` +（可选）执行器 `computeParamsSha256` | 校验 `PENDING` 状态、合并 `editedPayload`、必要时重算 `paramsSha256`、`db.updateApprovalDecision` 落库（`APPROVED`/`EDITED`/`REJECTED`） | 通用状态机与落库逻辑，参数摘要计算交由匹配执行器的可选钩子完成 |
+| 驳回分支 `decision === 'reject'` | L136–L147 | `resumeHandler` | 若挂有 `task_id`，异步调用 `resumeHandler({ approved: false, reason })`；返回 `{ approval: updated }` | 通用任务恢复回调，不依赖具体领域 |
+| 未匹配兜底（无执行器，如无特殊负载的 `other`） | L230–L239 | `resumeHandler` | 若挂有 `task_id`，异步调用 `resumeHandler({ approved: true, finalPayload })`；返回 `{ approval: updated }`（无 `execution` 字段） | 查无执行器时的现行兜底行为，改造后原样照抄保留 |
+
+### 0.2 批准后领域执行分支逐条盘点（全部迁出为独立执行器）
+
+| 分支 / 类别 | 现行触发条件（行号） | 批准后调用目标 | 实际依赖 | 副作用、返回值与任务恢复 | 搬家后归属执行器与路径 |
+| --- | --- | --- | --- | --- | --- |
+| 运维 Shell (`ops_shell` / `shell.exec`) | `existing.category === 'ops_shell'` 且 `action !== 'backup.etckeeper'`（L113–118, L150–185, L242–265） | 挂任务时调 `resumeHandler` 透传一次性 HMAC token；独立单时调 `hand.execShell` | `hand` (`HandClientLike`)、`hmac` (`computeParamsSha256`, `signApprovalToken`)、`config.handHmacSecret`、`makeId` | 落库前重算 `params_sha256`；签发 60s 一次性 HMAC token；挂任务返 `{ resumed_task_id }` 并恢复任务，独立单调 `hand.execShell`（内部写审计日志与 `ops.shell_output`）返 `{ hand_response }` | 运维侧：`apps/brain/src/ops/shell-approval-executor.ts`（共用 `apps/brain/src/ops/ops-params.ts`） |
+| 运维 `/etc` 快照回滚 (`backup.etckeeper`) | `payload.action === 'backup.etckeeper'`（注：`gateway/app.ts:706` 建单时 `category` 填 `'ops_shell'`，L113 同时兼容任意 `category` 带 `action === 'backup.etckeeper'`）（L113–118, L150–185, L253–259） | 挂任务时调 `resumeHandler` 透传一次性 HMAC token；独立单时调 `hand.etckeeper` | `hand` (`HandClientLike`)、`hmac` (`computeParamsSha256`, `signApprovalToken`)、`config.handHmacSecret`、`makeId` | 落库前重算 `params_sha256`；签发 60s 一次性 HMAC token（`action: 'backup.etckeeper'`）；挂任务返 `{ resumed_task_id }`，独立单调 `hand.etckeeper` 返 `{ hand_response }` | 运维侧：`apps/brain/src/ops/etckeeper-approval-executor.ts`（共用 `apps/brain/src/ops/ops-params.ts`） |
+| 社媒发布 (`social_promo` / `social_reply` / 含 `post_id`) | `existing.category === 'social_promo' \|\| existing.category === 'social_reply' \|\| typeof finalPayload.post_id === 'string'`（L188–228） | `social.publish` +（若有 `post_id`）`db.updateSocialPost` +（若有 `task_id`）`resumeHandler` | `social` (`SocialAdapter`)、`db.updateSocialPost`（窄仓库接口 `SocialPostStatusRepository`）、`nowMs` | 调用 `social.publish`；更新 `social_posts` 为 `PUBLISHED`/`FAILED` 及 `external_id`/`published_at`；若挂任务调用 `resumeHandler` 附加 `publish_result`；返 `{ social_publish }` | 社媒侧：`apps/brain/src/social/social-approval-executor.ts`（独立于 `persona/`，不污染宠物隔离层） |
+
+### 0.3 冻结版执行器接口与注册表设计（brain 内部 `apps/brain/src/approval/executor.ts`，不动 `packages/shared`）
+- `ApprovalExecutor`：
+  - `id: string`、`categories: readonly ApprovalCategory[]`
+  - `matches?(approval: ApprovalDto, finalPayload: Record<string, unknown>): boolean`（用于同类别内精细区分，如 `ops_shell` 下的 `backup.etckeeper` vs `shell.exec`，以及带 `post_id` 的兜底匹配）
+  - `computeParamsSha256?(finalPayload: Record<string, unknown>, approval: ApprovalDto): string | null`（落库前按需重算参数摘要，使 `approval/service.ts` 彻底摆脱 `./hmac.js`）
+  - `execute(ctx: ApprovalExecutionContext): Promise<ApprovalExecutionResult>`
+- `ApprovalExecutorRegistry`：`register(executor)`、`resolve(approval, finalPayload)`、`listByCategory(category)`。
+- 原则确认：本接口仅限 brain 内部审批管道与执行器装配使用，**无需改动 `packages/shared`**。
