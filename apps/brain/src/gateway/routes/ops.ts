@@ -6,6 +6,7 @@ import {
   ReviewPetDraftBodySchema,
 } from '@my-agent/shared';
 import { computeParamsSha256 } from '../../approval/hmac.js';
+import { runNightlyDreaming } from '../../memory/dreaming.js';
 import type { BrainAppDeps } from '../auth-helpers.js';
 
 export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
@@ -157,5 +158,16 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
       );
     }
     return c.json({ ok: true, data: updated });
+  });
+
+  // --- 2.4d Nightly Memory Consolidation & Ops Backup ---
+  app.post('/api/ops/trigger-dream', async (c) => {
+    const result = await runNightlyDreaming({
+      db: deps.db,
+      vault: deps.vault,
+      llm: deps.llm,
+      backup: deps.backup,
+    });
+    return c.json({ ok: true, data: result });
   });
 }

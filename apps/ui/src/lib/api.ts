@@ -486,7 +486,7 @@ export const api = {
     mediaCleaned: number;
     summary: string;
   }> {
-    return request('/api/pet/trigger-dream', { method: 'POST' });
+    return request('/api/ops/trigger-dream', { method: 'POST' });
   },
 
   getModelSettings(): Promise<{

@@ -1,6 +1,5 @@
 import type { Hono } from 'hono';
 import { type SocialPlatform, TriggerDailyBodySchema } from '@my-agent/shared';
-import { runNightlyDreaming } from '../../memory/dreaming.js';
 import type { BrainAppDeps } from '../auth-helpers.js';
 
 export function registerPetRoutes(app: Hono, deps: BrainAppDeps): void {
@@ -63,15 +62,5 @@ export function registerPetRoutes(app: Hono, deps: BrainAppDeps): void {
       replyToId: body.reply_to_id,
     });
     return c.json({ ok: true, data: result }, 201);
-  });
-
-  app.post('/api/pet/trigger-dream', async (c) => {
-    const result = await runNightlyDreaming({
-      db: deps.db,
-      vault: deps.vault,
-      llm: deps.llm,
-      backup: deps.backup,
-    });
-    return c.json({ ok: true, data: result });
   });
 }
