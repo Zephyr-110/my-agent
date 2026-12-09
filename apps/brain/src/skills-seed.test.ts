@@ -11,7 +11,9 @@ const EXPECTED_OPS_SEED_FILES = [
   'ops-release-rollout.md',
 ];
 
-describe('Item 3: Ops runbook skill templates & non-overwriting startup seeding', () => {
+const EXPECTED_PET_SKILL_FILES = ['pet-daily-vibe.md', 'pet-promo-roast.md'];
+
+describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting startup seeding', () => {
   const cleanups: Array<() => void> = [];
 
   afterEach(() => {
@@ -20,11 +22,13 @@ describe('Item 3: Ops runbook skill templates & non-overwriting startup seeding'
     }
   });
 
-  it('seeds all 3 ops skill templates into an empty skills directory on startup and preserves Kuku edits on restart', () => {
+  it('splits skills physically into skills/ops and skills/pet, seeds ops only into ops/, preserves edits on restart, and passes pet daily draft regression', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-seed-skills-'));
     cleanups.push(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
     const skillsDir = path.join(tmpDir, 'skills');
+    const opsSkillsDir = path.join(skillsDir, 'ops');
+    const petSkillsDir = path.join(skillsDir, 'pet');
     const sharedOverrides = {
       dataDir: tmpDir,
       dbPath: path.join(tmpDir, 'agent.db'),
@@ -32,19 +36,29 @@ describe('Item 3: Ops runbook skill templates & non-overwriting startup seeding'
       skillsDir,
       mediaTmpDir: path.join(tmpDir, 'media_tmp'),
       uploadsDir: path.join(tmpDir, 'uploads'),
+      outboxDir: path.join(tmpDir, 'outbox'),
       backupDir: path.join(tmpDir, 'backups'),
       brainEnvPath: path.join(tmpDir, 'brain.env'),
       masterToken: 'seed-test-token',
       handHmacSecret: 'seed-test-hmac',
     };
 
-    // 1. First boot against empty skills dir -> all 3 ops seeds are written
+    // 1. First boot against empty skills dir -> ops seeds strictly under skills/ops/, pet skills strictly under skills/pet/
     const boot1 = bootstrapBrain(sharedOverrides);
     try {
-      const filesAfterBoot1 = fs.readdirSync(skillsDir).sort();
+      // Flat skillsDir root must contain NO .md files (only ops/ and pet/ subdirs)
+      const rootMdFiles = fs
+        .readdirSync(skillsDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith('.md'));
+      expect(rootMdFiles).toEqual([]);
+
+      const opsFiles = fs.readdirSync(opsSkillsDir).sort();
+      const petFiles = fs.readdirSync(petSkillsDir).sort();
+      expect(opsFiles).toEqual(EXPECTED_OPS_SEED_FILES);
+      expect(petFiles).toEqual(EXPECTED_PET_SKILL_FILES);
+
       for (const expectedFile of EXPECTED_OPS_SEED_FILES) {
-        expect(filesAfterBoot1).toContain(expectedFile);
-        const content = fs.readFileSync(path.join(skillsDir, expectedFile), 'utf8');
+        const content = fs.readFileSync(path.join(opsSkillsDir, expectedFile), 'utf8');
         expect(content).toContain('mode: ops');
         expect(content).toContain('## 适用场景');
         expect(content).toContain('## 步骤');
@@ -52,30 +66,56 @@ describe('Item 3: Ops runbook skill templates & non-overwriting startup seeding'
         expect(content).toContain('## 已知坑');
       }
 
-      const opsSkills = boot1.skills.getEnabledSkills('ops');
-      expect(opsSkills.map((s) => s.file_name).sort()).toEqual(EXPECTED_OPS_SEED_FILES);
+      // Pet skills content migrated verbatim into skills/pet/
+      const vibeRaw = fs.readFileSync(path.join(petSkillsDir, 'pet-daily-vibe.md'), 'utf8');
+      expect(vibeRaw).toContain('# 宠物日常切片写作指令');
+      expect(vibeRaw).toContain('mode: pet_social');
+      const promoRaw = fs.readFileSync(path.join(petSkillsDir, 'pet-promo-roast.md'), 'utf8');
+      expect(promoRaw).toContain('# 宣传兼吐槽主人软广指令');
+      expect(promoRaw).toContain('mode: pet_social');
 
-      // Ops runbooks must NEVER leak into Pet persona system prompt
+      // SkillRegistry persona isolation
+      const opsSkills = boot1.skills.getEnabledSkillsForPersona('ops');
+      const petSkills = boot1.skills.getEnabledSkillsForPersona('pet');
+      expect(opsSkills.map((s) => s.file_name).sort()).toEqual(EXPECTED_OPS_SEED_FILES);
+      expect(opsSkills.every((s) => s.path.startsWith('skills/ops/'))).toBe(true);
+      expect(petSkills.map((s) => s.file_name).sort()).toEqual(EXPECTED_PET_SKILL_FILES);
+      expect(petSkills.every((s) => s.path.startsWith('skills/pet/'))).toBe(true);
+
+      // Pet prompt sees ONLY pet skills, NEVER ops runbook names
       const petPrompt = boot1.pet.buildPetSystemPrompt();
+      expect(petPrompt).toContain('pet-daily-vibe');
+      expect(petPrompt).toContain('pet-promo-roast');
       expect(petPrompt).not.toContain('ops-hand-connectivity');
       expect(petPrompt).not.toContain('ops-release-rollout');
       expect(petPrompt).not.toContain('ops-l3-etckeeper');
+
+      // Pet daily draft regression check
+      boot1.db.addPetSnippet({
+        sourceRef: 'test:regression',
+        content: '今天服务器稳如老狗，铲屎官早早收工喝了杯热美式。',
+      });
+      const draft = await boot1.pet.draftDailyPost({ platform: 'x', autoPublish: false });
+      expect(draft.post.status).toBe('DRAFT');
+      expect(draft.post.content.length).toBeGreaterThan(10);
+      expect(draft.review.review_status).toBe('PENDING_OPS_REVIEW');
+      expect(draft.approval?.risk_level).toBe('L2');
     } finally {
       boot1.heartbeat.stop();
       boot1.db.close();
     }
 
-    // 2. Simulate Kuku editing one seeded file + removing another file
-    const editedFile = path.join(skillsDir, 'ops-hand-connectivity.md');
+    // 2. Simulate Kuku editing one ops skill + removing another
+    const editedFile = path.join(opsSkillsDir, 'ops-hand-connectivity.md');
     const customMarker = '\n<!-- KUKU_CUSTOM_EDIT_2026_12_09 -->\n- 主机实测备注：已确认权限基线。\n';
     const editedContent = `${fs.readFileSync(editedFile, 'utf8')}${customMarker}`;
     fs.writeFileSync(editedFile, editedContent, 'utf8');
 
-    const deletedFile = path.join(skillsDir, 'ops-l3-etckeeper.md');
+    const deletedFile = path.join(opsSkillsDir, 'ops-l3-etckeeper.md');
     fs.unlinkSync(deletedFile);
     expect(fs.existsSync(deletedFile)).toBe(false);
 
-    // 3. Second boot (restart) -> edited file MUST NOT be overwritten; missing file IS re-seeded
+    // 3. Restart -> edited file preserved verbatim; missing ops file re-seeded into skills/ops/
     const boot2 = bootstrapBrain(sharedOverrides);
     try {
       expect(fs.readFileSync(editedFile, 'utf8')).toBe(editedContent);
@@ -84,6 +124,51 @@ describe('Item 3: Ops runbook skill templates & non-overwriting startup seeding'
     } finally {
       boot2.heartbeat.stop();
       boot2.db.close();
+    }
+  });
+
+  it('migrates legacy flat skills/*.md into skills/ops and skills/pet on startup without overwriting custom edits', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-legacy-skills-'));
+    cleanups.push(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+    const skillsDir = path.join(tmpDir, 'skills');
+    fs.mkdirSync(skillsDir, { recursive: true });
+
+    const customPet = `---\nname: pet-daily-vibe\ndescription: 自定义宠物文案\nmode: pet_social\nenabled: true\n---\n\n# 自定义宠物口癖\n保留这段自定义改写。\n`;
+    const customOps = `---\nname: ops-hand-connectivity\ndescription: 自定义运维笔记\nmode: ops\nenabled: true\n---\n\n# 自定义连通笔记\n保留酷酷主机备注。\n`;
+    fs.writeFileSync(path.join(skillsDir, 'pet-daily-vibe.md'), customPet, 'utf8');
+    fs.writeFileSync(path.join(skillsDir, 'ops-hand-connectivity.md'), customOps, 'utf8');
+
+    const ctx = bootstrapBrain({
+      dataDir: tmpDir,
+      dbPath: path.join(tmpDir, 'agent.db'),
+      memoriesDir: path.join(tmpDir, 'memories'),
+      skillsDir,
+      mediaTmpDir: path.join(tmpDir, 'media_tmp'),
+      uploadsDir: path.join(tmpDir, 'uploads'),
+      outboxDir: path.join(tmpDir, 'outbox'),
+      backupDir: path.join(tmpDir, 'backups'),
+      brainEnvPath: path.join(tmpDir, 'brain.env'),
+      masterToken: 'mig-token',
+      handHmacSecret: 'mig-hmac',
+    });
+    try {
+      // Legacy flat files migrated to persona subdirs with edits intact
+      expect(fs.existsSync(path.join(skillsDir, 'pet-daily-vibe.md'))).toBe(false);
+      expect(fs.existsSync(path.join(skillsDir, 'ops-hand-connectivity.md'))).toBe(false);
+      expect(fs.readFileSync(path.join(skillsDir, 'pet', 'pet-daily-vibe.md'), 'utf8')).toBe(
+        customPet
+      );
+      expect(
+        fs.readFileSync(path.join(skillsDir, 'ops', 'ops-hand-connectivity.md'), 'utf8')
+      ).toBe(customOps);
+      // Remaining default pet + seeded ops files also present in their respective dirs
+      expect(fs.existsSync(path.join(skillsDir, 'pet', 'pet-promo-roast.md'))).toBe(true);
+      expect(fs.existsSync(path.join(skillsDir, 'ops', 'ops-release-rollout.md'))).toBe(true);
+      expect(fs.existsSync(path.join(skillsDir, 'ops', 'ops-l3-etckeeper.md'))).toBe(true);
+    } finally {
+      ctx.heartbeat.stop();
+      ctx.db.close();
     }
   });
 

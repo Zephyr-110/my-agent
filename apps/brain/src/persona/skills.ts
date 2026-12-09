@@ -2,25 +2,50 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SkillMeta } from '@my-agent/shared';
 
+export type SkillPersona = 'ops' | 'pet';
+
 export interface LoadedSkill extends SkillMeta {
+  persona: SkillPersona;
+  title: string;
   body: string;
+  absPath: string;
 }
 
-function parseFrontmatter(raw: string, fileName: string): {
+function extractSkillTitle(body: string, fallbackName: string): string {
+  for (const rawLine of body.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('#')) {
+      const heading = trimmed.replace(/^#+\s*/, '').trim();
+      if (heading) return heading.slice(0, 100);
+    }
+    break;
+  }
+  return fallbackName;
+}
+
+function parseFrontmatter(
+  raw: string,
+  fileName: string,
+  defaultMode: string
+): {
   meta: Omit<SkillMeta, 'file_name' | 'path'>;
+  title: string;
   body: string;
 } {
   const fallbackName = fileName.replace(/\.md$/i, '');
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!match) {
+    const body = raw.trim();
     return {
       meta: {
         name: fallbackName,
         description: '',
-        mode: 'pet_social',
+        mode: defaultMode,
         enabled: true,
       },
-      body: raw.trim(),
+      title: extractSkillTitle(body, fallbackName),
+      body,
     };
   }
 
@@ -38,48 +63,89 @@ function parseFrontmatter(raw: string, fileName: string): {
     map[k] = v;
   }
 
+  const name = map.name || fallbackName;
   return {
     meta: {
-      name: map.name || fallbackName,
+      name,
       description: map.description || '',
-      mode: map.mode || 'pet_social',
+      mode: map.mode || defaultMode,
       enabled: map.enabled === undefined ? true : map.enabled.toLowerCase() === 'true',
     },
+    title: map.title || extractSkillTitle(body, name),
     body,
   };
 }
 
+/**
+ * Persona-isolated SkillRegistry backed by physical subdirectories `skills/ops/` and `skills/pet/`.
+ * Persona queries (`loadForPersona` / `getEnabledSkillsForPersona`) scan ONLY that persona's directory.
+ */
 export class SkillRegistry {
-  constructor(private readonly skillsDir: string) {}
+  public readonly opsSkillsDir: string;
+  public readonly petSkillsDir: string;
 
-  listSkills(): SkillMeta[] {
-    return this.loadAll().map(({ body: _b, ...meta }) => meta);
+  constructor(
+    private readonly skillsDir: string,
+    opts: { opsSkillsDir?: string; petSkillsDir?: string } = {}
+  ) {
+    this.opsSkillsDir = opts.opsSkillsDir ?? path.join(this.skillsDir, 'ops');
+    this.petSkillsDir = opts.petSkillsDir ?? path.join(this.skillsDir, 'pet');
   }
 
-  loadAll(): LoadedSkill[] {
-    if (!fs.existsSync(this.skillsDir)) return [];
+  getPersonaDir(persona: SkillPersona): string {
+    return persona === 'ops' ? this.opsSkillsDir : this.petSkillsDir;
+  }
+
+  loadForPersona(persona: SkillPersona): LoadedSkill[] {
+    const dir = this.getPersonaDir(persona);
+    if (!fs.existsSync(dir)) return [];
     const entries = fs
-      .readdirSync(this.skillsDir, { withFileTypes: true })
+      .readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.md'))
       .sort((a, b) => a.name.localeCompare(b.name));
 
+    const defaultMode = persona === 'ops' ? 'ops' : 'pet_social';
     const out: LoadedSkill[] = [];
     for (const entry of entries) {
-      const abs = path.join(this.skillsDir, entry.name);
-      const raw = fs.readFileSync(abs, 'utf8');
-      const { meta, body } = parseFrontmatter(raw, entry.name);
+      const absPath = path.join(dir, entry.name);
+      const raw = fs.readFileSync(absPath, 'utf8');
+      const { meta, title, body } = parseFrontmatter(raw, entry.name, defaultMode);
       out.push({
         file_name: entry.name,
-        path: `skills/${entry.name}`,
+        path: `skills/${persona}/${entry.name}`,
+        persona,
+        title,
         ...meta,
         body,
+        absPath,
       });
     }
     return out;
   }
 
+  listSkills(persona?: SkillPersona): SkillMeta[] {
+    const loaded = persona ? this.loadForPersona(persona) : this.loadAll();
+    return loaded.map(({ body: _b, persona: _p, title: _t, absPath: _a, ...meta }) => meta);
+  }
+
+  loadAll(): LoadedSkill[] {
+    return [...this.loadForPersona('ops'), ...this.loadForPersona('pet')];
+  }
+
+  getEnabledSkillsForPersona(persona: SkillPersona): LoadedSkill[] {
+    return this.loadForPersona(persona).filter((s) => s.enabled);
+  }
+
   getEnabledSkills(mode?: string): LoadedSkill[] {
-    return this.loadAll().filter((s) => s.enabled && (!mode || s.mode === mode || s.mode === 'all'));
+    if (mode === 'pet_social' || mode === 'pet') {
+      return this.getEnabledSkillsForPersona('pet');
+    }
+    if (mode === 'ops') {
+      return this.getEnabledSkillsForPersona('ops');
+    }
+    return this.loadAll().filter(
+      (s) => s.enabled && (!mode || s.mode === mode || s.mode === 'all')
+    );
   }
 
   setSkillEnabled(nameOrFile: string, enabled: boolean): SkillMeta {
@@ -88,14 +154,15 @@ export class SkillRegistry {
       (s) =>
         s.name === nameOrFile ||
         s.file_name === nameOrFile ||
-        s.file_name === `${nameOrFile}.md`
+        s.file_name === `${nameOrFile}.md` ||
+        s.path === nameOrFile ||
+        s.path === `skills/${nameOrFile}`
     );
     if (!target) {
       throw new Error(`Skill "${nameOrFile}" not found`);
     }
 
-    const abs = path.join(this.skillsDir, target.file_name);
-    const raw = fs.readFileSync(abs, 'utf8');
+    const raw = fs.readFileSync(target.absPath, 'utf8');
     let updated: string;
 
     if (/^---\r?\n[\s\S]*?\r?\n---/.test(raw)) {
@@ -108,9 +175,11 @@ export class SkillRegistry {
       updated = `---\nname: ${target.name}\ndescription: ${target.description}\nmode: ${target.mode}\nenabled: ${enabled}\n---\n\n${raw}`;
     }
 
-    fs.writeFileSync(abs, updated, 'utf8');
-    const reloaded = this.loadAll().find((s) => s.file_name === target.file_name)!;
-    const { body: _b, ...meta } = reloaded;
+    fs.writeFileSync(target.absPath, updated, 'utf8');
+    const reloaded = this.loadForPersona(target.persona).find(
+      (s) => s.file_name === target.file_name
+    )!;
+    const { body: _b, persona: _p, title: _t, absPath: _a, ...meta } = reloaded;
     return meta;
   }
 }

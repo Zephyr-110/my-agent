@@ -153,7 +153,7 @@ const DEFAULT_MEMORY_FILES: Record<string, string> = {
 `,
 };
 
-const DEFAULT_SKILLS: Record<string, string> = {
+const DEFAULT_PET_SKILLS: Record<string, string> = {
   'pet-daily-vibe.md': `---
 name: pet-daily-vibe
 description: 将脱敏后的主机日常切片写成有活人感的电子宠物动态
@@ -184,12 +184,30 @@ enabled: true
 `,
 };
 
+function inferLegacySkillPersona(fileName: string, rawContent: string): 'ops' | 'pet' {
+  const fmMatch = rawContent.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (fmMatch?.[1]) {
+    const modeMatch = fmMatch[1].match(/^mode\s*:\s*['"]?([a-zA-Z0-9_-]+)['"]?/m);
+    const mode = modeMatch?.[1]?.trim().toLowerCase();
+    if (mode === 'ops') return 'ops';
+    if (mode === 'pet_social' || mode === 'pet') return 'pet';
+  }
+  return fileName.toLowerCase().startsWith('ops-') ? 'ops' : 'pet';
+}
+
 export class VaultManager {
+  public readonly opsSkillsDir: string;
+  public readonly petSkillsDir: string;
+
   constructor(
     public readonly memoriesDir: string,
     public readonly skillsDir: string,
-    public readonly mediaTmpDir: string
-  ) {}
+    public readonly mediaTmpDir: string,
+    opts: { opsSkillsDir?: string; petSkillsDir?: string } = {}
+  ) {
+    this.opsSkillsDir = opts.opsSkillsDir ?? path.join(this.skillsDir, 'ops');
+    this.petSkillsDir = opts.petSkillsDir ?? path.join(this.skillsDir, 'pet');
+  }
 
   ensureInitialized(): void {
     fs.mkdirSync(this.memoriesDir, { recursive: true });
@@ -199,6 +217,8 @@ export class VaultManager {
     fs.mkdirSync(path.join(this.memoriesDir, 'persona'), { recursive: true });
     fs.mkdirSync(path.join(this.memoriesDir, 'profile'), { recursive: true });
     fs.mkdirSync(this.skillsDir, { recursive: true });
+    fs.mkdirSync(this.opsSkillsDir, { recursive: true });
+    fs.mkdirSync(this.petSkillsDir, { recursive: true });
     fs.mkdirSync(this.mediaTmpDir, { recursive: true });
 
     for (const [rel, content] of Object.entries(DEFAULT_MEMORY_FILES)) {
@@ -209,10 +229,35 @@ export class VaultManager {
       }
     }
 
-    for (const [fileName, content] of Object.entries(DEFAULT_SKILLS)) {
-      const full = path.join(this.skillsDir, fileName);
+    // One-time non-overwriting migration of legacy flat skills/*.md into skills/{ops,pet}/
+    this.migrateLegacyFlatSkills();
+
+    for (const [fileName, content] of Object.entries(DEFAULT_PET_SKILLS)) {
+      const full = path.join(this.petSkillsDir, fileName);
       if (!fs.existsSync(full)) {
         fs.writeFileSync(full, content, 'utf8');
+      }
+    }
+  }
+
+  private migrateLegacyFlatSkills(): void {
+    if (!fs.existsSync(this.skillsDir)) return;
+    const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+      const srcAbs = path.join(this.skillsDir, entry.name);
+      let raw = '';
+      try {
+        raw = fs.readFileSync(srcAbs, 'utf8');
+      } catch {
+        continue;
+      }
+      const persona = inferLegacySkillPersona(entry.name, raw);
+      const targetDir = persona === 'ops' ? this.opsSkillsDir : this.petSkillsDir;
+      const destAbs = path.join(targetDir, entry.name);
+      if (!fs.existsSync(destAbs)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.renameSync(srcAbs, destAbs);
       }
     }
   }

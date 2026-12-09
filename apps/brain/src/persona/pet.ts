@@ -41,7 +41,7 @@ export class PetPersonaService {
             .join('\n')
         : '（脱敏素材池暂无新切片）';
 
-    const enabledSkills = this.skills.getEnabledSkills('pet_social');
+    const enabledSkills = this.skills.getEnabledSkillsForPersona('pet');
     const skillsSection =
       enabledSkills.length > 0
         ? enabledSkills

@@ -11,6 +11,8 @@ export interface BrainConfig {
   dbPath: string;
   memoriesDir: string;
   skillsDir: string;
+  opsSkillsDir: string;
+  petSkillsDir: string;
   seedSkillsDir: string;
   mediaTmpDir: string;
   uploadsDir: string;
@@ -223,6 +225,14 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     dbPath: overrides.dbPath ?? (process.env.AGENT_DB_PATH || path.join(dataDir, 'agent.db')),
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
     skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),
+    opsSkillsDir:
+      overrides.opsSkillsDir ??
+      (process.env.OPS_SKILLS_DIR?.trim() ||
+        path.join(overrides.skillsDir ?? path.join(dataDir, 'skills'), 'ops')),
+    petSkillsDir:
+      overrides.petSkillsDir ??
+      (process.env.PET_SKILLS_DIR?.trim() ||
+        path.join(overrides.skillsDir ?? path.join(dataDir, 'skills'), 'pet')),
     seedSkillsDir: overrides.seedSkillsDir ?? resolveDefaultSeedSkillsDir(),
     mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
     uploadsDir:

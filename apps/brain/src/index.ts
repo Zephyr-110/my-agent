@@ -61,12 +61,18 @@ export function bootstrapBrain(
 ): BrainRuntimeContext {
   const config = loadConfig(overrides);
   const db = new AgentDatabase(config.dbPath);
-  const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir);
+  const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir, {
+    opsSkillsDir: config.opsSkillsDir,
+    petSkillsDir: config.petSkillsDir,
+  });
   vault.ensureInitialized();
-  seedSkillsFromDir(config.seedSkillsDir, config.skillsDir);
+  seedSkillsFromDir(config.seedSkillsDir, config.opsSkillsDir);
   db.ensureDefaultSessions();
 
-  const skills = new SkillRegistry(config.skillsDir);
+  const skills = new SkillRegistry(config.skillsDir, {
+    opsSkillsDir: config.opsSkillsDir,
+    petSkillsDir: config.petSkillsDir,
+  });
   const wsHub = new WsHub();
   const llm = new LlmRouter(db, config);
   const notify = new NotifyAdapter(config);
