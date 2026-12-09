@@ -2035,9 +2035,6 @@ export function ChatView({
                       /shell 命令
                     </button>
                   )}
-                  <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline truncate">
-                    Enter 发送 · Shift+Enter 换行
-                  </span>
                 </div>
 
                 {/* Solid Primary Send Button */}
