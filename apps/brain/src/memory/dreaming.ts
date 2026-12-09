@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
-import { sanitizeOpsEventForPet } from './sanitizer.js';
 import type { VaultManager } from './vault.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
@@ -106,7 +106,7 @@ export async function runNightlyDreaming(params: {
     }
 
     for (const rawSlice of petSlices) {
-      const gate = await sanitizeOpsEventForPet({
+      const gate = await crossPetSanitizationGate({
         rawText: rawSlice,
         sensitivity: 'auto',
         publicBoundaryDoc: publicBoundary,

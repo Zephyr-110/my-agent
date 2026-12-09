@@ -14,6 +14,8 @@
  *       - memory/**   -> adapters/** | gateway/** | runtime/** | persona/** | approval/** | media/**
  *     Legacy violations are registered in scripts/boundaries.allowlist.json; any new cross-layer
  *     import outside the allowlist fails CI immediately.
+ *   R5 (zero exceptions): ONLY apps/brain/src/boundary/pet-boundary.ts may import
+ *     apps/brain/src/memory/sanitizer.ts (frozen unit tests *.test.ts excluded).
  */
 
 import fs from 'node:fs';
@@ -246,6 +248,22 @@ function evaluateRules(fromRel, specifier, targetRel) {
     }
   }
 
+  // R5 (zero exceptions): ONLY apps/brain/src/boundary/pet-boundary.ts may import
+  // apps/brain/src/memory/sanitizer.ts (frozen unit tests *.test.ts excluded).
+  if (
+    targetRel === 'apps/brain/src/memory/sanitizer.ts' &&
+    fromRel !== 'apps/brain/src/boundary/pet-boundary.ts' &&
+    fromRel !== 'apps/brain/src/memory/sanitizer.ts' &&
+    !fromRel.endsWith('.test.ts')
+  ) {
+    return {
+      rule: 'R5',
+      allowlistEligible: false,
+      message:
+        'Only apps/brain/src/boundary/pet-boundary.ts may import apps/brain/src/memory/sanitizer.ts (unified sanitization gate)',
+    };
+  }
+
   // R4: apps/brain/src/** cross-layer direct coupling (allowlist-enforced)
   if (fromRel.startsWith('apps/brain/src/') && targetRel && targetRel.startsWith('apps/brain/src/')) {
     const srcLayer = getBrainLayer(fromRel);
@@ -340,7 +358,7 @@ function main() {
 
   console.log(
     `[check:boundaries] PASS — scanned ${filesScanned} files (${importsScanned} imports), ` +
-      `0 violations (R1/R2/R3: 0; R4 allowlisted legacy exceptions matched: ${allowlist.size - staleAllowlist.length}/${allowlist.size}).`
+      `0 violations (R1/R2/R3/R5: 0; R4 allowlisted legacy exceptions matched: ${allowlist.size - staleAllowlist.length}/${allowlist.size}).`
   );
 
   if (staleAllowlist.length > 0) {

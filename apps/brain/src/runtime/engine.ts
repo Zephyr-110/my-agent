@@ -8,10 +8,10 @@ import type { NotifyAdapter } from '../adapters/notify.js';
 import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
+import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { UploadService } from '../media/uploads.js';
 import { maybeCompactSession } from '../memory/compaction.js';
 import type { AgentDatabase, TaskRecord } from '../memory/db.js';
-import { sanitizeOpsEventForPet } from '../memory/sanitizer.js';
 import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import { AsyncSemaphore } from '../utils/id.js';
@@ -864,7 +864,7 @@ export class RuntimeEngine {
             finalText.length > 20
           ) {
             const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-            const gate = await sanitizeOpsEventForPet({
+            const gate = await crossPetSanitizationGate({
               rawText: `${task.goal} -> ${finalText.slice(0, 140)}`,
               sensitivity: 'auto',
               publicBoundaryDoc: boundaryDoc,
@@ -1618,7 +1618,7 @@ export class RuntimeEngine {
         if (lastBullet) {
           const cleanLine = lastBullet.replace(/^-\s*(\[[^\]]+\]\s*)?/, '').trim();
           const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-          const gate = await sanitizeOpsEventForPet({
+          const gate = await crossPetSanitizationGate({
             rawText: cleanLine,
             sensitivity: 'auto',
             publicBoundaryDoc: boundaryDoc,

@@ -923,3 +923,66 @@ Scope: **纯结构隔离改造，零功能变化、零消毒规则变更、零�
 - 因此将**底座适配实现类**与**唯一消毒边界模块**统一落位在脑侧独立边界层 `apps/brain/src/boundary/`：
   - `apps/brain/src/boundary/pet-capability-adapter.ts`（`PetCapabilityPort` 实现类，由 `apps/brain/src/index.ts` 装配并注入 `PetPersonaService`）；
   - `apps/brain/src/boundary/pet-boundary.ts`（全仓唯一合法 `import memory/sanitizer` 的跨界入口，受新规则 **R5** 零例外保护）。
+
+---
+
+## 1. 第 1 项：端口接口与底座实现类落地（commit `ea8b981`）
+
+- 新增纯 TypeScript 接口文件 `packages/shared/src/pet/port.ts`（零运行时代码，编译产物 `dist/pet/port.js` 仅 `export {};`），通过 `packages/shared/src/pet/index.ts` 与 `packages/shared/src/index.ts` 以 `export type *` 对外暴露；既有 83 项运行时导出零改名、零删除。
+- 新增脑侧实现类 `apps/brain/src/boundary/pet-capability-adapter.ts`（`PetCapabilityAdapter implements PetCapabilityPort`），由底座持有 `db`、`vault`、`approvals`、`wsHub`，逐一实现冻结清单全部 8 项能力：
+  - `listSanitizedSnippets` 在实现类内部强制经消毒门清洗每条 `content`（实测直接插入含 `10.0.0.42` 与 `sk-proj-...` 的原始片段后，经端口读出为 `Host [REDACTED_IP] key [REDACTED_KEY]`）；
+  - `createDraftPost` 锁死 `status: 'DRAFT'`，`requestDraftApproval` 锁死 `category: 'social_promo' | 'social_reply'` 与 `riskLevel: 'L2'`，`readPublicMemoryPrompt`/`readFreelanceCard` 锁死 `petMode: true`。
+- 提交时宠物仍走旧路径，五项全套校验全绿（shared 3/3、brain 17/17）。
+
+---
+
+## 2. 第 2 项：宠物切换至 `PetCapabilityPort`（commit `e7fd449`）
+
+- `apps/brain/src/persona/pet.ts` 构造函数改为 `(port: PetCapabilityPort, skills: SkillRegistry, llm: LlmRouter)`，彻底删除对 `AgentDatabase`、`VaultManager`、`ApprovalService`、`SocialAdapter`、`WsHub` 与 `memory/sanitizer` 的 import 与字段持有（含删除死代码 `void this._social;`）。
+- 唯一保留的跨层直接依赖为 `LlmRouter`（`EXTRA-1`，第 0 步确认保留用于 `pet_social` 文案生成）；`SkillRegistry` 为 `persona/` 同层依赖。
+- 装配点 `apps/brain/src/index.ts`（`bootstrapBrain`）先实例化 `new PetCapabilityAdapter(db, vault, approvals, wsHub)`，再注入 `new PetPersonaService(petCapabilityPort, skills, llm)`；`engine.ts`、`heartbeat.ts`、`gateway/app.ts` 对 `pet` 的调用方式零变化。
+- 验收：`Select-String -Path "apps\brain\src\persona\pet.ts" -Pattern "from ['\"].*(db|vault|approval|social|ws-hub|sanitizer)"` → **0 匹配**；五项全套校验全绿，守卫同步报告 6 条 `pet.ts` 存量例外失效。
+
+---
+
+## 3. 第 3 项：消毒门统一入口 + R5 守卫收紧 + 例外删减（本提交）
+
+新建唯一边界模块 `apps/brain/src/boundary/pet-boundary.ts`，对外提供 `crossPetSanitizationGate`（Ops → Pet 消毒门）、`probePetDraftBoundary`（Pet → Ops 客观边界探针）与 `sanitizePetText`（宠物文本清洗），内部唯一调用 `apps/brain/src/memory/sanitizer.ts`（`sanitizer.ts` 本体零改动）。
+
+### 3.1 全部消毒调用点改造前后对照
+
+| 调用方 | 改造前（直连 `memory/sanitizer`） | 改造后（统一经 `boundary/pet-boundary`） |
+| --- | --- | --- |
+| `apps/brain/src/runtime/engine.ts:867`（任务完成摘要入池） | `sanitizeOpsEventForPet(...)` | `crossPetSanitizationGate(...)` |
+| `apps/brain/src/runtime/engine.ts:1621`（`write_memory` 写 `daily/` 入池） | `sanitizeOpsEventForPet(...)` | `crossPetSanitizationGate(...)` |
+| `apps/brain/src/runtime/ops-pet-bridge.ts:51, 109`（每日记事投递 + AI 审稿探针） | `sanitizeOpsEventForPet(...)` + `probeDraftAgainstPublicBoundary(...)` | `crossPetSanitizationGate(...)` + `probePetDraftBoundary(...)` |
+| `apps/brain/src/memory/dreaming.ts:109`（夜间 L4 Dreaming 切片入池） | `sanitizeOpsEventForPet(...)` | `crossPetSanitizationGate(...)` |
+| `apps/brain/src/boundary/pet-capability-adapter.ts`（原 `persona/pet.ts` 宠物侧清洗与探针） | `sanitizeForPet(...)` + `probeDraftAgainstPublicBoundary(...)` | `sanitizePetText(...)` + `probePetDraftBoundary(...)` |
+| `apps/brain/src/brain.test.ts:22`（`sanitizer.ts` 单元测试本体） | `import { sanitizeForPet } from './memory/sanitizer.js'` | **一字未改**（冻结测试文件，R5 排除 `*.test.ts`） |
+
+### 3.2 新增守卫规则 R5 与自证过程
+- 在 `scripts/check-boundaries.mjs` 新增 **R5（零例外，优先于 R4 判定）**：全仓非测试源码中仅允许 `apps/brain/src/boundary/pet-boundary.ts` 导入 `apps/brain/src/memory/sanitizer.ts`。
+- **R5 自证**：临时在 `apps/brain/src/memory/dreaming.ts:6` 注入 `import { sanitizeForPet } from './sanitizer.js';` → `pnpm check:boundaries` 立即以退出码 `1` 报错：
+  `[R5] apps/brain/src/memory/dreaming.ts:6 -> './sanitizer.js' (resolved: apps/brain/src/memory/sanitizer.ts)`；
+  撤回后重跑恢复 `PASS`（退出码 `0`）。
+- **全仓 grep 自证**：非测试生产文件中匹配 `from ['"].*sanitizer` 仅剩 **1 处**——`apps/brain/src/boundary/pet-boundary.ts:6`。
+
+### 3.3 白名单例外条数变化（23 → 17，零新增）
+从 `scripts/boundaries.allowlist.json` 删除 **6 条**已彻底消除的 `persona/pet.ts` 越界记录（4 条审计清单 + 2 条本批顺带消除的报告外条目）：
+1. `AUDIT-2.3`：`persona/pet.ts` → `memory/db.ts`（已迁入 `PetCapabilityPort`）
+2. `AUDIT-2.4`：`persona/pet.ts` → `memory/vault.ts`（已迁入 `PetCapabilityPort`）
+3. `AUDIT-2.5`：`persona/pet.ts` → `approval/service.ts`（已迁入 `PetCapabilityPort`）
+4. `AUDIT-2.6`：`persona/pet.ts` → `adapters/social.ts`（死代码已删除）
+5. `EXTRA-2`：`persona/pet.ts` → `gateway/ws-hub.ts`（`pet.draft_submitted` 广播已收拢进 `PetCapabilityAdapter.submitDraftToOpsReview`）
+6. `EXTRA-3`：`persona/pet.ts` → `memory/sanitizer.ts`（探针与文本清洗已收拢进 `PetCapabilityAdapter` → `pet-boundary.ts`）
+
+---
+
+## 4. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（87 files, 412 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `17/17` matched, 0 stale）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`，UI 产包哈希 `index-D1mykKb7.js` 逐字节无变化）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，测试文件零改动，使用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff 30f6bae --stat -- apps/ui ops-hand apps/brain/src/memory/sanitizer.ts apps/brain/src/brain.test.ts packages/shared/src/index.test.ts` — **0 行改动**。

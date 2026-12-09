@@ -4,11 +4,11 @@ import type {
   PetDraftReviewStatus,
 } from '@my-agent/shared';
 import type { LlmRouter } from '../adapters/llm.js';
-import type { AgentDatabase } from '../memory/db.js';
 import {
-  probeDraftAgainstPublicBoundary,
-  sanitizeOpsEventForPet,
-} from '../memory/sanitizer.js';
+  crossPetSanitizationGate,
+  probePetDraftBoundary,
+} from '../boundary/pet-boundary.js';
+import type { AgentDatabase } from '../memory/db.js';
 import type { VaultManager } from '../memory/vault.js';
 import { todayDateString } from '../utils/id.js';
 
@@ -48,7 +48,7 @@ export class OpsPetBridgeService {
     }
 
     const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-    const gate = await sanitizeOpsEventForPet({
+    const gate = await crossPetSanitizationGate({
       rawText: cleanRaw,
       sensitivity: input.sensitivity ?? 'auto',
       publicBoundaryDoc: boundaryDoc,
@@ -106,7 +106,7 @@ export class OpsPetBridgeService {
     if (!existing) return null;
 
     const boundary = this.vault.readPublicBoundaryDoc();
-    const probe = probeDraftAgainstPublicBoundary(existing.content, boundary.content);
+    const probe = probePetDraftBoundary(existing.content, boundary.content);
 
     // Objective probe ALWAYS has veto power even if LLM thinks a draft looks fine
     if (!probe.clean) {

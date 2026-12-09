@@ -12,8 +12,8 @@ import type {
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
 import type { AgentDatabase } from '../memory/db.js';
-import { probeDraftAgainstPublicBoundary, sanitizeForPet } from '../memory/sanitizer.js';
 import type { VaultManager } from '../memory/vault.js';
+import { probePetDraftBoundary, sanitizePetText } from './pet-boundary.js';
 
 /**
  * Brain-side capability adapter implementing `PetCapabilityPort`.
@@ -45,7 +45,7 @@ export class PetCapabilityAdapter implements PetCapabilityPort {
     const rows = this.db.listPetSnippets(usedFilter, options.limit);
     return rows.map((row) => ({
       ...row,
-      content: sanitizeForPet(row.content),
+      content: sanitizePetText(row.content),
     }));
   }
 
@@ -54,7 +54,7 @@ export class PetCapabilityAdapter implements PetCapabilityPort {
   }
 
   sanitizeText(raw: string): string {
-    return sanitizeForPet(raw);
+    return sanitizePetText(raw);
   }
 
   createDraftPost(input: CreatePetDraftPostInput): SocialPostDto {
@@ -78,7 +78,7 @@ export class PetCapabilityAdapter implements PetCapabilityPort {
 
   submitDraftToOpsReview(input: SubmitPetDraftReviewInput): PetDraftReviewDto {
     const boundaryDoc = this.vault.readPublicBoundaryDoc().content;
-    const probe = probeDraftAgainstPublicBoundary(input.post.content, boundaryDoc);
+    const probe = probePetDraftBoundary(input.post.content, boundaryDoc);
     const review = this.db.createPetDraftReview({
       postId: input.post.id,
       approvalId: input.approval.id,

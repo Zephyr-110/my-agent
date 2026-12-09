@@ -1,5 +1,5 @@
 {
-  "description": "Registered legacy R4 cross-layer imports in apps/brain/src. R1/R2/R3 accept zero exceptions. Remove entries here as decoupling batches eliminate them.",
+  "description": "Registered legacy R4 cross-layer imports in apps/brain/src. R1/R2/R3/R5 accept zero exceptions. Remove entries here as decoupling batches eliminate them.",
   "exceptions": [
     {
       "rule": "R4",
@@ -14,34 +14,6 @@
       "target": "apps/brain/src/persona/pet.ts",
       "auditRef": "AUDIT-2.2",
       "reason": "Legacy heartbeat scheduler directly triggers Pet daily drafts (heartbeat->pet); to be decoupled via event/job port."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/memory/db.ts",
-      "auditRef": "AUDIT-2.3",
-      "reason": "Legacy Pet persona directly reads/writes SQLite db (pet->db); to be isolated behind repository interface."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/memory/vault.ts",
-      "auditRef": "AUDIT-2.4",
-      "reason": "Legacy Pet persona directly imports VaultManager (pet->vault); to be isolated behind read-only public memory port."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/approval/service.ts",
-      "auditRef": "AUDIT-2.5",
-      "reason": "Legacy Pet persona directly queues approvals on ApprovalService (pet->approval); to be decoupled behind approval port."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/adapters/social.ts",
-      "auditRef": "AUDIT-2.6",
-      "reason": "Legacy Pet persona directly imports SocialAdapter (pet->social); to be decoupled behind publishing port."
     },
     {
       "rule": "R4",
@@ -63,20 +35,6 @@
       "target": "apps/brain/src/adapters/llm.ts",
       "auditRef": "EXTRA-1",
       "reason": "Report-outside finding: Pet persona directly imports LlmRouter adapter (pet->llm)."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/gateway/ws-hub.ts",
-      "auditRef": "EXTRA-2",
-      "reason": "Report-outside finding: Pet persona directly broadcasts over gateway WsHub (pet->ws-hub)."
-    },
-    {
-      "rule": "R4",
-      "file": "apps/brain/src/persona/pet.ts",
-      "target": "apps/brain/src/memory/sanitizer.ts",
-      "auditRef": "EXTRA-3",
-      "reason": "Report-outside finding: Pet persona directly imports objective boundary probe from memory/sanitizer (pet->sanitizer)."
     },
     {
       "rule": "R4",
