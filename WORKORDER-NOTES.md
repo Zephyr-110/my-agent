@@ -446,3 +446,130 @@ Scope: **纯前端导航与归属重构（仅动 `apps/ui/src/**` + `WORKORDER-N
   - 多气泡：`SegmentedBubbles` / `.assistant-bubble*` 完整保留。
   - 复制图标：5 处紧凑 `<CopyButton` 图标按钮及行内已复制反馈完整保留。
   - 上传链路：`api.uploadFile`、`ChatAttachments.tsx`、`useAuthenticatedMediaUrl`、`PetBackgroundLayer.tsx` 及自定义背景画廊完整保留，后端 `UI5-3` / `UI5-5` 集成测试全通。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（UI 第七批 · 对话手感：状态机/头像外化 + 治慢 + 气泡动画 + 高亮 + 移动边栏）
+
+Baseline: `15df51b`  
+Scope: **BRAIN TOUCHED**（仅 `apps/brain/src/runtime/engine.ts` 与 `apps/brain/src/brain.test.ts`，零改动 `packages/shared` 与 `ops-hand/**`）+ `apps/ui/**` + `WORKORDER-NOTES.md`。  
+Frozen checks: 既有配色变量零改动；既有动效曲线与时长零改动（仅第 3 项点名解冻新增气泡入场动画，第 5 项在既有深色代码底色上新增 `.code-hl .hljs-*` 语法词元配色）；`ops-hand/**` 零改动；`packages/shared/**` 零改动；附带核查只查不修。
+
+---
+
+## 1. 逐项做了什么 / 自测证据 / 未做及原因
+
+### 1) 治慢之一：自己的气泡乐观渲染（commit `4d878d8`）
+- **做了什么**：
+  - 新增纯辅助模块 `apps/ui/src/lib/optimisticMessages.ts`（`OptimisticUserMessage`、`promoteOptimisticToPersisted`、`reconcileOptimisticWithPersisted`）。
+  - 改造 `apps/ui/src/components/ChatView.tsx` 中的 `handleSend`：点击发送的瞬间将自己的消息（含文本与已上传附件）以 `status: 'sending'` 乐观上屏并瞬时锚底，无需等待 `POST /messages` + `GET /messages` 两个网络往返。
+  - `POST` 返回 `message_id` 后立刻移除临时项并晋升为规范 `MessageDto`（按 `id` 去重，杜绝重复气泡），后台非阻塞调用 `reloadSessionData(sid, { clearLive: false })` 同步任务/审批元数据且不冲掉已开始流式输出的状态。
+  - 断网或接口报错时将该气泡转为可见红框失败态（`status: 'failed'`），显示错误信息并提供「重发」（`handleRetryOptimistic`）与「移除」（`handleDismissOptimistic`）按钮，绝不静默吞错或假装成功。
+- **自测证据**：运行 Node `--experimental-strip-types` 校验 `optimisticMessages.ts`（正常确认晋升、无重复、后台刷新对账、失败重试保序全部通过）；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 2) 对话状态机 + 头像外化（commit `dd38232`，**BRAIN TOUCHED**）
+- **做了什么**：
+  - **BRAIN TOUCHED（事件流改动说明与既有 WS 消费方防回退）**：
+    - `packages/shared` **未改动**（完全复用既有 `WsTaskStatusEventSchema` 与 `task.status`、`chat.delta`、`chat.tool_call`、`ops.shell_output`、`approval.created` 事件）。
+    - 在 `apps/brain/src/runtime/engine.ts` 做两处最轻量改动：① `enqueueUserMessage`（约第 237 行）与 `continueTask`（约第 276 行）在同步广播 `task.status`（`PENDING` / `'Task queued'`）后通过 `setImmediate` 启动 `executeTask`，确保「已收到（`PENDING`）」作为独立 WS 帧先于「思考中（`RUNNING`）」送达客户端；② `executeTask` 多轮工具调用后的新一轮 LLM 调用前（`step_count > 0`）补发 `broadcastTaskStatus(currentTask, 'Thinking')`（复用既有 `task.status` / `RUNNING`），使工具执行完等待下轮推理时有真实思考事件。
+    - 既有 WS 消费方无回退验证：`App.tsx` 仍监听 `approval.created` / `chat.tool_call(waiting_approval)` / `task.status(WAITING_APPROVAL)` 实时刷新审批角标与 `approvalSignal`；`ChatView.tsx` 仍正常消费 `chat.delta`、`chat.tool_call`、`ops.shell_output`、`task.status` 驱动 live-turn 区块；新增 Vitest 集成测试 `UI7-2`（`apps/brain/src/brain.test.ts`）验证严格帧序 `task:PENDING`（同步）→ `task:RUNNING` → `chat.delta` → `task:COMPLETED` 且原 16 项脑端测试全通。
+  - **纯真实事件状态机（零前端掐表假装）**：新增 `apps/ui/src/lib/turnStateMachine.ts`（`reduceTurnState`、`deriveAvatarState`、`deriveSessionTurnAvatarState`），严格由 WS 事件与服务端活跃任务状态驱动：`PENDING`（`received`→`awake` 醒来看你）→ `RUNNING(step=0 | 'Thinking')`（`thinking`→`thinking` 思考脸）→ `chat.delta`（`streaming`→`working` 忙碌/吐字）→ `chat.tool_call(started)` / `ops.shell_output`（`working`→`working` 忙碌脸）→ `approval.created` / `WAITING_APPROVAL`（`waiting_approval`→`waiting_approval` 眼巴巴看你，直到 `approvals_synced(0)` 清零）→ `COMPLETED`（`idle` 回待机）/ `FAILED`（`error`→`alert` 蔫了）。移除了旧 `App.tsx` 在点击发送时本地假造 `thinking` 的逻辑。
+  - **7 态同画风透明头像补全 + 聊天区纯头像外化**：保留原 `pet-avatar.png`（`idle`），生成并手工抠图验证同画风奶油绒毛 512×512 透明底立绘 `pet-avatar-awake.png`、`pet-avatar-thinking.png`、`pet-avatar-working.png`、`pet-avatar-waiting.png`、`pet-avatar-alert.png`、`pet-avatar-sleeping.png`（暗底 `#0B0F14` 与奶油底 `#FAF6F0` 双背景核验边缘无白边/黄晕）；同步升级 `PetAvatar.tsx` 预加载全部 7 张立绘、移除 hero 态文字角标（`Zzz`/`…`/`!`）、并升级 `SimplifiedCocoBadge` SVG 7 态独立表情。在 `ChatView.tsx` 中删除宠物头图条中的状态徽章与状态文案，在 `awake`/`thinking` 无正文静默期仅渲染 `<PetAvatar variant="hero" size="sm" state={sessionTurnAvatarState} />`（不露思考原文、聊天区零新增状态文字/条/徽章），出错时最新助手错误气泡头像切换为 `alert`（蔫了）且原有错误正文呈现完整保留。
+- **自测证据**：运行 Node `--experimental-strip-types` 校验 `turnStateMachine.ts`（纯聊天 `idle→awake→thinking→working→idle`、命令工具流、L3 待审至清零、异常 `alert` 恢复全部断言通过）；新增脑端集成测试 `UI7-2` 通过（17/17）；全仓四项检查全绿。
+- **未做及原因**：无遗漏项（真实浏览器肉眼体验全链路时序待部署后实机复验）。
+
+### 3) 气泡入场动画（commit `eceb154`，仅本项解冻动效）
+- **做了什么**：
+  - 在 `apps/ui/src/index.css` 末尾纯追加（不改任何既有配色或动效）：
+    - `@keyframes bubble-enter`：`translate3d(0, 7px, 0) scale(0.985)` + `opacity: 0 → 1`，曲线 `cubic-bezier(0.16, 1, 0.3, 1)`（Veritas 签名曲线，无过冲、无弹跳），桌面 `200ms`，移动端 `@media (max-width: 767px)` 缩短至 `150ms`；仅动 `transform` 与 `opacity`。
+    - `@keyframes user-bubble-confirm`：自己发送的乐观气泡不做升起入场，仅 `90ms ease-out` 极轻透明度确认（`0.86 → 1`）。
+    - `@media (prefers-reduced-motion: reduce)` 自动禁用。
+  - **消除流式跳高 + 逐泡入场 + 长历史零掉帧**：
+    - `MarkdownBody.tsx` 将原在 `<MarkdownBody>` 下方另起一行的 `mt-1.5` 块级打字光标替换为零占位 `.assistant-bubble-streaming::after` 底部 2px 细脉冲条，消除段拆分或流式结束时的 22px 高度回跳；`SegmentedBubbles` 为流式新段逐泡入场、为非流式新落盘多段回复加 `55ms` 轻错峰入场。
+    - `ChatView.tsx` 用 `requestAnimationFrame` 合并同帧高频 `chat.delta`（首帧零延迟直出、工具启动/切会话即时 flush/cancel），使气泡长高顺滑；仅对本轮新到达消息挂 `.bubble-enter`，初始加载与上滑翻阅的历史消息零动画类、零 `will-change` 图层开销。
+- **自测证据**：检查 `git diff` 确认 `index.css` 仅末尾追加（`+77 / -0`）；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 4) 删除输入区提示行（commit `bcea3b6`）
+- **做了什么**：
+  - 删除 `apps/ui/src/components/ChatView.tsx` 输入区中的 `"Enter 发送 · Shift+Enter 换行"` 提示文字；保留附件按钮、`/shell 命令` 芯片与发送按钮，对齐零错乱。
+- **自测证据**：全端 Grep `apps/ui/src/**` 搜索 `Enter 发送|Shift\+Enter` 为 **0 匹配**；全仓四项检查全绿。
+- **未做及原因**：无遗漏项。
+
+### 5) 代码块语法高亮（commit `b9b1e30`）
+- **做了什么**：
+  - 安装 `highlight.js` 并新建 `apps/ui/src/lib/codeHighlight.ts`：严格按需引入 `highlight.js/lib/core` + 12 种常用语言（`typescript`、`javascript`、`bash`、`json`、`python`、`rust`、`sql`、`yaml`、`css`、`xml`、`ini`、`plaintext`，覆盖 `ts/tsx/js/jsx/sh/zsh/shell/yml/html/env/conf/service` 等别名），单块上限 50,000 字符安全降级，全部 HTML 实体严格转义防 XSS。
+  - 更新 `apps/ui/src/components/MarkdownBody.tsx` 中的 `CodeBlock`（`memo` 包装）：渲染语法高亮结果，`<pre className="... overflow-x-auto max-w-full whitespace-pre">` + `<code className="code-hl block w-max min-w-full">` 保证超长代码行横向滚动、绝不撑破气泡，右上角现有 `<CopyButton text={code} />` 复制原文功能零改动。
+  - 在 `apps/ui/src/index.css` 末尾追加双主题深色代码底高对比度配色（宠物面 `#231d1a` 暖咖啡底 + 运维面 `#070a0e` 深黑 HUD 底，关键字/字符串/注释/数字/函数/类型/变量等全部 >5.8:1 WCAG AA+/AAA 对比度，未改动既有主题色值）。
+- **自测证据**：
+  - Vite 产包体积严格受控：JS gzip 仅增加 `+22.2 kB`（`184.77 kB → 206.98 kB`），CSS gzip 仅 `+0.42 kB`。
+  - 运行 Node `--experimental-strip-types` 校验 `codeHighlight.ts`：TypeScript 与 Shell 样本均产出 `hljs-keyword`、`hljs-string`、`hljs-comment` 三类词元；`diff` 语言明确返回 `null` 不着色；`<script>` / `<img onerror=...>` 全部安全转义；全仓四项检查全绿。
+- **未做及原因**：按工单明示范围，**本批刻意不做行号与 diff 着色**（`codeHighlight.ts` 亦未注册 `diff` 语法并对 `diff`/`patch` 强制退回纯文本，防止范围扩散）。
+
+### 6) 移动端边栏（commit `43b3468`）
+- **做了什么**：
+  - 新增 `apps/ui/src/lib/mobileSwipe.ts`（纯触摸手势阈值判定：`clientX <= 28px` 左缘起滑避免与代码块横向滚动冲突、`dx >= 48px` 且横向占比 `> 1.25×dy` 打开/关闭、纵向滚动自动取消）与 `apps/ui/src/components/MobileSidebarDrawer.tsx`（沿用既有 `fixed inset-0 z-40` + `fixed inset-y-0 left-0 z-50` 静态抽屉体系，零新增动画风格）。
+  - 边栏完整收纳三类内容：① 六入口导航（对话/宠物/审批[含待审角标]/记忆/体检/设置）；② 模式切换（运维模式 / 营业模式）；③ 与 `ChatView` 实时同步的会话列表 + `+ 运维` / `+ 营业` 快捷新建与切换会话 + 退出登录；支持左滑关闭、点遮罩关闭与 `Esc` 关闭。
+  - 在 `apps/ui/src/App.tsx` 打通移动端（`< 768px`）两条打开路径：① 全屏左缘右滑手势；② 顶栏最左侧可点入口（展示实时 7 态 `<PetAvatar variant="badge" size="xs" state={petState} />` + 菜单图标）。
+  - **取消移动端底栏**：移除 `App.tsx` 底部 `<nav>` 与 `<main>` 底部垫高（同时清理仅用于避让底栏的 `keyboardOpen` 逻辑）。
+  - **移动端聊天页精简 + 输入区紧凑化**（`ChatView.tsx`）：移动端（`< 768px`）隐藏聊天子顶栏（全部会话/模式切换条）与宠物头图条（运行中任务的「中止」按钮收进输入区操作行移动端专属位），聊天页本体严格只剩「顶部状态条 + 消息区 + 输入区」，消息区可视高度显著增大；输入框压回 `rows={1}`（`min-h-[38px]` 起步、`useLayoutEffect` 随输入内容自动长高至 `136px`），占位文案缩短为单行短句（`和抠抠聊点什么…` / `发消息或输入 /shell…`）。
+  - **桌面端零改动**：桌面侧栏（`hidden md:flex`）、桌面聊天子顶栏、宠物头图条与桌面输入框默认高度（`md:min-h-[60px]`）均保持与改前一致。
+- **自测证据**：运行 Node `--experimental-strip-types` 校验 `mobileSwipe.ts` 全部边缘/阈值/防误触/关闭手势断言通过；全仓四项检查全绿。
+- **未做及原因**：无遗漏项（390px 真机触摸手感与手势冲突待部署后实机复测）。
+
+---
+
+## 2. 附带核查结论（只查不修）：设置页填写 DeepSeek provider 未落入线上 `llm_providers`
+
+> 严格按工单要求**只查不修**，未对设置页或后端 provider 保存链路做任何修改。
+
+### 写入链路全追踪
+1. **前端提交**：`apps/ui/src/components/SettingsView.tsx:490-517`（`handleSaveProvider`）→ `api.upsertProvider(provId.trim(), { protocol, baseURL, apiKey })`（`apps/ui/src/lib/api.ts:499-507`）→ `PUT /api/settings/models/providers/:id`。
+2. **网关路由**：`apps/brain/src/gateway/app.ts:983-1006` 校验 `:id`（正则 `/^[a-zA-Z0-9_-]{1,64}$/`）与 `UpsertProviderBodySchema`（`packages/shared/src/api.ts:125-131`）后，直接调用 `deps.llm.upsertProvider(...)`（第 998 行，**无 `try/catch`**）。
+3. **落盘顺序（关键根因）**：`apps/brain/src/adapters/llm.ts:154-186`：
+   - **第 1 步（第 165–167 行）**：只要 `input.apiKey` 非空，**先同步写盘** `upsertEnvFileKey(this.config.brainEnvPath, envKeyName, input.apiKey.trim())` → `apps/brain/src/config.ts:85-111` 执行 `fs.writeFileSync('/etc/my-agent/brain.env', ...)`。
+   - **第 2 步（第 169–174 行）**：`upsertEnvFileKey` 成功后，才执行 `this.db.upsertProvider(...)`（`apps/brain/src/memory/db.ts:1116-1135`，`INSERT INTO llm_providers ... ON CONFLICT(id) DO UPDATE`）。
+
+### 已排除项
+- **不是写到别处**：全仓只有唯一一张 `llm_providers` 表，无其他落库目标。
+- **不是被 `dadunode` 后台自动覆盖**：主键为 `id`（`ON CONFLICT(id)`），且全仓**没有任何 `DELETE FROM llm_providers`** 语句；除非用户在右侧「已保存的服务商」卡片误点了 `dadunode`（`SettingsView.tsx:939-945` 会把表单 `provId` 填回 `dadunode`）后未改名字直接保存，否则不会覆盖 `dadunode`。
+
+### 结论与证据（按可能性排序）
+1. **首要实锤嫌疑：`/etc/my-agent/brain.env` 文件 POSIX 权限为 `root:agent-brain 0640`（`agent-brain` 组只读），写密钥阶段抛出 `EACCES` 导致 HTTP 500，后续 `db.upsertProvider` 从未执行**
+   - 证据 A（运行用户）：`deploy/systemd/agent-brain.service:8-9, 16, 27` 声明服务以 `User=agent-brain`、`Group=agent-brain` 运行，`BRAIN_ENV_PATH=/etc/my-agent/brain.env`；虽然 systemd `ReadWritePaths` 放行了 `/etc/my-agent/brain.env`，但内核仍强制校验文件自身的 POSIX 权限位。
+   - 证据 B（文件基线权限）：`apps/brain/src/memory/vault.ts:92, 99` 明确记录线上基线权限为 `/etc/my-agent/brain.env`（`root:agent-brain 0640`）——对 `agent-brain` 属于**只读权**；`upsertEnvFileKey`（`apps/brain/src/config.ts:106`）执行 `fs.writeFileSync` 必然触发 `EACCES: permission denied`。
+   - 证据 C（阻断落库且前端报错易漏看）：`llm.ts:166` 先写 `brain.env` 再在第 169 行写 SQLite，且 `app.ts:998` 未捕获异常，直接返回 HTTP 500，`llm_providers` 不会插入任何行；同时 `SettingsView.tsx:709-719` 把错误横幅 `msg` 渲染在页面最顶部，用户滚到表单底部点第 881 行「保存凭证」时，顶部报错条位于视口之外极易忽略。（注：若 `dadunode` 是当初由 `root` 预写或在权限收紧前写入，或保存时 `apiKey` 留空跳过了 `llm.ts:165`，即可解释为何 `dadunode` 在库内而后续填写带 Key 的 DeepSeek 未落库。）
+2. **次要可能 A：仅点击了「测试连接」未点击「保存凭证」**
+   - `SettingsView.tsx:467-488`（`handleTestConnection` → `POST /api/settings/models/test`）只做连通性测试、不写库也不写 `brain.env`，但会在按钮正上方紧贴展示绿色成功提示（`SettingsView.tsx:848-863`），容易误以为已保存。
+3. **次要可能 B：表单校验 400（同样顶部报错视口外漏看）或误用 `dadunode` ID**
+   - `:id` 非法（含空格/中文，触发 `app.ts:985` 400）或 `baseURL` 缺 `https://` 前缀（触发 `UpsertProviderBodySchema` `z.string().url()` 400）均走顶部 `msg` 报错；若点击了右侧 `dadunode` 卡片再改 URL/Key，则会以 `id='dadunode'` 原地更新。
+
+### VPS 一行复核命令（供后续排障确认，本次未改线上）
+```bash
+ls -l /etc/my-agent/brain.env
+journalctl -u agent-brain --since "48 hours ago" | grep -iE "EACCES|brain\.env|providers"
+grep -E '^LLM_' /etc/my-agent/brain.env | cut -d= -f1
+```
+
+---
+
+## 3. 全仓四项全绿与前六批无回退自查
+
+- **四项全绿**：
+  - `pnpm build` (`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`) — **PASS**（Vite 产包 `dist/assets/index-*.css` 63.87 kB / gzip 12.76 kB；`dist/assets/index-*.js` 720.97 kB / gzip 208.96 kB）
+  - `pnpm typecheck` (`shared` / `brain` / `ui`) — **PASS**
+  - `pnpm test` (`packages/shared` 3/3 + `apps/brain` 17/17，含新增 `UI7-2` WS 生命周期测试；备注：本机 Windows `C:` 盘剩余空间触发 85% 保护线，执行 `pnpm test` 时按第六批办法将 `TEMP/TMP` 临时指向仓库 `.agent-data\tmp` 目录并在测试后删除，未改动测试或业务磁盘保护阈值) — **PASS**
+  - `pnpm --filter @my-agent/ui lint` (`oxlint`, 36 files, 0 warnings, 0 errors) — **PASS**
+- **冻结项核对**：
+  - `git diff 15df51b --stat -- ops-hand packages/shared` — **0 行改动**（未触碰 `ops-hand` 与 `packages/shared`）。
+  - `apps/ui/src/index.css`：`+194 / -0` 纯末尾追加（零改动既有配色变量、零改动既有动效曲线与时长）。
+- **前六批无回退自查**：
+  - 双主题：`data-theme={activeTheme}`、`[data-theme='ops']` 37 处规则及宠物/运维自动切换完整在线。
+  - 多气泡：`SegmentedBubbles` + `.assistant-bubble*` + `splitMarkdownSegments` 完整在线，且升级了逐泡入场与无跳高流式。
+  - 复制图标：全站 5 处 `<CopyButton` 图标按钮（消息操作行 ×3、代码块、工具详情）完整在线。
+  - 上传链路：`api.uploadFile`、`validateClientChatFile`、`ChatAttachments.tsx`、`useAuthenticatedMediaUrl` 及后端 `UI5-3` 集成测试全通。
+  - 背景画廊：`PetBackgroundLayer`、动图首帧暂停及后端 `UI5-5` 集成测试全通。
+  - 全局搜索：`GlobalSearchOverlay`、顶栏搜索入口与 `Ctrl/⌘ + K` 快捷键及软键盘视口适配完整在线。
+  - 宠物顶层与草稿审核台：`PetView`（状态与社交/草稿审核/背景与外观）、`OpsView` 瘦身摘要卡与页内瞬时锚点、`VaultPetView` 备份与恢复子页签完整在线；全 UI `behavior.*smooth|scrollIntoView` 维持 **0 匹配**。
