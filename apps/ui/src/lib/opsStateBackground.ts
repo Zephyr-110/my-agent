@@ -1,12 +1,14 @@
 /**
  * Ops-persona animated state background configuration.
- * This is the ONLY file referencing the Ops persona's manifest path; the player
+ * This is the ONLY file referencing the Ops persona's asset paths; the player
  * component (`StateBackgroundPlayer`) and queue reducer remain 100% persona-agnostic.
  */
 export const OPS_STATE_BG_MANIFEST_URL = '/backgrounds/kuku/manifest.json';
 
-/** Dark readability scrim matching Ops `--bg-canvas` (#0b0f14) without altering theme tokens */
-export const OPS_STATE_BG_SCRIM_COLOR = 'rgba(11, 15, 20, 0.54)';
+/** Cozy nook panoramic backdrop image for the Ops persona */
+export const OPS_STATE_BG_SCENE_URL = '/backgrounds/kuku/scene.webp';
+
+export type OpsBackgroundMode = 'nook' | 'pure-black' | 'off';
 
 const OPS_STATE_BG_STORAGE_KEY = 'my_agent_ops_state_bg_enabled';
 

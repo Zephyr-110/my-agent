@@ -154,36 +154,72 @@ function reduceDualPlayer(state: DualPlayerState, action: DualPlayerAction): Dua
   }
 }
 
+export type StateBackgroundMode = 'nook' | 'pure-black' | 'off';
+
+export type StateBackgroundSurfaceContext = 'chat-desktop-split' | 'chat-full' | 'panel';
+
+export interface StateBackgroundStageBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface StateBackgroundPlayerProps {
   /** Path to persona animation manifest.json (strictly decoupled from any specific persona name) */
   manifestUrl: string;
+  /** Optional panoramic cozy scene image rendered beneath the blended state animation */
+  sceneUrl?: string;
+  /** Visual backdrop mode: nook (3-layer scene + video), pure-black (faint static glow + video), or off */
+  mode?: StateBackgroundMode;
   /** Read-only output of turnStateMachine */
   turnPhase: TurnPhase;
   /** True when idle sleep timer has fired */
   isSleeping: boolean;
-  /** User setting toggle; false renders nothing (pure solid theme canvas) */
+  /** Legacy boolean gate; false forces mode='off' */
   enabled: boolean;
-  /** True only when the hosting chat surface is visible in foreground */
+  /** True only when the hosting surface is visible in foreground */
   isActiveSurface: boolean;
-  /** Dark readability scrim overlay matching current canvas theme */
-  scrimColor?: string;
+  /** Determines localized readability gradient geometry (replaces uniform full-screen dark scrim) */
+  surfaceContext?: StateBackgroundSurfaceContext;
+  /** Optional viewport-relative rect constraining the nook+character stage (used by desktop split living zone) */
+  stageBounds?: StateBackgroundStageBounds | null;
 }
 
+// Initial calibrated compositing constants (recorded & refined after visual verification in WORKORDER-NOTES)
+const VIDEO_LAYER_OPACITY = 0.9;
+const VIDEO_BLACK_POINT_FILTER = 'contrast(1.12) brightness(0.94)';
+const VIDEO_EDGE_MASK = 'radial-gradient(ellipse 38% 54% at 50% 50%, #000 66%, transparent 92%)';
+const SCENE_VERTICAL_MASK =
+  'linear-gradient(to bottom, transparent 0%, #000 16%, #000 88%, transparent 100%)';
+const PURE_BLACK_STATIC_GLOW =
+  'radial-gradient(ellipse 56% 48% at 50% 52%, rgba(34, 211, 238, 0.065) 0%, rgba(255, 214, 165, 0.028) 38%, rgba(0, 0, 0, 0) 74%)';
+
 /**
- * Personality-agnostic dual-<video> state background player:
- * - Alternating dual <video> layers crossfade strictly via `opacity` (360ms).
- * - Always `muted`, `playsInline`, zero audio tracks.
- * - Automatically pauses when document is hidden or chat is not in foreground.
- * - Under `prefers-reduced-motion: reduce`, freezes on static first-frame poster without playback.
+ * Personality-agnostic 3-layer dual-<video> state background player:
+ * - Layer 1 (Bottom): Panoramic nook scene image (brightness 0.7 during sleeping, 1.0 otherwise)
+ *   OR a faint static radial ambient glow in `pure-black` mode (zero animation).
+ * - Layer 2 (Middle): Alternating dual <video> layers crossfading strictly via `opacity` (360ms ease)
+ *   using `mix-blend-mode: screen` + black-point crush + elliptical edge feathering so the character
+ *   blends naturally into the scene instead of floating on a dark slab.
+ * - Layer 3 (Top): Localized pure-black readability gradient strictly over text regions.
+ * - Always `muted`, `playsInline`, zero audio tracks; pauses on hidden tab / reduced motion.
  */
 export function StateBackgroundPlayer({
   manifestUrl,
+  sceneUrl,
+  mode,
   turnPhase,
   isSleeping,
   enabled,
   isActiveSurface,
-  scrimColor = 'rgba(11, 15, 20, 0.54)',
+  surfaceContext = 'panel',
+  stageBounds = null,
 }: StateBackgroundPlayerProps) {
+  const resolvedMode: StateBackgroundMode = !enabled ? 'off' : (mode ?? 'nook');
+  const isPlayerEnabled = resolvedMode !== 'off';
+  const showNookScene = resolvedMode === 'nook' && Boolean(sceneUrl);
+
   const pageVisible = useDocumentVisible();
   const prefersReducedMotion = usePrefersReducedMotion();
   const [state, dispatch] = useReducer(reduceDualPlayer, INITIAL_PLAYER_STATE);
@@ -198,7 +234,7 @@ export function StateBackgroundPlayer({
     latestInputRef.current = { turnPhase, isSleeping };
   }, [turnPhase, isSleeping]);
 
-  const shouldPlay = enabled && isActiveSurface && pageVisible && !prefersReducedMotion;
+  const shouldPlay = isPlayerEnabled && isActiveSurface && pageVisible && !prefersReducedMotion;
   const shouldPlayRef = useRef(shouldPlay);
   useEffect(() => {
     shouldPlayRef.current = shouldPlay;
@@ -206,7 +242,7 @@ export function StateBackgroundPlayer({
 
   // 1. Load manifest once per manifestUrl while enabled
   useEffect(() => {
-    if (!enabled) return;
+    if (!isPlayerEnabled) return;
     let cancelled = false;
     void loadStateBackgroundManifest(manifestUrl).then((manifest) => {
       if (cancelled || !manifest) return;
@@ -220,13 +256,13 @@ export function StateBackgroundPlayer({
     return () => {
       cancelled = true;
     };
-  }, [enabled, manifestUrl]);
+  }, [isPlayerEnabled, manifestUrl]);
 
   // 2. Sync real turn state transitions into the playback queue
   useEffect(() => {
-    if (!enabled) return;
+    if (!isPlayerEnabled) return;
     dispatch({ type: 'sync_input', turnPhase, isSleeping });
-  }, [enabled, turnPhase, isSleeping]);
+  }, [isPlayerEnabled, turnPhase, isSleeping]);
 
   // Resolve target clip (reduced motion uses static first-frame poster of active ambient state)
   let targetClip: QueuedStateClip | null = null;
@@ -287,18 +323,18 @@ export function StateBackgroundPlayer({
 
   // Reset staged ref when disabled so re-enabling restarts cleanly
   useEffect(() => {
-    if (!enabled) {
+    if (!isPlayerEnabled) {
       stagedClipIdRef.current = null;
       if (pauseOldTimerRef.current !== null) {
         window.clearTimeout(pauseOldTimerRef.current);
         pauseOldTimerRef.current = null;
       }
     }
-  }, [enabled]);
+  }, [isPlayerEnabled]);
 
   // 3. Stage each new clip into the inactive <video> slot for zero-flash opacity crossfade
   useEffect(() => {
-    if (!enabled || !targetClip || !targetSrc) return;
+    if (!isPlayerEnabled || !targetClip || !targetSrc) return;
     if (stagedClipIdRef.current === targetClip.id) return;
 
     stagedClipIdRef.current = targetClip.id;
@@ -329,7 +365,7 @@ export function StateBackgroundPlayer({
     }
   }, [
     commitSlotActivation,
-    enabled,
+    isPlayerEnabled,
     prefersReducedMotion,
     state.activeSlot,
     state.slots,
@@ -368,62 +404,167 @@ export function StateBackgroundPlayer({
     };
   }, []);
 
-  if (!enabled) return null;
+  if (!isPlayerEnabled) return null;
+
+  const isSleepingActive =
+    state.queue?.activeGroup === 'sleeping' || (turnPhase === 'idle' && isSleeping);
+  const isSplitStage = Boolean(
+    surfaceContext === 'chat-desktop-split' && stageBounds && stageBounds.width > 0
+  );
+
+  // Localized pure-black readability gradient over text regions only (replaces uniform 0.54 scrim)
+  const localReadabilityGradient = isSplitStage
+    ? 'linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.52) 18%, rgba(0, 0, 0, 0) 38%), linear-gradient(to right, #000000 0%, rgba(0, 0, 0, 0.55) 4%, rgba(0, 0, 0, 0) 14%)'
+    : surfaceContext === 'chat-full'
+      ? 'linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.62) 28%, rgba(0, 0, 0, 0.24) 58%, rgba(0, 0, 0, 0.46) 100%)'
+      : 'radial-gradient(ellipse 68% 82% at 50% 50%, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.26) 66%, rgba(0, 0, 0, 0.14) 100%)';
+
+  const stageStyle: React.CSSProperties = isSplitStage && stageBounds
+    ? {
+        left: `${stageBounds.left}px`,
+        top: `${stageBounds.top}px`,
+        width: `${stageBounds.width}px`,
+        height: `${stageBounds.height}px`,
+      }
+    : {
+        inset: 0,
+      };
+
+  // Shared panoramic diorama container keeps character anchored onto the open warm rug space
+  // across desktop full-screen, desktop right living zone, and portrait mobile viewports.
+  const dioramaStyle: React.CSSProperties = isSplitStage
+    ? {
+        width: '100%',
+        aspectRatio: '1024 / 438',
+        left: '50%',
+        top: '48%',
+        transform: 'translate(-50%, -50%)',
+      }
+    : surfaceContext === 'chat-full'
+      ? {
+          width: 'max(100%, 96vh)',
+          aspectRatio: '1024 / 438',
+          left: '50%',
+          top: '44%',
+          transform: 'translate(-54%, -50%)',
+        }
+      : {
+          width: 'max(100%, 92vh)',
+          aspectRatio: '1024 / 438',
+          left: '50%',
+          top: '56%',
+          transform: 'translate(-52%, -50%)',
+        };
 
   return (
     <div
       aria-hidden="true"
       data-state-bg-group={state.queue?.activeGroup ?? 'idle'}
+      data-state-bg-mode={resolvedMode}
+      data-state-bg-surface={surfaceContext}
       data-state-bg-playing={shouldPlay ? 'true' : 'false'}
       className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[var(--bg-canvas)]"
     >
-      {([0, 1] as const).map((slotIdx) => {
-        const slot = state.slots[slotIdx];
-        const isActiveSlot = hasFirstFrame && state.activeSlot === slotIdx;
-        return (
-          <video
-            key={slotIdx}
-            ref={(el) => {
-              videoRefs.current[slotIdx] = el;
-            }}
-            src={slot.src ?? undefined}
-            muted
-            playsInline
-            loop={slot.loop}
-            preload="auto"
-            disablePictureInPicture
-            disableRemotePlayback
-            onLoadedData={() => {
-              if (slot.clipId && slot.clipId === stagedClipIdRef.current) {
-                commitSlotActivation(slotIdx);
-              }
-            }}
-            onEnded={() => {
-              if (prefersReducedMotion || slot.loop || !slot.clipId) return;
-              if (state.activeSlot === slotIdx) {
-                dispatch({ type: 'clip_ended', clipId: slot.clipId });
-              }
-            }}
-            className="absolute inset-0 h-full w-full object-contain object-center"
-            style={{
-              opacity: isActiveSlot ? 1 : 0,
-              transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
-            }}
-          />
-        );
-      })}
+      <div className="absolute overflow-hidden" style={stageStyle}>
+        {/* Isolated compositing layer so Layer 2 `mix-blend-mode: screen` blends directly onto Layer 1 */}
+        <div
+          className="absolute"
+          style={
+            showNookScene
+              ? { ...dioramaStyle, isolation: 'isolate' }
+              : { inset: 0, isolation: 'isolate' }
+          }
+        >
+          {/* Layer 1: Cozy Nook panoramic scene (sleeping dims to 0.7) OR faint static ambient glow in pure-black */}
+          {showNookScene ? (
+            <img
+              src={sceneUrl}
+              alt=""
+              decoding="async"
+              className="absolute inset-0 h-full w-full object-cover select-none"
+              style={{
+                filter: isSleepingActive ? 'brightness(0.7)' : 'brightness(1)',
+                transition: prefersReducedMotion ? 'none' : `filter ${CROSSFADE_MS}ms ease`,
+                maskImage: SCENE_VERTICAL_MASK,
+                WebkitMaskImage: SCENE_VERTICAL_MASK,
+              }}
+            />
+          ) : (
+            <div className="absolute inset-0" style={{ background: PURE_BLACK_STATIC_GLOW }} />
+          )}
 
-      {/* Soft edge feather blending video backdrop seamlessly into theme canvas on all aspect ratios */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 72% 72% at 50% 50%, transparent 52%, var(--bg-canvas) 100%)',
-        }}
-      />
+          {/* Layer 2: Dual <video> state animation blended via `screen` (never unmounts when toggling nook/pure-black) */}
+          <div
+            className="absolute"
+            style={
+              showNookScene
+                ? {
+                    left: '61%',
+                    bottom: '13%',
+                    width: '54%',
+                    aspectRatio: '16 / 9',
+                    transform: 'translateX(-50%)',
+                    mixBlendMode: 'screen',
+                  }
+                : {
+                    left: '50%',
+                    top: '50%',
+                    width: isSplitStage ? '86%' : 'min(82%, 620px)',
+                    aspectRatio: '16 / 9',
+                    transform: 'translate(-50%, -50%)',
+                    mixBlendMode: 'screen',
+                  }
+            }
+          >
+            {([0, 1] as const).map((slotIdx) => {
+              const slot = state.slots[slotIdx];
+              const isActiveSlot = hasFirstFrame && state.activeSlot === slotIdx;
+              return (
+                <video
+                  key={slotIdx}
+                  ref={(el) => {
+                    videoRefs.current[slotIdx] = el;
+                  }}
+                  src={slot.src ?? undefined}
+                  muted
+                  playsInline
+                  loop={slot.loop}
+                  preload="auto"
+                  disablePictureInPicture
+                  disableRemotePlayback
+                  onLoadedData={() => {
+                    if (slot.clipId && slot.clipId === stagedClipIdRef.current) {
+                      commitSlotActivation(slotIdx);
+                    }
+                  }}
+                  onEnded={() => {
+                    if (prefersReducedMotion || slot.loop || !slot.clipId) return;
+                    if (state.activeSlot === slotIdx) {
+                      dispatch({ type: 'clip_ended', clipId: slot.clipId });
+                    }
+                  }}
+                  className={`absolute inset-0 h-full w-full object-contain ${
+                    showNookScene ? 'object-bottom' : 'object-center'
+                  }`}
+                  style={{
+                    opacity: isActiveSlot ? VIDEO_LAYER_OPACITY : 0,
+                    filter: VIDEO_BLACK_POINT_FILTER,
+                    maskImage: VIDEO_EDGE_MASK,
+                    WebkitMaskImage: VIDEO_EDGE_MASK,
+                    transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
 
-      {/* Dark readability scrim above video so text & bubble contrast stays >= baseline */}
-      <div className="absolute inset-0" style={{ backgroundColor: scrimColor }} />
+        {/* Layer 3: Localized Pure-Black Readability Gradient (only over text regions; no uniform dark slab) */}
+        <div
+          className="absolute inset-0"
+          style={{ background: localReadabilityGradient }}
+        />
+      </div>
     </div>
   );
 }

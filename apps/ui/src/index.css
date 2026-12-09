@@ -124,19 +124,19 @@
 }
 
 [data-theme='ops'] {
-  /* Surfaces — Dark Terminal / HUD */
-  --bg-canvas: #0b0f14;
-  --bg-sidebar: #0f151d;
-  --bg-card: #131b24;
-  --bg-surface: #18222e;
-  --bg-surface-hover: #1e2a38;
-  --bg-bar: rgba(15, 21, 29, 0.94);
-  --bg-header: rgba(11, 15, 20, 0.94);
-  --bg-soft: #101720;
-  --bg-hover: #1c2735;
-  --bg-input: #0e141c;
-  --bg-input-focus: #151f2b;
-  --bg-overlay: rgba(4, 7, 11, 0.72);
+  /* Surfaces — Pure-Black Terminal / HUD Base (B5) */
+  --bg-canvas: #000000;
+  --bg-sidebar: #08090c;
+  --bg-card: #0e1014;
+  --bg-surface: #14171d;
+  --bg-surface-hover: #1c2028;
+  --bg-bar: rgba(6, 7, 10, 0.8);
+  --bg-header: rgba(0, 0, 0, 0.8);
+  --bg-soft: #0a0b0e;
+  --bg-hover: #181b22;
+  --bg-input: #08090c;
+  --bg-input-focus: #11141a;
+  --bg-overlay: rgba(0, 0, 0, 0.76);
   --bg-user-bubble: #0e2630;
   --border-user-bubble: #1e4f61;
   --bg-active-pill: #22d3ee;
@@ -213,7 +213,7 @@
   --sleeping-border: rgba(100, 116, 139, 0.38);
 
   /* Neutral Pill Tokens */
-  --neutral-bg: #1a2430;
+  --neutral-bg: #171a20;
   --neutral-text: #a9bacd;
 
   /* Embedded Mini-Terminal */
@@ -228,8 +228,8 @@
   --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.34);
   --scrollbar-thumb: #2b3a4c;
   --scrollbar-thumb-hover: #3b4f67;
-  --skeleton-a: #151e29;
-  --skeleton-b: #1e2a38;
+  --skeleton-a: #101216;
+  --skeleton-b: #1a1e24;
   --canvas-glow: none;
   color-scheme: dark;
 }

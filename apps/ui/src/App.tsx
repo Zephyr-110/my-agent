@@ -35,7 +35,7 @@ import {
 import {
   getStoredOpsStateBgEnabled,
   OPS_STATE_BG_MANIFEST_URL,
-  OPS_STATE_BG_SCRIM_COLOR,
+  OPS_STATE_BG_SCENE_URL,
   setStoredOpsStateBgEnabled,
 } from './lib/opsStateBackground';
 import {
@@ -155,7 +155,7 @@ export function App() {
     document.documentElement.dataset.theme = resolved;
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.content = resolved === 'ops' ? '#0B0F14' : '#FAF6F0';
+      metaTheme.content = resolved === 'ops' ? '#000000' : '#FAF6F0';
     }
   }, [authed, activeTheme]);
 
@@ -736,11 +736,12 @@ export function App() {
         ) : (
           <StateBackgroundPlayer
             manifestUrl={OPS_STATE_BG_MANIFEST_URL}
+            sceneUrl={OPS_STATE_BG_SCENE_URL}
             turnPhase={turnState.phase}
             isSleeping={isSleeping}
             enabled={opsStateBgEnabled}
             isActiveSurface={authed}
-            scrimColor={OPS_STATE_BG_SCRIM_COLOR}
+            surfaceContext={tab === 'chat' ? 'chat-full' : 'panel'}
           />
         )}
       </div>
