@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuthenticatedMediaUrl } from '../lib/authMedia';
+import { useDocumentVisible, usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
   extractCustomBgUploadId,
   getPetBackgroundPreset,
@@ -16,39 +17,6 @@ interface PetBackgroundLayerProps {
   forcePetPreview?: boolean;
   /** Invoked when a custom uploaded background 404s so clients silently fall back to default */
   onMissingBackground?: (missingBgId: PetBackgroundId) => void;
-}
-
-function useDocumentVisible(): boolean {
-  const [visible, setVisible] = useState(() =>
-    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
-  );
-
-  useEffect(() => {
-    const onVisChange = () => {
-      setVisible(document.visibilityState === 'visible');
-    };
-    document.addEventListener('visibilitychange', onVisChange);
-    return () => document.removeEventListener('visibilitychange', onVisChange);
-  }, []);
-
-  return visible;
-}
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() =>
-    typeof window === 'undefined'
-      ? false
-      : window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-
-  useEffect(() => {
-    const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
-
-  return reduced;
 }
 
 /**
