@@ -5,6 +5,15 @@ import { todayDateString, yesterdayDateString } from '../utils/id.js';
 
 const INDEX_MAX_LINES = 200;
 export const INDEX_AUTO_SECTION_HEADING = '## 自动登记（write_memory）';
+export const DREAMING_LATEST_MEMORY_PATH = 'ops/dream-latest.md';
+export const L4_DREAMING_SUMMARY_MAX_CHARS = 600;
+
+export interface DreamingSummarySnapshot {
+  date: string | null;
+  sourcePath: string;
+  content: string;
+  truncated: boolean;
+}
 
 function parseOptionalFrontmatter(raw: string): {
   frontmatter: Record<string, string>;
@@ -582,14 +591,115 @@ export class VaultManager {
   }
 
   /**
-   * Builds L1 fixed prompt context + L2 today/yesterday daily logs.
+   * Reads the latest L4 Dreaming consolidated summary strictly for Ops/Main context injection.
+   * Priority:
+   *   1. Dedicated `memories/ops/dream-latest.md` written by `runNightlyDreaming`
+   *   2. Backward-compatible fallback: latest `## Dreaming YYYY-MM-DD` section inside `memories/ops/server-baseline.md`
+   * Returns `null` when no Dreaming output exists (zero noise on fresh/unrun instances).
+   */
+  readLatestDreamingSummary(
+    maxChars = L4_DREAMING_SUMMARY_MAX_CHARS
+  ): DreamingSummarySnapshot | null {
+    if (maxChars <= 0) return null;
+
+    let date: string | null = null;
+    let sourcePath: string | null = null;
+    let rawBody = '';
+
+    // 1. Primary source: dedicated ops/dream-latest.md
+    try {
+      const latestRaw = this.readMemory(DREAMING_LATEST_MEMORY_PATH, { petMode: false }).trim();
+      if (latestRaw) {
+        const dateMatch = latestRaw.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+        date = dateMatch?.[1] ?? null;
+        sourcePath = `memories/${DREAMING_LATEST_MEMORY_PATH}`;
+        // Strip leading H1 heading & metadata quote lines to keep injected summary dense
+        rawBody = latestRaw
+          .split(/\r?\n/)
+          .filter((l) => !/^#\s+/.test(l.trim()) && !/^>\s*更新时间/.test(l.trim()))
+          .join('\n')
+          .trim();
+      }
+    } catch {
+      // Fall through to legacy server-baseline.md fallback
+    }
+
+    // 2. Fallback: latest `## Dreaming YYYY-MM-DD` section appended to ops/server-baseline.md
+    if (!rawBody) {
+      try {
+        const baselineRaw = this.readMemory('ops/server-baseline.md', { petMode: false });
+        const lines = baselineRaw.split(/\r?\n/);
+        let lastDate: string | null = null;
+        let lastBodyLines: string[] = [];
+        let collecting = false;
+        let currentDate: string | null = null;
+        let currentBody: string[] = [];
+
+        const flush = () => {
+          if (collecting) {
+            const joined = currentBody.join('\n').trim();
+            if (joined) {
+              lastDate = currentDate;
+              lastBodyLines = currentBody.slice();
+            }
+          }
+        };
+
+        for (const line of lines) {
+          const dreamMatch = line.match(/^##\s+Dreaming\s+(\S+)\s*$/);
+          if (dreamMatch) {
+            flush();
+            collecting = true;
+            currentDate = dreamMatch[1] ?? null;
+            currentBody = [];
+            continue;
+          }
+          if (collecting && /^##\s+/.test(line)) {
+            flush();
+            collecting = false;
+            continue;
+          }
+          if (collecting) {
+            currentBody.push(line);
+          }
+        }
+        flush();
+
+        const fallbackBody = lastBodyLines.join('\n').trim();
+        if (fallbackBody) {
+          date = lastDate;
+          sourcePath = 'memories/ops/server-baseline.md';
+          rawBody = fallbackBody;
+        }
+      } catch {
+        // ignore missing baseline
+      }
+    }
+
+    if (!rawBody || !sourcePath) {
+      return null;
+    }
+
+    const normalized = rawBody.replace(/\n{3,}/g, '\n\n').trim();
+    if (!normalized) return null;
+
+    const truncated = normalized.length > maxChars;
+    const content = truncated
+      ? `${normalized.slice(0, maxChars).trimEnd()}…（L4 摘要已按 ${maxChars} 字符上限截断）`
+      : normalized;
+
+    return { date, sourcePath, content, truncated };
+  }
+
+  /**
+   * Builds L1 fixed prompt context + L2 today/yesterday daily logs + bounded L4 Dreaming summary (Ops only).
    *
    * IRON RULE (Group 4):
    * When `petMode` is true, ONLY public-layer files (`PET_SOUL.md`, `public-memory.md`,
    * `persona/voice-notes.md`, `profile/freelance-card.md`) are loaded.
-   * Raw `USER.md`, `SOUL.md`, `HEARTBEAT.md`, `INDEX.md`, and `daily/*.md` are NEVER injected.
+   * Raw `USER.md`, `SOUL.md`, `HEARTBEAT.md`, `INDEX.md`, `daily/*.md`, and L4 Dreaming summaries are NEVER injected.
    */
-  assembleMemoryPrompt(opts: { petMode: boolean }): string {
+  assembleMemoryPrompt(opts: { petMode: boolean; dreamingSummaryMaxChars?: number }): string {
     const sections: string[] = [];
 
     const readSafe = (rel: string): string | null => {
@@ -639,6 +749,15 @@ export class VaultManager {
     const yesterday = readSafe(`daily/${yesterdayDateString()}.md`);
     if (yesterday) {
       sections.push(`## L2 Yesterday Daily Log (${yesterdayDateString()})\n${yesterday}`);
+    }
+
+    const dreamingCap = opts.dreamingSummaryMaxChars ?? L4_DREAMING_SUMMARY_MAX_CHARS;
+    const dreaming = this.readLatestDreamingSummary(dreamingCap);
+    if (dreaming) {
+      const label = dreaming.date
+        ? `## L4 Latest Dreaming Summary (${dreaming.date} · ${dreaming.sourcePath})`
+        : `## L4 Latest Dreaming Summary (${dreaming.sourcePath})`;
+      sections.push(`${label}\n${dreaming.content}`);
     }
 
     return sections.join('\n\n---\n\n');

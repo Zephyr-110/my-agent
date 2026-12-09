@@ -43,6 +43,7 @@ export const OPS_WEB_SECURITY_POLICY = `## External Web Content Security Policy 
 export interface RuntimeEngineOptions {
   mainMaxSteps?: number;
   subagentMaxSteps?: number;
+  dreamingSummaryMaxChars?: number;
   handHmacSecret?: string;
   uploads?: UploadService;
 }
@@ -142,6 +143,7 @@ export class RuntimeEngine {
   private readonly turnHooks = new TurnHookRegistry();
   private readonly mainMaxSteps: number;
   private readonly subagentMaxSteps: number;
+  private readonly dreamingSummaryMaxChars?: number;
   private readonly handHmacFp: string;
   private readonly uploads?: UploadService;
 
@@ -157,6 +159,7 @@ export class RuntimeEngine {
   ) {
     this.mainMaxSteps = options.mainMaxSteps ?? DEFAULT_MAIN_MAX_STEPS;
     this.subagentMaxSteps = options.subagentMaxSteps ?? DEFAULT_SUBAGENT_MAX_STEPS;
+    this.dreamingSummaryMaxChars = options.dreamingSummaryMaxChars;
     this.handHmacFp = options.handHmacSecret
       ? hmacSecretFingerprint(options.handHmacSecret)
       : 'unknown';
@@ -1316,7 +1319,10 @@ export class RuntimeEngine {
   }
 
   private buildOpsSystemPrompt(sessionSummary: string | null, task?: TaskRecord): string {
-    const memoryPrompt = this.vault.assembleMemoryPrompt({ petMode: false });
+    const memoryPrompt = this.vault.assembleMemoryPrompt({
+      petMode: false,
+      dreamingSummaryMaxChars: this.dreamingSummaryMaxChars,
+    });
     const promptCtxTask: TaskRecord =
       task ??
       ({

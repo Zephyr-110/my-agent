@@ -118,6 +118,7 @@ export function bootstrapBrain(
   const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, notify, wsHub, {
     mainMaxSteps: config.mainMaxSteps,
     subagentMaxSteps: config.subagentMaxSteps,
+    dreamingSummaryMaxChars: config.dreamingSummaryMaxChars,
     handHmacSecret: config.handHmacSecret,
     uploads,
   });

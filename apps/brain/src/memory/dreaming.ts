@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
-import type { VaultManager } from './vault.js';
+import { DREAMING_LATEST_MEMORY_PATH, type VaultManager } from './vault.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
 
@@ -54,6 +54,7 @@ export async function runNightlyDreaming(params: {
 
   let snippetsCreated = 0;
   let summary = 'No new daily logs to consolidate.';
+  let opsNote: string | null = null;
 
   if (combinedDaily.trim()) {
     const publicBoundary = params.vault.readPublicBoundaryDoc().content;
@@ -74,12 +75,13 @@ export async function runNightlyDreaming(params: {
             ops_note?: string | null;
             pet_slices?: string[];
           };
-          if (parsed.summary) summary = parsed.summary;
+          if (parsed.summary) summary = parsed.summary.trim();
           if (parsed.ops_note && parsed.ops_note.trim()) {
+            opsNote = parsed.ops_note.trim();
             const existing = safeRead(params.vault, 'ops/server-baseline.md');
             params.vault.writeMemory(
               'ops/server-baseline.md',
-              `${existing.trimEnd()}\n\n## Dreaming ${today}\n${parsed.ops_note.trim()}\n`
+              `${existing.trimEnd()}\n\n## Dreaming ${today}\n${opsNote}\n`
             );
           }
           if (Array.isArray(parsed.pet_slices)) {
@@ -104,6 +106,20 @@ export async function runNightlyDreaming(params: {
         summary = `Consolidated ${lines.length} daily entries for ${today}.`;
       }
     }
+
+    // Persist latest L4 Dreaming summary snapshot under ops/ (strictly unreachable by Pet mode)
+    // so Ops/Main sessions can inject a bounded L4 summary on the next turn.
+    const dreamLines = [
+      `# L4 Latest Dreaming Summary (${today})`,
+      '',
+      `> 更新时间：${new Date().toISOString()}`,
+      '',
+      `- 整合结论：${summary}`,
+    ];
+    if (opsNote) {
+      dreamLines.push(`- 运维要点：${opsNote}`);
+    }
+    params.vault.writeMemory(DREAMING_LATEST_MEMORY_PATH, `${dreamLines.join('\n')}\n`);
 
     for (const rawSlice of petSlices) {
       const gate = await crossPetSanitizationGate({

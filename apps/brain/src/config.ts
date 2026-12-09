@@ -35,6 +35,7 @@ export interface BrainConfig {
   douyinCliBin: string;
   heartbeatIntervalMs: number;
   dreamHourLocal: number;
+  dreamingSummaryMaxChars: number;
   mainMaxSteps: number;
   subagentMaxSteps: number;
   scheduledTaskMaxSteps: number;
@@ -284,6 +285,9 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
       Number(process.env.HEARTBEAT_INTERVAL_MS || 60_000),
     dreamHourLocal:
       overrides.dreamHourLocal ?? Number(process.env.DREAM_HOUR_LOCAL || 3),
+    dreamingSummaryMaxChars:
+      overrides.dreamingSummaryMaxChars ??
+      parseBoundedInt(process.env.DREAMING_SUMMARY_MAX_CHARS, 600, 0, 2_000),
     mainMaxSteps:
       overrides.mainMaxSteps ??
       parseStepLimit(process.env.MAIN_MAX_TURNS ?? process.env.MAIN_MAX_STEPS, 30),
