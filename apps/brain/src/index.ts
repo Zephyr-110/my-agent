@@ -8,6 +8,7 @@ import { NotifyAdapter } from './adapters/notify.js';
 import { SocialAdapter } from './adapters/social.js';
 import { hmacSecretFingerprint } from './approval/hmac.js';
 import { ApprovalService } from './approval/service.js';
+import { PetCapabilityAdapter } from './boundary/pet-capability-adapter.js';
 import { type BrainConfig, loadConfig } from './config.js';
 import {
   type BrainAppDeps,
@@ -50,7 +51,8 @@ export function bootstrapBrain(
   const social = new SocialAdapter(config);
   const hand = customHand ?? new HandClient(config, db, wsHub);
   const approvals = new ApprovalService(config, db, wsHub, notify, hand, social);
-  const pet = new PetPersonaService(db, vault, skills, llm, approvals, social, wsHub);
+  const petCapabilityPort = new PetCapabilityAdapter(db, vault, approvals, wsHub);
+  const pet = new PetPersonaService(petCapabilityPort, skills, llm);
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
   const uploads = new UploadService(config, db);
   const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, pet, notify, wsHub, {
