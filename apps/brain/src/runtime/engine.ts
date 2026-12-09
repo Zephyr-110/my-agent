@@ -663,7 +663,7 @@ export class RuntimeEngine {
       const isPetMode = task.mode === 'pet_social';
       const systemPrompt =
         this.turnHooks.resolveSystemPrompt({ task, sessionSummary: session.summary }) ??
-        this.buildOpsSystemPrompt(session.summary);
+        this.buildOpsSystemPrompt(session.summary, task);
 
       const loadedContext = restoredMessages
         ? {
@@ -1315,12 +1315,35 @@ export class RuntimeEngine {
     this.broadcastTaskStatus(done, resp.ok ? 'Shell command completed' : 'Shell command failed');
   }
 
-  private buildOpsSystemPrompt(sessionSummary: string | null): string {
+  private buildOpsSystemPrompt(sessionSummary: string | null, task?: TaskRecord): string {
     const memoryPrompt = this.vault.assembleMemoryPrompt({ petMode: false });
-    const summaryBlock = sessionSummary
-      ? `\n\n---\n\n## L2 Compacted Session Summary\n${sessionSummary}`
-      : '';
-    return `${memoryPrompt}\n\n---\n\n${OPS_WEB_SECURITY_POLICY}${summaryBlock}`;
+    const promptCtxTask: TaskRecord =
+      task ??
+      ({
+        id: 'ops_prompt_preview',
+        session_id: 'sess_main',
+        parent_task_id: null,
+        mode: 'ops',
+        goal: '',
+        status: 'RUNNING',
+        step_count: 0,
+        max_steps: this.mainMaxSteps,
+        last_error_sig: null,
+        same_error_count: 0,
+        checkpoint_json: null,
+        result_summary: null,
+        created_at: 0,
+        updated_at: 0,
+      } satisfies TaskRecord);
+    const extraSections = this.turnHooks.collectExtraSystemPrompts({
+      task: promptCtxTask,
+      sessionSummary,
+    });
+    const parts = [memoryPrompt, ...extraSections, OPS_WEB_SECURITY_POLICY];
+    if (sessionSummary) {
+      parts.push(`## L2 Compacted Session Summary\n${sessionSummary}`);
+    }
+    return parts.join('\n\n---\n\n');
   }
 
   private stripBinaryImagesFromMessages(messages: ModelMessage[]): ModelMessage[] {

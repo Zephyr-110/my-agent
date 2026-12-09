@@ -3,6 +3,21 @@ import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { AgentDatabase } from '../memory/db.js';
 import type { VaultManager } from '../memory/vault.js';
 import type { TurnHook } from '../runtime/turn-hooks.js';
+import { formatOpsSkillsCatalogPrompt, listEnabledOpsSkillCatalog } from './ops-skills.js';
+
+/**
+ * Ops-owned prompt hook injecting a lightweight filename+title catalog of `skills/ops/`
+ * into Ops/Main sessions (never body text, never Pet skills).
+ */
+export function createOpsSkillsCatalogHook(opsSkillsDir: string): TurnHook {
+  return {
+    id: 'ops.skills_catalog',
+    appendSystemPrompt(ctx) {
+      if (ctx.task.mode === 'pet_social') return null;
+      return formatOpsSkillsCatalogPrompt(listEnabledOpsSkillCatalog(opsSkillsDir));
+    },
+  };
+}
 
 /**
  * Ops-owned post-turn hook feeding completed non-pet, attachment-free turn summaries

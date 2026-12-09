@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { LlmRouter } from '../adapters/llm.js';
 import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { AgentDatabase } from '../memory/db.js';
-import type { VaultManager } from '../memory/vault.js';
+import { type VaultManager, extractIndexEntry } from '../memory/vault.js';
 import type { RegisteredTool } from './tool-registry.js';
 
 /**
@@ -24,17 +24,22 @@ export function createBaseTools(deps: {
         tool({
           description: isPetMode
             ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
-            : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md, profile/freelance-card.md).',
+            : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md) or an Ops skill runbook from skills/ops/ (e.g., skills/ops/ops-hand-connectivity.md).',
           inputSchema: z.object({
             path: z
               .string()
               .describe(
-                'Relative path under memories/, e.g. public-memory.md or persona/voice-notes.md'
+                'Relative path under memories/ (or skills/ops/ for ops mode), e.g. ops/server-baseline.md or skills/ops/ops-hand-connectivity.md'
               ),
           }),
         }),
       execute: async (input, { isPetMode }) => {
-        const content = deps.vault.readMemory(String(input.path), { petMode: isPetMode });
+        const rawPath = String(input.path).replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!isPetMode && rawPath.startsWith('skills/ops/')) {
+          const content = deps.vault.readVaultFile(rawPath, { petMode: false });
+          return { path: rawPath, content };
+        }
+        const content = deps.vault.readMemory(rawPath, { petMode: isPetMode });
         return { path: input.path, content };
       },
     },
@@ -76,7 +81,13 @@ export function createBaseTools(deps: {
             }
           }
         }
-        return { ok: true, path: relPath };
+        const indexed = cleanRel !== 'INDEX.md';
+        return {
+          ok: true,
+          path: relPath,
+          indexed,
+          ...(indexed ? { index_entry: extractIndexEntry(cleanRel, content).line } : {}),
+        };
       },
     },
     {

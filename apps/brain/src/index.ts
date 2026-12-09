@@ -30,7 +30,10 @@ import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { createDeliverFileTool } from './ops/deliver-file-tool.js';
 import { createOpsTools } from './ops/ops-tools.js';
-import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
+import {
+  createOpsSkillsCatalogHook,
+  createOpsTurnSnippetHook,
+} from './ops/ops-turn-hooks.js';
 import { createScheduledTaskTools } from './ops/scheduled-task-tools.js';
 import { seedSkillsFromDir } from './ops/seed-skills.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
@@ -127,6 +130,7 @@ export function bootstrapBrain(
     ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
   runtime.registerTurnHook(createPetTurnHook(pet));
+  runtime.registerTurnHook(createOpsSkillsCatalogHook(config.opsSkillsDir));
   runtime.registerTurnHook(createOpsTurnSnippetHook({ db, vault, llm }));
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);

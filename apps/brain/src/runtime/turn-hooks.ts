@@ -32,6 +32,7 @@ export interface TurnHook {
   readonly id: string;
   beforeTurn?: (ctx: TurnBeforeHookContext) => Promise<TurnInterceptResult | null>;
   buildSystemPrompt?: (ctx: TurnPromptHookContext) => string | null | undefined;
+  appendSystemPrompt?: (ctx: TurnPromptHookContext) => string | null | undefined;
   onTurnCompleted?: (ctx: TurnCompletedHookContext) => Promise<void>;
 }
 
@@ -63,6 +64,18 @@ export class TurnHookRegistry {
       if (typeof prompt === 'string') return prompt;
     }
     return null;
+  }
+
+  collectExtraSystemPrompts(ctx: TurnPromptHookContext): string[] {
+    const sections: string[] = [];
+    for (const hook of this.hooks) {
+      if (!hook.appendSystemPrompt) continue;
+      const section = hook.appendSystemPrompt(ctx);
+      if (typeof section === 'string' && section.trim().length > 0) {
+        sections.push(section.trim());
+      }
+    }
+    return sections;
   }
 
   async runOnTurnCompleted(ctx: TurnCompletedHookContext): Promise<void> {

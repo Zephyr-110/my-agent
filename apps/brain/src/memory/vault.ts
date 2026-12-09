@@ -4,6 +4,120 @@ import type { VaultFileEntry } from '@my-agent/shared';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
 
 const INDEX_MAX_LINES = 200;
+export const INDEX_AUTO_SECTION_HEADING = '## 自动登记（write_memory）';
+
+function parseOptionalFrontmatter(raw: string): {
+  frontmatter: Record<string, string>;
+  body: string;
+} {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) {
+    return { frontmatter: {}, body: raw };
+  }
+  const fm: Record<string, string> = {};
+  for (const line of (match[1] ?? '').split(/\r?\n/)) {
+    const idx = line.indexOf(':');
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim().toLowerCase();
+    const val = line
+      .slice(idx + 1)
+      .trim()
+      .replace(/^['"]|['"]$/g, '');
+    if (key && val) fm[key] = val;
+  }
+  return { frontmatter: fm, body: match[2] ?? '' };
+}
+
+function cleanOneLineSummary(raw: string, maxChars = 84): string {
+  const plain = raw
+    .replace(/^[-*+]\s+/, '')
+    .replace(/^\d+\.\s+/, '')
+    .replace(/^>\s*/, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return '';
+  // Take first sentence (CJK sentence enders need no trailing space; ASCII enders require space or EOL)
+  const cjkSent = plain.match(/^(.{6,}?[。！？])/);
+  const asciiSent = plain.match(/^(.{6,}?[.!?])(?:\s|$)/);
+  const firstSent = cjkSent?.[1] ?? asciiSent?.[1];
+  const candidate = firstSent && firstSent.length <= maxChars ? firstSent : plain;
+  return candidate.length > maxChars ? `${candidate.slice(0, maxChars - 1)}…` : candidate;
+}
+
+/**
+ * Extracts title + one-sentence summary (from frontmatter or first substantive body paragraph)
+ * for automatic registration into `memories/INDEX.md`.
+ * Falls back to `title（摘要待补）` when no summary can be extracted.
+ */
+export function extractIndexEntry(
+  relPath: string,
+  content: string
+): { title: string; summary: string | null; line: string } {
+  const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const fallbackStem =
+    cleanRel
+      .split('/')
+      .pop()
+      ?.replace(/\.md$/i, '') || '专题笔记';
+
+  const { frontmatter, body } = parseOptionalFrontmatter(content);
+  const bodyLines = body.split(/\r?\n/);
+
+  let headingTitle: string | null = null;
+  for (const rawLine of bodyLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('#')) {
+      const h = trimmed.replace(/^#+\s*/, '').trim();
+      if (h) {
+        headingTitle = h.slice(0, 60);
+        break;
+      }
+    }
+  }
+
+  const title = (frontmatter.title || frontmatter.name || headingTitle || fallbackStem)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+
+  let summary: string | null = null;
+  const fmSummary = frontmatter.summary || frontmatter.description;
+  if (fmSummary) {
+    const cleaned = cleanOneLineSummary(fmSummary);
+    if (cleaned) summary = cleaned;
+  }
+
+  if (!summary) {
+    let inFence = false;
+    for (const rawLine of bodyLines) {
+      const trimmed = rawLine.trim();
+      if (/^(`{3,}|~{3,})/.test(trimmed)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || !trimmed) continue;
+      if (trimmed.startsWith('#')) continue;
+      if (/^[-*_]{3,}$/.test(trimmed)) continue;
+      if (/^\|[\s:|-]+\|$/.test(trimmed)) continue;
+      if (/^<!--[\s\S]*-->$/.test(trimmed)) continue;
+      const cleaned = cleanOneLineSummary(trimmed);
+      if (cleaned && cleaned !== title) {
+        summary = cleaned;
+        break;
+      }
+    }
+  }
+
+  const line = summary
+    ? `- \`${cleanRel}\` — ${title}：${summary}`
+    : `- \`${cleanRel}\` — ${title}（摘要待补）`;
+
+  return { title, summary, line };
+}
 
 /**
  * IRON RULE (Group 4 — Zero Direct Connection):
@@ -360,42 +474,58 @@ export class VaultManager {
     }
   }
 
-  private upsertIndexEntry(relPath: string, content: string): void {
+  private upsertIndexEntry(relPath: string, content: string): string {
     const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!cleanRel || cleanRel === 'INDEX.md') return;
+    if (!cleanRel || cleanRel === 'INDEX.md') return '';
 
-    const firstHeading =
-      content
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find((l) => l.startsWith('#') || l.length > 0)
-        ?.replace(/^#+\s*/, '')
-        .trim()
-        .slice(0, 80) || '专题笔记';
-
-    const entryLine = `- \`${cleanRel}\` — ${firstHeading}`;
+    const { line: entryLine } = extractIndexEntry(cleanRel, content);
     const indexAbs = path.join(this.memoriesDir, 'INDEX.md');
-    let lines: string[];
+    let rawLines: string[];
     if (fs.existsSync(indexAbs)) {
-      lines = fs.readFileSync(indexAbs, 'utf8').split(/\r?\n/);
-      // Trim trailing empty lines for neat appending
-      while (lines.length > 0 && lines[lines.length - 1] === '') {
-        lines.pop();
+      rawLines = fs.readFileSync(indexAbs, 'utf8').split(/\r?\n/);
+      while (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') {
+        rawLines.pop();
       }
     } else {
-      lines = ['# Memory Index (Hard Cap: 200 Lines)', ''];
+      rawLines = ['# Memory Index (Hard Cap: 200 Lines)'];
+    }
+
+    const autoHeadingIdx = rawLines.findIndex(
+      (l) => l.trim() === INDEX_AUTO_SECTION_HEADING
+    );
+    const curatedLines =
+      autoHeadingIdx >= 0 ? rawLines.slice(0, autoHeadingIdx) : [...rawLines];
+    const autoLines =
+      autoHeadingIdx >= 0 ? rawLines.slice(autoHeadingIdx + 1) : [];
+
+    // Trim trailing blank lines on curated section before reassembling
+    while (curatedLines.length > 0 && curatedLines[curatedLines.length - 1] === '') {
+      curatedLines.pop();
     }
 
     const prefix = `- \`${cleanRel}\``;
-    const existingIdx = lines.findIndex((l) => l.trim().startsWith(prefix));
-    if (existingIdx >= 0) {
-      lines[existingIdx] = entryLine;
-    } else if (lines.length < INDEX_MAX_LINES) {
-      lines.push(entryLine);
+
+    // Preserve human-curated entries in the top section untouched (never overwrite curated summaries)
+    const curatedMatch = curatedLines.find((l) => l.trim().startsWith(prefix));
+    if (curatedMatch) {
+      return curatedMatch.trim();
     }
 
-    const finalContent = `${lines.slice(0, INDEX_MAX_LINES).join('\n')}\n`;
+    const autoIdx = autoLines.findIndex((l) => l.trim().startsWith(prefix));
+    if (autoIdx >= 0) {
+      autoLines[autoIdx] = entryLine;
+    } else {
+      autoLines.push(entryLine);
+    }
+
+    const assembled =
+      autoLines.length > 0
+        ? [...curatedLines, '', INDEX_AUTO_SECTION_HEADING, ...autoLines]
+        : curatedLines;
+
+    const finalContent = `${assembled.slice(0, INDEX_MAX_LINES).join('\n')}\n`;
     fs.writeFileSync(indexAbs, finalContent, 'utf8');
+    return entryLine;
   }
 
   readMemory(relPath: string, opts: { petMode?: boolean } = {}): string {
@@ -515,31 +645,50 @@ export class VaultManager {
   }
 
   /**
-   * Refreshes INDEX.md keeping it strictly <= 200 lines.
+   * Refreshes INDEX.md keeping it strictly <= 200 lines while preserving curated manual
+   * entries above `INDEX_AUTO_SECTION_HEADING` and refreshing unindexed files in the auto section.
    */
   rebuildIndex(): string {
+    const indexAbs = path.join(this.memoriesDir, 'INDEX.md');
+    let curatedLines: string[] = ['# Memory Index (Hard Cap: 200 Lines)'];
+    if (fs.existsSync(indexAbs)) {
+      const existing = fs.readFileSync(indexAbs, 'utf8').split(/\r?\n/);
+      const autoHeadingIdx = existing.findIndex(
+        (l) => l.trim() === INDEX_AUTO_SECTION_HEADING
+      );
+      const top = autoHeadingIdx >= 0 ? existing.slice(0, autoHeadingIdx) : existing;
+      while (top.length > 0 && top[top.length - 1] === '') {
+        top.pop();
+      }
+      if (top.length > 0) curatedLines = top;
+    }
+
+    const curatedPaths = new Set<string>();
+    for (const line of curatedLines) {
+      const m = line.trim().match(/^-\s+`([^`]+)`/);
+      if (m?.[1]) curatedPaths.add(m[1]);
+    }
+
     const files = this.listVaultFiles()
       .filter((f) => f.root === 'memories' && f.kind === 'file' && f.path !== 'memories/INDEX.md')
       .map((f) => f.path.slice('memories/'.length));
 
-    const lines: string[] = ['# Memory Index (Hard Cap: 200 Lines)', ''];
+    const autoLines: string[] = [];
     for (const rel of files) {
-      if (lines.length >= INDEX_MAX_LINES) break;
-      let firstHeading = '专题笔记';
+      if (curatedPaths.has(rel)) continue;
       try {
         const content = fs.readFileSync(path.join(this.memoriesDir, rel), 'utf8');
-        const headingLine = content
-          .split(/\r?\n/)
-          .find((l) => l.trim().startsWith('#') || l.trim().length > 0);
-        if (headingLine) {
-          firstHeading = headingLine.replace(/^#+\s*/, '').trim().slice(0, 80);
-        }
+        autoLines.push(extractIndexEntry(rel, content).line);
       } catch {
-        // ignore
+        // ignore unreadable file
       }
-      lines.push(`- \`${rel}\` — ${firstHeading}`);
     }
-    const content = `${lines.slice(0, INDEX_MAX_LINES).join('\n')}\n`;
+
+    const combined =
+      autoLines.length > 0
+        ? [...curatedLines, '', INDEX_AUTO_SECTION_HEADING, ...autoLines]
+        : curatedLines;
+    const content = `${combined.slice(0, INDEX_MAX_LINES).join('\n')}\n`;
     this.writeMemory('INDEX.md', content);
     return content;
   }
