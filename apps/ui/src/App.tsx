@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
+import { AmbientSceneOverlay } from './components/AmbientSceneOverlay';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
 import { GlobalSearchOverlay } from './components/GlobalSearchOverlay';
@@ -738,6 +739,12 @@ export function App() {
 
   const isDesktopOpsChatSplit =
     tab === 'chat' && activeTheme === 'ops' && Boolean(opsStageBounds && opsStageBounds.width > 0);
+  const opsSurfaceContext: 'chat-desktop-split' | 'chat-full' | 'panel' = isDesktopOpsChatSplit
+    ? 'chat-desktop-split'
+    : tab === 'chat'
+      ? 'chat-full'
+      : 'panel';
+  const shouldBreatheScene = activeTheme === 'pet' || opsBgMode === 'nook';
 
   return (
     <div
@@ -748,7 +755,9 @@ export function App() {
       <div
         aria-hidden="true"
         data-root-bg-theme={activeTheme}
-        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        className={`pointer-events-none absolute inset-0 z-0 overflow-hidden ${
+          shouldBreatheScene ? 'ambient-scene-breathe' : ''
+        }`}
       >
         {activeTheme === 'pet' ? (
           <PetBackgroundLayer
@@ -766,16 +775,16 @@ export function App() {
             isSleeping={isSleeping}
             enabled={opsBgMode !== 'off'}
             isActiveSurface={authed}
-            surfaceContext={
-              isDesktopOpsChatSplit
-                ? 'chat-desktop-split'
-                : tab === 'chat'
-                  ? 'chat-full'
-                  : 'panel'
-            }
+            surfaceContext={opsSurfaceContext}
             stageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
           />
         )}
+        <AmbientSceneOverlay
+          theme={activeTheme}
+          opsBgMode={opsBgMode}
+          opsStageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
+          opsSurfaceContext={opsSurfaceContext}
+        />
       </div>
 
       {/* Global Toast Overlay (copy fallback & system notices) */}

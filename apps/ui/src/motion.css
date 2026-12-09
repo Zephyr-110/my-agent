@@ -1,0 +1,124 @@
+/* ============================================================================
+ * Dedicated Motion & Decorative Polish Layer (motion.css)
+ * - Strictly additive: NEVER redefines dual-theme canvas backgrounds or semantic colors
+ * - Every animation & transition degrades cleanly under `prefers-reduced-motion: reduce`
+ * ============================================================================ */
+
+/* ============================================================================
+ * Item 1: Scene Ambient Breathing Overlay
+ * - (a) Lamp-region radial warm glow breathing 0.25 <-> 0.40 on a 5s cycle
+ * - (b) Faint diagonal light band sweeping across every 24s (20-30s)
+ * - (c) Subtle whole-scene +/-3% brightness breathing (0 * 1.03 = 0: pure-black preserved)
+ * ============================================================================ */
+
+@keyframes ambient-lamp-breathe {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes ambient-diagonal-sweep {
+  0% {
+    transform: translate3d(-115%, -14%, 0) rotate(-18deg);
+  }
+  100% {
+    transform: translate3d(125%, 14%, 0) rotate(-18deg);
+  }
+}
+
+@keyframes ambient-scene-breathe {
+  0%,
+  100% {
+    filter: brightness(0.97);
+  }
+  50% {
+    filter: brightness(1.03);
+  }
+}
+
+.ambient-scene-breathe {
+  animation: ambient-scene-breathe 14s ease-in-out infinite;
+}
+
+.ambient-lamp-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: ambient-lamp-breathe 5s ease-in-out infinite;
+  will-change: opacity;
+}
+
+[data-ambient-theme='ops'] .ambient-lamp-glow {
+  /* Constrained strictly around desk lamp region; alpha drops cleanly to 0 so #000 canvas never lifts */
+  background: radial-gradient(
+    ellipse 34% 34% at var(--ambient-lamp-x, 42%) var(--ambient-lamp-y, 40%),
+    rgba(255, 206, 148, 0.26) 0%,
+    rgba(255, 184, 118, 0.1) 42%,
+    rgba(0, 0, 0, 0) 74%
+  );
+}
+
+[data-ambient-theme='pet'] .ambient-lamp-glow {
+  background: radial-gradient(
+    ellipse 54% 48% at 24% 16%,
+    rgba(255, 217, 184, 0.54) 0%,
+    rgba(255, 226, 200, 0.22) 48%,
+    rgba(255, 217, 184, 0) 78%
+  );
+}
+
+.ambient-light-sweep {
+  position: absolute;
+  top: -35%;
+  left: -20%;
+  width: 46%;
+  height: 170%;
+  pointer-events: none;
+  animation: ambient-diagonal-sweep 24s linear infinite;
+  will-change: transform;
+}
+
+[data-ambient-theme='ops'] .ambient-light-sweep {
+  /* Whisper-faint band capped below 4.5% so Ops pure-black floor remains intact */
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(255, 224, 184, 0.042) 48%,
+    rgba(34, 211, 238, 0.025) 56%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-ambient-theme='pet'] .ambient-light-sweep {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 246, 236, 0) 0%,
+    rgba(255, 242, 226, 0.34) 50%,
+    rgba(255, 246, 236, 0) 100%
+  );
+}
+
+/* ============================================================================
+ * Global Reduced-Motion Fallback (static, zero continuous motion)
+ * ============================================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-scene-breathe {
+    animation: none !important;
+    filter: none !important;
+  }
+
+  .ambient-lamp-glow {
+    animation: none !important;
+    opacity: 0.3 !important;
+  }
+
+  .ambient-light-sweep {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
