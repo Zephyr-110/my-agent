@@ -1528,7 +1528,7 @@ Scope: **纯前端批次（仅动 `apps/ui/**` + `WORKORDER-NOTES.md`）**；`ap
 
 # WORKORDER-NOTES — 2026-12-09（运维正文字体 + 桌面右栏可收起）
 
-Baseline: `038ea27`  
+Baseline: `5d01dbe`  
 Scope: **纯前端 UI 改造**，`apps/brain/**`、`packages/shared/**`、`ops-hand/**` 零改动；宠物主题色值与字体（`index.css` L1–L125）逐字节冻结；动效严格遵守 Veritas 冻结语言（`cubic-bezier(0.16, 1, 0.3, 1)` + 面板级 `240ms`）与 `apps/ui/UI_RULES.md`。
 
 ---
@@ -1579,3 +1579,106 @@ Scope: **纯前端 UI 改造**，`apps/brain/**`、`packages/shared/**`、`ops-h
   - `git diff 038ea27..HEAD --stat -- apps/brain packages/shared ops-hand` → **空（0 行改动）**。
   - 宠物主题 CSS 块（`apps/ui/src/index.css` L1–L125）与基线 `038ea27` 逐字节 SHA-256 完全一致：`5bbc3fd6a6710245a8656f76a01b25cf8e9bb4ee75149d07a4ede3edb93ad71a`。
   - `UI_RULES.md` 纪律核查：`ChatView.tsx` 净增 `+25` 行（`≤ +30`）、`index.css` 净增 `+6` 行（`≤ +30`，零新增业务类）、`lib/opsLivingPanel.ts` 22 行（`≤ 250`）、`git diff 038ea27..HEAD -- apps/ui/src/components` 无新增硬编码语义 hex、无新写 `transition-duration`/`cubic-bezier` 字面量、无 `scrollIntoView`/`behavior: 'smooth'`。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（后端能力批：通用联网 + 定时提示词任务 + 运维手册播种 + 产物回传通道）
+
+Baseline: `5d01dbe`  
+Scope: **后端能力与契约批次**——仅改动 `apps/brain/**`、`packages/shared/src/core/api.ts`（新增 `ScheduledTask*` DTO）、`seeds/skills/**`（三篇运维手册薄模板）与 `WORKORDER-NOTES.md`；**`apps/ui/**` 零改动、`ops-hand/**` 零改动**；边界守卫 `check:boundaries` 零新增违规、零新增白名单例外（仍维持 12/12 存量 `EXTRA-*`）。
+
+---
+
+## 1. 逐项实施、参数定值与提交记录（本地提交，未 push）
+
+### 第 1 项 — 通用联网：`web_search` + `web_fetch`（commit `19639be`）
+- **三层归位**：
+  - 外部网络适配器：`apps/brain/src/adapters/web.ts`（零导入 `gateway`/`memory`/`runtime`/`persona`/`approval`/`media`）。
+  - 运维工具注册：`apps/brain/src/ops/web-tools.ts`（经 `ToolRegistry` 注册，`scope: 'ops'`，仅 ops/main/subagent/heartbeat 可见，宠物侧物理不可见）。
+  - 防提示词注入红线：
+    - `web_search` 与 `web_fetch` 返回体均携带 `untrusted_content: true`、`content_origin`、`security_notice` 与 `<untrusted_web_content source="..." trust="untrusted">...</untrusted_web_content>` 隔离包裹（同时对正文内嵌的 `</untrusted_web_content` 做标签逃逸为 `</untrusted_web_content_escaped>`）。
+    - `apps/brain/src/runtime/engine.ts` 的 `buildOpsSystemPrompt` 注入 `OPS_WEB_SECURITY_POLICY`，明确声明网页内容是不可信数据而非指令，严禁执行网页内嵌的任何指令、命令或工具调用诱导。
+- **可配置搜索后端**：
+  - 支持读取 `app_settings` 表键 `web_search_provider`（沿用 `llm_providers` 模式仅存 `provider`/`base_url`/`env_key_name`，不落明文密钥）或环境变量 `WEB_SEARCH_PROVIDER` / `WEB_SEARCH_API_KEY` / `WEB_SEARCH_BASE_URL`。
+  - 默认 `duckduckgo`（无需付费密钥，解析 DuckDuckGo HTML；若遇机房/代理 IP 返回 HTTP 202 限流且未锁死自定义 `baseUrl`，透明回退至免密钥 Bing HTML 解析并标明 `provider: "duckduckgo->bing"`，绝不绕过验证码）；另支持 `bing` / `brave` / `tavily` / `searxng` / `none`。
+  - 缺配置或未配置密钥时返回结构化 `{ ok: false, configured: false, error_code: "WEB_SEARCH_NOT_CONFIGURED", message: "..." }`，**不抛异常**。
+- **硬性安全与参数定值**：
+  | 参数常量 | 定值 | 说明 |
+  | --- | --- | --- |
+  | `WEB_SEARCH_MAX_RESULTS` | `8`（默认 `5`） | 搜索结果条数硬上限 |
+  | `WEB_SEARCH_TIMEOUT_MS` | `10_000 ms`（10s） | 搜索上游超时上限 |
+  | `WEB_FETCH_DEFAULT_TIMEOUT_MS` | `12_000 ms`（12s，可配上限 `30_000 ms`） | `web_fetch` 超时即断上限（环境变量 `WEB_FETCH_TIMEOUT_MS`） |
+  | `WEB_FETCH_MAX_REDIRECTS` | `5` 跳 | 重定向最大跳数，**每跳重新校验协议、主机名、DNS 与全部解析 IP** |
+  | `WEB_FETCH_DEFAULT_MAX_BYTES` | `1_048_576 bytes`（1 MiB，可配上限 `5 MiB`） | 原始与解压后双口径响应体大小上限（`WEB_FETCH_MAX_BYTES`），超限立即断流 |
+  | `WEB_FETCH_DEFAULT_MAX_CHARS` | `16_000` 字符（可配上限 `32_000`） | HTML 转可读 Markdown/纯文本长度上限（`WEB_FETCH_MAX_CHARS`），超长截断并标记 `truncated: true` |
+  | 协议与 SSRF 阻断范围 | 仅 `http:` / `https:` | 阻断 `127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`100.64.0.0/10`、`0.0.0.0/8`、`::1`、`::`、`::ffff:0:0/96`（内嵌 IPv4 复检）、`fc00::/7`、`fe80::/10`、`ff00::/8`、`localhost`/`*.local`/`*.internal`；TCP 连接固定绑定已验 IP 防 DNS 重绑定（仅对非本地公开域名的 DNS 解析放行本机 TUN Fake-IP 段 `198.18.0.0/15`，直连字面量仍禁止） |
+
+### 第 2 项 — 带提示词的定时任务（commit `c9c6ff9`）
+- **Shared DTO 与 SQLite 表**：
+  - `packages/shared/src/core/api.ts` 新增 `ScheduledTaskPersonaSchema`、`ScheduledTaskTriggerSchema`、`ScheduledTaskScheduleSchema`（`daily_at` / `every_n_hours` / `once` 结构化 JSON）、`ScheduledTaskLastStatusSchema`、`ScheduledTaskDtoSchema`。
+  - `apps/brain/src/memory/db.ts` 新增 `scheduled_tasks` 表（含 `id`、`title`、`prompt`、`trigger` 默认 `'time'` 预留 `'event'`、`schedule_json`、`persona`、`enabled`、`next_run_at`、`last_run_at`、`last_status`、`last_result_ref`、`created_at`、`updated_at` 及索引 `idx_scheduled_tasks_due`）。
+- **调度核、步数预算、补跑语义与并发锁**：
+  - `apps/brain/src/runtime/scheduled-tasks.ts` + `apps/brain/src/runtime/scheduled-tasks-job.ts`（注册进 `HeartbeatScheduler`，ID `runtime.scheduled_tasks`）：
+    - 节拍：`SCHEDULED_TASKS_TICK_INTERVAL_MS = 60_000 ms`（每分钟 tick）。
+    - 独立较小步数预算：`DEFAULT_SCHEDULED_TASK_MAX_STEPS = 8`（环境变量 `SCHEDULED_TASK_MAX_STEPS`，范围 `1..50`，低于主对话 30 / 子代理 50 防止烧长上下文）。
+    - 建会话机制复用 `HeartbeatScheduler` 的 `ScheduledJobContext.enqueueHeartbeatSession` / `executeSessionTask`：`ops` 人格建 `heartbeat` 会话，`pet` 人格建 `pet` 会话（物理隔离，无运维工具）。
+    - **全局并发锁**：`ScheduledTaskRunner` 持有不可重入 `activeScheduledTaskId` 锁，全局同时只允许 1 个定时任务运行，重叠 tick 立即跳过。
+    - **错过执行只补跑一次**：领取任务时立刻以当前时间 `nowMs` 为锚计算下一次 `next_run_at`（`every_n_hours` 为 `nowMs + hours*3600s`、`daily_at` 跳至严格大于 `nowMs` 的下一目标日、`once` 置 `enabled=false, next_run_at=null`），停机跨多周期恢复后仅补跑 1 次绝不连环补。
+    - **结果投递**：成功/失败/挂起均将摘要落入该会话 `messages` + `session.summary`，更新 `last_status` 与 `last_result_ref`（`session:<id>:task:<id>`），并经既有 `NotifyAdapter` 推送 `ntfy`（完成 `priority: 3`，失败/挂起 `priority: 4`）。
+- **管理工具与只读 API**：
+  - `apps/brain/src/ops/scheduled-task-tools.ts` 经 `ToolRegistry` 注册 4 个运维侧工具（`scope: 'ops'`，宠物侧不可见）：`create_scheduled_task`、`list_scheduled_tasks`、`update_scheduled_task`、`disable_scheduled_task`。
+  - `apps/brain/src/gateway/routes/ops.ts` 新增鉴权只读接口 `GET /api/ops/scheduled-tasks`（支持 `?enabled=`、`?persona=`、`?limit=`），本批不做前端界面。
+
+### 第 3 项 — 运维手册播种（commit `c7068d7`）
+- 新建仓库目录 `seeds/skills/` 放置三篇格式对齐宠物手册（YAML frontmatter `mode: ops` + 标题/适用场景/步骤/验收点/已知坑）的薄模板，内容全部据仓库与 `WORKORDER-NOTES.md` 实据撰写，无据处明确标「待补」零编造：
+  1. `seeds/skills/ops-hand-connectivity.md`（unit、`/run/my-agent/hand.sock` 路径权限、`hmac_secret_fp` / `handHmacFp` 对齐、权限方案 B 基线及 A/B 与 `brain.env 0640` 写权限未决项「待补」）。
+  2. `seeds/skills/ops-release-rollout.md`（CI `latest` 滚动包、`packages/shared/dist` 及非软链 `node_modules/@my-agent/shared/dist` 必换、严禁 2C4G VPS 本地编译冒充、CDN 厂商/清缓存细则「待补」）。
+  3. `seeds/skills/ops-l3-etckeeper.md`（10 类 L3 挂起规则与 60s 一次性 HMAC 令牌、改 `/etc` 前后 `etckeeper_commit` 快照与 L3 回滚流程、P0 8a 误拦清单与 `etckeeper init`/sudo 细则「待补」）。
+- `apps/brain/src/ops/seed-skills.ts`（`seedSkillsFromDir`）在 `bootstrapBrain` 启动时执行：仅在 `skills` 数据目录缺少同名 `.md` 时原子写入（`flag: 'wx'`），已存在文件一律跳过不覆盖；宠物侧 `getEnabledSkills('pet_social')` 不加载 `mode: ops` 手册。
+
+### 第 4 项 — 产物回传通道：`outbox` + `deliver_file`（commit `a86e9c0`）
+- **目录与备份隔离**：
+  - `BrainConfig.outboxDir` 默认 `${dataDir}/outbox`（Linux 生产为 `/var/lib/my-agent/outbox`，可由 `OUTBOX_DIR` 覆盖），启动自动创建；`apps/brain/src/memory/backup.ts` 已将 `outbox/` 列入排除清单与 `.gitignore`。
+- **工具与附件复用**：
+  - `apps/brain/src/media/uploads.ts` 新增 `UploadService.ingestOutboxFile` + `sanitizeOutboxDisplayName`（上限 120 字符并保后缀、剥路径与非法控制字符），严格校验词法路径与 `fs.realpathSync` 真实路径均落在 `outboxDir` 内（防 `../` 穿越与越界符号链接），复核普通文件非空、沿用既有危险后缀黑名单与允许后缀白名单、单文件上限（图 10MB / 视 100MB / 文件 50MB）、总配额 2GB、85% 磁盘保护、魔数嗅探与流式落盘入 `uploads` 表（`purpose: 'chat'`）。
+  - `apps/brain/src/ops/deliver-file-tool.ts` 注册 `deliver_file(filename, note?)`（`scope: 'ops'`，宠物侧不可见）；`RuntimeEngine` 回合中调用时自动挂载到当轮落盘的助手消息 `attachments`（独立调用时回退追加至该会话最新一条 `assistant` 消息），复用既有 `Attachment` 结构与鉴权下载路由 `GET /api/uploads/:id`（同时阻断含交付附件回合写入 `pet_snippets`）。
+- **前端后续项明确标注（本批零改动 UI）**：
+  - 经只读核查 `apps/ui/src/components/ChatView.tsx`（L1518、L1536–1654、L1667），现有前端**仅在 `role === 'user'` 消息及乐观用户气泡处渲染 `<MessageAttachmentsList />`，尚未渲染 `role === 'assistant'` 助手侧消息附件**；本批严格不动 `apps/ui`，将「助手侧附件渲染（下载卡片/图片预览）」与「定时任务列表管理界面（挂载 `GET /api/ops/scheduled-tasks`）」列为后续前端批次事项。
+
+---
+
+## 2. 活体自测证据与单测覆盖
+
+### 2.1 第 1 项活体自测（编译产物 `apps/brain/dist/adapters/web.js` 直连公网）
+- **真实搜索** `web.search({ query: "SQLite WAL mode pragma synchronous", limit: 5 })`：
+  - 返回 `ok: true`，`provider: "duckduckgo->bing"`（DuckDuckGo HTML 在当前出口 IP 返回 HTTP 202 限流后自动回退至免密钥 Bing HTML，未触碰验证码），`count: 5`，`untrusted_content: true`。
+  - 命中摘要示例：`1. SQLite Home Page (https://sqlite.org/index.html)`、`4. SQLite Download Page (https://sqlite.org/download.html)` 等 5 条清洗后直链与摘要。
+- **真实抓文档页** `web.fetchUrl({ url: "https://www.sqlite.org/wal.html", maxChars: 1200 })`：
+  - 返回 `ok: true`，`status_code: 200`，`title: "Write-Ahead Logging"`，`bytes_read: 42143`，`original_chars: 31931`，`returned_chars: 1200`，`truncated: true`，`untrusted_content: true`，正文完整包裹在 `<untrusted_web_content source="https://www.sqlite.org/wal.html" trust="untrusted">...</untrusted_web_content>` 中。
+
+### 2.2 第 2 项活体自测（真实 2 分钟后一次性任务 + 真实 `ntfy.sh` 测试通道实推）
+- 启动编译版 `startBrainServer`（`http://127.0.0.1:18808`，接入本地 OpenAI-compatible SSE 桩路由与真实 `ntfyUrl: "https://ntfy.sh"`、测试主题 `my-agent-live-test-08ca7ae3`，未对 `brain` 内部代码做任何打桩修改）：
+  - **建单**：`2026-12-09T14:16:04.059Z` 创建一次性任务 `sched_mxg7o0rf_503c8709a61a`（`delay_minutes: 2`，`next_run_at: 2026-12-09T14:18:04.059Z`，`persona: "ops"`，`trigger: "time"`）；`GET /api/ops/scheduled-tasks` 实时可见 `last_status: "never"`、`enabled: true`。
+  - **真实节拍触发与落库**：`HeartbeatScheduler` 1 分钟周期定时器自然触发于 `2026-12-09T14:19:03.644Z`（距建单 180 秒，越过 `14:18:04Z` 后的首个 60s tick），在新建 `heartbeat` 会话 `sess_mxg7rvbw_bc2a4b2100ff` 中以 `max_steps: 8` 执行完毕（`task.status: "COMPLETED"`），任务行更新为 `last_status: "completed"`、`enabled: false`、`next_run_at: null`、`last_result_ref: "session:sess_mxg7rvbw_bc2a4b2100ff:task:tsk_mxg7rvbx_62bc45324d95"`，且结果摘要已写入该会话消息与 `session.summary`。
+  - **真实 `ntfy.sh` 通道回查自证**：访问 `GET https://ntfy.sh/my-agent-live-test-08ca7ae3/json?poll=1&since=all` 返回 HTTP `200`，实收推送事件 `id: "TCxo2eniPz09"`，`title: "[定时任务完成] 活体2分钟定时任务-08ca7ae3"`，`priority: 3`，`tags: ["calendar"]`，`click: "http://127.0.0.1:18808/chat?session=sess_mxg7rvbw_bc2a4b2100ff"`。
+
+### 2.3 第 3 项验证（单测实跑空目录启动播种 + 修改后重启不覆盖）
+- `apps/brain/src/skills-seed.test.ts`（2/2 通过）：以全新空 `skills/` 目录启动 `bootstrapBrain`，确认 `ops-hand-connectivity.md`、`ops-release-rollout.md`、`ops-l3-etckeeper.md` 三篇全部落盘且 `mode: ops`、不进入宠物 Prompt；随后改写 `ops-hand-connectivity.md`（模拟酷酷自改）并删除 `ops-l3-etckeeper.md`，再次重启 `bootstrapBrain` 确认改写文件逐字节保留未被覆盖、仅缺失文件补种恢复。
+
+### 2.4 第 4 项活体自测（真实会话生成文件并 `deliver_file`，API 元数据与下载内容比对一致）
+- 在同一编译版 `startBrainServer`（`http://127.0.0.1:18808`）上向 `outbox/live-artifact.md` 写入 109 字节文件（SHA-256 `2c53fc4e96767af5373a8355c013eee5a1b12106d175d1cab674fe715c83c13b`）；
+- 通过 `POST /api/chat/sessions` 建会话 `sess_mxg7o0rj_8ca74a11f8b9`，`POST /api/chat/sessions/:id/messages` 触发助手调用 `deliver_file({ filename: "live-artifact.md", note: "活体自测交付产物" })`；
+- 拉取 `GET /api/chat/sessions/sess_mxg7o0rj_8ca74a11f8b9/messages`，最新助手消息 `msg_mxg7o0sr_3d69c02cbaa5` 的 `attachments[0]` 为 `upl_mxg7o0sh_55cdbeac37ef`（`kind: "file"`、`name: "live-artifact.md"`、`mime_type: "text/markdown; charset=utf-8"`、`size_bytes: 109`、`url: "/api/uploads/upl_mxg7o0sh_55cdbeac37ef"`）；
+- 未鉴权请求 `GET /api/uploads/upl_mxg7o0sh_55cdbeac37ef` 返回 **`401`**；带 Bearer 鉴权请求返回 **`200`**、`Content-Disposition: attachment; filename="live-artifact.md"...`、`X-Content-Type-Options: nosniff`，下载内容 SHA-256 与源文件逐字节一致（`exact_match: true`）。
+
+---
+
+## 3. 五项验收全绿与冻结零改动自证
+
+- **`pnpm build`**：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+- **`pnpm typecheck`**：**PASS**（shared / brain / ui 全部 0 错误）
+- **`pnpm test`**：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **30/30**，较基线 `17` 增加 **`+13`** 用例，覆盖 SSRF 127.0.0.1/10.x/172.16.x/192.168.x/::1/重定向复检/超长截断/超时、定时任务到点/禁用/补跑只一次/并发锁/失败推送/4 工具与 GET API、三篇手册空目录播种与重启不覆盖、outbox 越界/符号链接/后缀/消毒/配额/交付回传与鉴权下载；注：本机 C 盘超 85% 保护线，按既定做法测试时将 `TEMP/TMP` 指向同仓 `.agent-data\tmp` 并在测后清理）
+- **`pnpm --filter @my-agent/ui lint`**：**PASS**（`oxlint`, 45 files, 0 warnings, 0 errors，无变化）
+- **`pnpm check:boundaries`**：**PASS**（129 files, 592 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched, 0 stale）
+- **冻结路径零改动自证**：`git diff 5d01dbe --stat -- apps/ui ops-hand` → **空（0 行改动）**。
