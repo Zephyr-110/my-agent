@@ -5,16 +5,18 @@ import {
   BookOpen,
   Inbox,
   LogOut,
+  Menu,
   MessageCircle,
   Search,
   Sliders,
   Sparkles,
 } from 'lucide-react';
-import type { TaskDto, WsServerEvent } from '@my-agent/shared';
+import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
 import { GlobalSearchOverlay } from './components/GlobalSearchOverlay';
 import { LoginGate } from './components/LoginGate';
+import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
 import { PetView } from './components/PetView';
@@ -22,6 +24,12 @@ import { type SettingsSection, SettingsView } from './components/SettingsView';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { subscribeGlobalToast } from './lib/clipboard';
+import {
+  isLeftEdgeSwipeStart,
+  shouldCancelHorizontalSwipe,
+  shouldOpenSidebarOnSwipe,
+  type SwipePoint,
+} from './lib/mobileSwipe';
 import {
   getStoredPetBackgroundId,
   isValidPetBackgroundId,
@@ -57,46 +65,11 @@ export function App() {
     initialRoute.tab === 'chat' ? ['chat'] : ['chat', initialRoute.tab]
   );
   const [globalToast, setGlobalToast] = useState<string | null>(null);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
 
-  // Detect mobile soft keyboard via visualViewport so fixed bottom nav never rides above keyboard
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    let baselineHeight = Math.max(window.innerHeight, vv.height);
-
-    const evaluate = () => {
-      if (window.innerWidth >= 768) {
-        setKeyboardOpen(false);
-        return;
-      }
-      const active = document.activeElement;
-      const isEditable =
-        active instanceof HTMLElement &&
-        (active.tagName === 'TEXTAREA' ||
-          active.tagName === 'INPUT' ||
-          active.isContentEditable);
-      if (!isEditable && vv.height > baselineHeight) {
-        baselineHeight = vv.height;
-      }
-      const heightDiff = Math.max(window.innerHeight - vv.height, baselineHeight - vv.height);
-      setKeyboardOpen(isEditable && heightDiff > 120);
-    };
-
-    const handleFocusChange = () => {
-      window.setTimeout(evaluate, 60);
-    };
-
-    vv.addEventListener('resize', evaluate);
-    window.addEventListener('focusin', handleFocusChange);
-    window.addEventListener('focusout', handleFocusChange);
-    return () => {
-      vv.removeEventListener('resize', evaluate);
-      window.removeEventListener('focusin', handleFocusChange);
-      window.removeEventListener('focusout', handleFocusChange);
-    };
-  }, []);
   const globalToastTimerRef = useRef<number | null>(null);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(initialRoute.approvalId);
   const [focusPetDraftId, setFocusPetDraftId] = useState<string | null>(
@@ -186,24 +159,106 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [authed]);
 
+  const showGlobalNotice = useCallback((message: string) => {
+    setGlobalToast(message);
+    if (globalToastTimerRef.current !== null) {
+      window.clearTimeout(globalToastTimerRef.current);
+    }
+    globalToastTimerRef.current = window.setTimeout(() => {
+      setGlobalToast(null);
+    }, 2600);
+  }, []);
+
   // Global toast notifications (e.g. manual copy fallback in restricted mobile WebViews)
   useEffect(() => {
-    const unsub = subscribeGlobalToast((message) => {
-      setGlobalToast(message);
-      if (globalToastTimerRef.current !== null) {
-        window.clearTimeout(globalToastTimerRef.current);
-      }
-      globalToastTimerRef.current = window.setTimeout(() => {
-        setGlobalToast(null);
-      }, 2600);
-    });
+    const unsub = subscribeGlobalToast(showGlobalNotice);
     return () => {
       unsub();
       if (globalToastTimerRef.current !== null) {
         window.clearTimeout(globalToastTimerRef.current);
       }
     };
-  }, []);
+  }, [showGlobalNotice]);
+
+  // Keep shared sessions list synced for MobileSidebarDrawer & ChatView
+  useEffect(() => {
+    if (!authed) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setLoadingSessions(true);
+        return api.listSessions();
+      })
+      .then((list) => {
+        if (cancelled) return;
+        setSessions(list);
+        if (list.length > 0) {
+          setActiveChatSessionId((prev) =>
+            prev && list.some((s) => s.id === prev) ? prev : list[0]!.id
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSessions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, mobileSidebarOpen]);
+
+  // Mobile (<768px) left-edge right-swipe gesture to open sidebar drawer
+  useEffect(() => {
+    if (!authed || searchOpen || mobileSidebarOpen) return;
+    let start: SwipePoint | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth >= 768 || e.touches.length !== 1) return;
+      const t = e.touches[0]!;
+      start = isLeftEdgeSwipeStart(t.clientX) ? { x: t.clientX, y: t.clientY } : null;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!start || e.touches.length !== 1) return;
+      const t = e.touches[0]!;
+      const pt = { x: t.clientX, y: t.clientY };
+      if (shouldCancelHorizontalSwipe(start, pt)) {
+        start = null;
+        return;
+      }
+      if (shouldOpenSidebarOnSwipe(start, pt)) {
+        start = null;
+        setMobileSidebarOpen(true);
+      }
+    };
+
+    const clear = () => {
+      start = null;
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', clear, { passive: true });
+    window.addEventListener('touchcancel', clear, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', clear);
+      window.removeEventListener('touchcancel', clear);
+    };
+  }, [authed, searchOpen, mobileSidebarOpen]);
+
+  // Auto-close mobile drawer if viewport expands into desktop breakpoint
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const onResize = () => {
+      if (window.innerWidth >= 768) {
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [mobileSidebarOpen]);
 
   const markRealActivity = useCallback(() => {
     setLastActivityAt(Date.now());
@@ -476,6 +531,62 @@ export function App() {
     syncBrowserPath(buildCanonicalPath({ tab: 'settings', settingsSection: nextSection }), 'replace');
   }, []);
 
+  const handleSidebarSelectSession = useCallback(
+    (sessionId: string) => {
+      setActiveChatSessionId(sessionId);
+      const found = sessions.find((s) => s.id === sessionId);
+      if (found) {
+        const mode: 'main' | 'pet' = found.kind === 'pet' ? 'pet' : 'main';
+        setChatMode(mode);
+        setLastPersonaTheme(mode === 'pet' ? 'pet' : 'ops');
+      }
+      navigateTab('chat');
+    },
+    [navigateTab, sessions]
+  );
+
+  const handleSidebarCreateSession = useCallback(
+    async (kind: 'main' | 'pet') => {
+      try {
+        const created = await api.createSession(
+          kind,
+          kind === 'pet' ? '抠抠 · 营业对话' : '抠抠 · 运维对话'
+        );
+        const list = await api.listSessions();
+        setSessions(list);
+        setActiveChatSessionId(created.id);
+        setChatMode(kind);
+        setLastPersonaTheme(kind === 'pet' ? 'pet' : 'ops');
+        navigateTab('chat');
+      } catch {
+        showGlobalNotice('新建会话失败，请稍后重试');
+      }
+    },
+    [navigateTab, showGlobalNotice]
+  );
+
+  const handleSidebarSwitchMode = useCallback(
+    async (kind: 'main' | 'pet') => {
+      setChatMode(kind);
+      setLastPersonaTheme(kind === 'pet' ? 'pet' : 'ops');
+      const target = sessions.find((s) => s.kind === kind);
+      if (target) {
+        setActiveChatSessionId(target.id);
+        if (tab === 'ops' || tab === 'pet') {
+          navigateTab('chat');
+        }
+      } else {
+        await handleSidebarCreateSession(kind);
+      }
+      showGlobalNotice(
+        kind === 'pet'
+          ? '已切换至营业模式：写文案、回评论（隔离主机权限）'
+          : '已切换至运维模式：管主机、查日志、跑命令'
+      );
+    },
+    [handleSidebarCreateSession, navigateTab, sessions, showGlobalNotice, tab]
+  );
+
   const handleInternalPath = useCallback(
     (path: string) => {
       const parsed = parseDeepLink(path);
@@ -596,7 +707,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px)+0.75rem)] md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
         >
           {globalToast}
         </div>
@@ -678,38 +789,54 @@ export function App() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Clean Status Bar: Status dot + text on left; Bell ONLY shown when pendingCount > 0 */}
-        <header className="h-14 md:h-13 shrink-0 px-4 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (pendingCount > 0) navigateTab('approvals');
-              else if (turnState.phase === 'error') {
-                dispatchTurn({ type: 'clear_error' });
-              } else {
-                navigateTab('ops');
-              }
-            }}
-            className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[75%] ${
-              petState === 'alert'
-                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                : petState === 'waiting_approval'
-                  ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
-                  : petState === 'thinking'
-                    ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
-                    : petState === 'sleeping'
-                      ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
-                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
-            <span className="truncate">{statusText}</span>
-          </button>
+        {/* Clean Status Bar: Mobile sidebar avatar trigger + Status pill on left; Search & Pending Approvals on right */}
+        <header className="h-14 md:h-13 shrink-0 px-3 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="打开导航边栏"
+              title="打开导航与会话边栏"
+              className="md:hidden btn-tactile h-10 px-2 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <PetAvatar variant="badge" size="xs" state={petState} />
+              <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingCount > 0) navigateTab('approvals');
+                else if (turnState.phase === 'error') {
+                  dispatchTurn({ type: 'clear_error' });
+                } else {
+                  navigateTab('ops');
+                }
+              }}
+              className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[75%] ${
+                petState === 'alert'
+                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                  : petState === 'waiting_approval'
+                    ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
+                    : petState === 'thinking'
+                      ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
+                      : petState === 'sleeping'
+                        ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
+              <span className="truncate">{statusText}</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setSearchOpen(true)}
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                setSearchOpen(true);
+              }}
               aria-label="全局搜索"
               title="全局搜索（Ctrl/⌘ + K）"
               className="btn-icon h-10 w-10 md:h-8 md:w-8 border border-[var(--border)] bg-[var(--bg-surface)] cursor-pointer shrink-0"
@@ -730,14 +857,8 @@ export function App() {
           </div>
         </header>
 
-        {/* Persistent Layered Page Stage: smooth 185ms container transitions, zero white flash, zero state loss */}
-        <main
-          className={`flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)] ${
-            keyboardOpen
-              ? 'pb-0'
-              : 'pb-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] md:pb-0'
-          }`}
-        >
+        {/* Persistent Layered Page Stage: full viewport height on mobile (bottom bar removed per UI7-6) */}
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
           <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
             {visitedTabs.includes('chat') && (
             <section
@@ -747,6 +868,8 @@ export function App() {
               <ChatView
                 isActive={tab === 'chat'}
                 subscribeWs={subscribe}
+                externalSessions={sessions}
+                onSessionsSync={setSessions}
                 activeSessionId={activeChatSessionId}
                 onActiveSessionIdChange={setActiveChatSessionId}
                 onChatModeChange={handleChatModeChange}
@@ -861,48 +984,27 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile / Capacitor Persistent Fixed 6-Tab Bottom Bar (z-30; hidden when soft keyboard covers it) */}
-      <nav
-        aria-label="主导航"
-        className={`md:hidden fixed bottom-0 inset-x-0 z-30 px-4 pt-2 bg-[var(--bg-canvas)] ${
-          keyboardOpen ? 'hidden' : ''
-        }`}
-        style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
-      >
-        <div className="muse-card rounded-[var(--radius-pill)] relative grid grid-cols-6 px-1 py-1.5">
-          <span
-            aria-hidden="true"
-            className="nav-indicator pointer-events-none absolute top-1.5 bottom-1.5 left-1 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary-border)]"
-            style={{
-              width: 'calc((100% - 8px) / 6)',
-              transform: `translateX(${activeNavIndex * 100}%)`,
-            }}
-          />
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => navigateTab(item.key)}
-                className={`btn-tactile relative z-10 min-w-0 min-h-[44px] flex flex-col items-center justify-center px-0.5 py-1 rounded-[var(--radius-pill)] text-[10px] leading-tight cursor-pointer ${
-                  active ? 'text-[var(--primary)] font-semibold' : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                <Icon className="h-[18px] w-[18px] mb-0.5 shrink-0" />
-                <span className="whitespace-nowrap">{item.shortLabel}</span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute top-0.5 right-1 h-4 min-w-4 px-1 rounded-[var(--radius-pill)] bg-[var(--danger)] text-[var(--danger-fg)] text-[9px] font-mono font-bold flex items-center justify-center">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-      {/* Full-Screen Global Search Overlay (z-50, strictly above z-30 mobile bottom bar) */}
+      {/* Mobile Left Navigation Sidebar Drawer (left-edge right-swipe + top-bar avatar button; replaces mobile bottom bar) */}
+      <MobileSidebarDrawer
+        open={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+        navItems={navItems}
+        activeTab={tab}
+        onNavigateTab={(next) => navigateTab(next)}
+        chatMode={chatMode}
+        onSwitchMode={(mode) => void handleSidebarSwitchMode(mode)}
+        sessions={sessions}
+        loadingSessions={loadingSessions}
+        activeSessionId={activeChatSessionId}
+        onSelectSession={handleSidebarSelectSession}
+        onCreateSession={(kind) => void handleSidebarCreateSession(kind)}
+        petState={petState}
+        activeTheme={activeTheme}
+        connected={connected}
+        onLogout={() => void handleLogout()}
+      />
+
+      {/* Full-Screen Global Search Overlay (z-50) */}
       <GlobalSearchOverlay
         open={searchOpen}
         onClose={() => setSearchOpen(false)}

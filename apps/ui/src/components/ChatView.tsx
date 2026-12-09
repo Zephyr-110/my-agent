@@ -85,6 +85,8 @@ interface ChatViewProps {
   onApprovalDecided: () => void;
   activeSessionId?: string;
   onActiveSessionIdChange?: (sessionId: string) => void;
+  externalSessions?: SessionDto[];
+  onSessionsSync?: (updater: SessionDto[] | ((prev: SessionDto[]) => SessionDto[])) => void;
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
@@ -330,6 +332,8 @@ export function ChatView({
   onApprovalDecided,
   activeSessionId,
   onActiveSessionIdChange,
+  externalSessions,
+  onSessionsSync,
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
@@ -339,7 +343,15 @@ export function ChatView({
   isPetTheme = true,
   onMissingPetBg,
 }: ChatViewProps) {
-  const [sessions, setSessions] = useState<SessionDto[]>([]);
+  const [localSessions, setLocalSessions] = useState<SessionDto[]>([]);
+  const sessions = externalSessions && externalSessions.length > 0 ? externalSessions : localSessions;
+  const updateSessions = useCallback(
+    (list: SessionDto[]) => {
+      setLocalSessions(list);
+      onSessionsSync?.(list);
+    },
+    [onSessionsSync]
+  );
   const [internalActiveId, setInternalActiveId] = useState<string>(activeSessionId ?? '');
   const activeId = activeSessionId || internalActiveId;
   const setActiveId = useCallback(
@@ -538,7 +550,7 @@ export function ChatView({
       .listSessions()
       .then((list) => {
         if (cancelled) return;
-        setSessions(list);
+        updateSessions(list);
         if (list.length > 0) {
           setActiveId((prev) =>
             prev && list.some((s) => s.id === prev) ? prev : list[0]!.id
@@ -556,7 +568,7 @@ export function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [setActiveId]);
+  }, [setActiveId, updateSessions]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -580,7 +592,10 @@ export function ChatView({
       })
       .then((data) => {
         if (cancelled) return;
-        setSessions((prev) =>
+        setLocalSessions((prev) =>
+          prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
+        );
+        onSessionsSync?.((prev) =>
           prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
         );
         setMessages(data.messages);
@@ -606,7 +621,7 @@ export function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [activeId, resetPendingDelta]);
+  }, [activeId, onSessionsSync, resetPendingDelta]);
 
   const activeSession = sessions.find((s) => s.id === activeId);
   const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
@@ -1108,7 +1123,7 @@ export function ChatView({
       kind === 'pet' ? '抠抠 · 营业对话' : '抠抠 · 运维对话'
     );
     const list = await api.listSessions();
-    setSessions(list);
+    updateSessions(list);
     setActiveId(created.id);
     setShowSessionsDrawer(false);
   };
@@ -1160,6 +1175,14 @@ export function ChatView({
     textareaRef.current?.focus();
   };
 
+  // Auto-grow compact composer textarea from 1 line on mobile (capped cleanly at 136px)
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
+  }, [input]);
+
   return (
     <div className="h-full flex overflow-hidden relative">
       {/* Mode Switch Toast */}
@@ -1172,70 +1195,64 @@ export function ChatView({
         </div>
       )}
 
-      {/* Collapsible Session List Drawer (overlay z-50 above fixed bottom nav on mobile) */}
+      {/* Desktop Collapsible Session List Drawer (mobile uses unified MobileSidebarDrawer) */}
       {showSessionsDrawer && (
-        <>
-          <div
-            className="md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)]"
-            onClick={() => setShowSessionsDrawer(false)}
-          />
-          <aside className="fixed md:static inset-y-0 left-0 z-50 md:z-auto w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex flex-col shadow-xl md:shadow-none">
-            <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void handleCreateSession('main')}
-                  className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-                >
-                  <Plus className="h-3 w-3" />
-                  运维
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateSession('pet')}
-                  className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-                >
-                  <Plus className="h-3 w-3" />
-                  营业
-                </button>
-              </div>
+        <aside className="hidden md:flex w-64 shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] flex-col">
+          <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void handleCreateSession('main')}
+                className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                运维
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateSession('pet')}
+                className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                营业
+              </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
-              {sessions.map((s) => {
-                const active = s.id === activeId;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveId(s.id);
-                      setShowSessionsDrawer(false);
-                    }}
-                    className={`btn-tactile w-full min-h-[42px] md:min-h-[36px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                        : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs truncate">{s.title}</span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                        {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-        </>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+            {sessions.map((s) => {
+              const active = s.id === activeId;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveId(s.id);
+                    setShowSessionsDrawer(false);
+                  }}
+                  className={`btn-tactile w-full min-h-[42px] md:min-h-[36px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
+                    active
+                      ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                      : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs truncate">{s.title}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                      {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
       )}
 
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Top Mode Bar + All Sessions Trigger */}
-        <div className="px-4 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* Desktop Top Mode Bar + All Sessions Trigger (mobile moves sessions & mode into MobileSidebarDrawer) */}
+        <div className="hidden md:flex px-4 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1294,9 +1311,9 @@ export function ChatView({
           )}
         </div>
 
-        {/* Permanent Hero Mascot Strip on Pet Persona Chat Header (status externalized solely via avatar face — zero status text/badge) */}
+        {/* Desktop Permanent Hero Mascot Strip on Pet Persona Chat Header (mobile keeps only top bar + messages + composer) */}
         {currentMode === 'pet' && (
-          <div className="px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
+          <div className="hidden md:block px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
             <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
               <PetAvatar variant="hero" size="md" interactive state={petState} />
               <div className="min-w-0 flex-1">
@@ -1881,8 +1898,8 @@ export function ChatView({
             )}
           </div>
 
-          {/* Docked Composer (never occluded by floating pill or background) */}
-          <div className="relative z-10 px-4 md:px-6 pb-3.5 pt-2 shrink-0">
+          {/* Docked Composer (compact 1-line auto-growing start on mobile; desktop height preserved) */}
+          <div className="relative z-10 px-3 md:px-6 pt-1.5 md:pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 shrink-0">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1989,7 +2006,7 @@ export function ChatView({
 
               <textarea
                 ref={textareaRef}
-                rows={2}
+                rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onPaste={(e) => {
@@ -2006,14 +2023,12 @@ export function ChatView({
                   }
                 }}
                 placeholder={
-                  currentMode === 'pet'
-                    ? '问抠抠点什么：写社媒文案、发图片或回复评论都行'
-                    : '问抠抠点什么：查主机、发截图/日志、跑命令都行'
+                  currentMode === 'pet' ? '和抠抠聊点什么…' : '发消息或输入 /shell…'
                 }
-                className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed"
+                className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto"
               />
 
-              <div className="px-3.5 pb-3 pt-1 flex items-center justify-between gap-2">
+              <div className="px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"
@@ -2033,6 +2048,16 @@ export function ChatView({
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
                       /shell 命令
+                    </button>
+                  )}
+                  {runningTask && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAbort(runningTask.id)}
+                      className="md:hidden btn-danger-outline h-10 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Square className="h-2.5 w-2.5 fill-current" />
+                      中止
                     </button>
                   )}
                 </div>
