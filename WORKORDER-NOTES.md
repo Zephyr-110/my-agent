@@ -1366,3 +1366,102 @@ Scope: **路由结构拆分 + 唯一权限错位路由 `POST /api/pet/trigger-dr
 - **冻结路径零改动核查**：
   - `git diff e61fd28 --stat -- ops-hand packages/shared apps/brain/src/memory/sanitizer.ts apps/brain/src/boundary apps/brain/src/persona/pet.ts apps/brain/src/runtime/engine.ts apps/brain/src/brain.test.ts packages/shared/src/index.test.ts` → **空（0 行改动）**。
   - `git diff e61fd28 --stat -- apps/ui` → **仅 `apps/ui/src/lib/api.ts`（+1 / -1 行）**。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（酷酷小窝 + 全站统一背景层 + 桌面横向分工 + 运维背景可换，B1–B6）
+
+Baseline: `15c69a6`  
+Scope: **纯前端改造（仅动 `apps/ui/**`、`docs/screenshots/**`、`WORKORDER-NOTES.md`）**；`apps/brain/**`、`packages/shared/**`、`ops-hand/**`、状态机（`turnStateMachine.ts` / `petState.ts` / `stateBackgroundQueue.ts`）、`manifest.json`、全部 `.webm` 视频资产与宠物主题色值均 **零改动**；动效语言冻结（仅沿用既有 `360ms ease` 交叉淡入）。
+
+---
+
+## 1. 逐项实施与提交记录（本地提交，未 push）
+
+1. **第 1 项 — 全站统一背景层（B3+B4，commit `f75aed5`）**：
+   - 将 `<PetBackgroundLayer />` 与 `<StateBackgroundPlayer />` 上提至 `apps/ui/src/App.tsx` 根部唯一背景容器（`absolute inset-0 z-0`），铺满全部 6 个一级页面（对话 / 宠物 / 审批 / 记忆 / 体检 / 设置）；移除 `ChatView.tsx` 与 `PetView.tsx` 内重复铺底（保留 `PetView` 与 `SettingsView` 内的小缩略图预览）。
+   - `<main>` 与 `.page-pane` 改为透明；为桌面侧栏（`.app-sidebar-surface`）及全部非对话页（`data-surface="panel"`）卡片增加基于 `color-mix(in srgb, var(--bg-card) ...)` 的轻透明磨砂层（宠物侧 `86%`、运维侧 `78%`，不改动任何宠物主题 token），让底图隐约透出。
+   - 默认背景严格随人格走：运维模式默认酷酷小窝，宠物模式保持抠抠既有默认背景及自定义画廊。
+2. **第 2 项 — 随单资产 + 酷酷小窝三层合成与运维基底纯黑 `#000`（B2+B5+B1，commits `8345093` + 视觉定标 `5c165b0`）**：
+   - 随单场景图转码为高质量 WebP 落位至 `apps/ui/public/backgrounds/kuku/scene.webp`（`1024×438`，`28.8 KB`，仅由 `apps/ui/src/lib/opsStateBackground.ts` 引用，维持播放器人格解耦）。
+   - 运维主题基底色改为纯黑 `#000000`（同步 `<meta name="theme-color">` 为 `#000000`）。
+   - `StateBackgroundPlayer.tsx` 升级为三层合成（底层全景小窝场景图 → 中层双 `<video>` 状态动画混合合成 → 顶层仅覆盖文字区的局部纯黑可读性渐变，移除旧版全屏均匀 `0.54` 暗罩）；睡觉态场景层亮度降至 `brightness(0.7)`，其余状态维持 `1`；小窝模式不加装饰光晕（光效完全来自场景台灯与青色显示器），纯黑模式保留一层极淡静态 CSS 径向环境辉光（零动画）。
+3. **第 3 项 — 桌面宽屏对话页横向双区（B6，commit `dabc67e`）**：
+   - 沿用现有 `lg`（`1024px`）宽屏断点，运维模式对话页切分为左右双区：左工作区（`lg:w-[min(760px,55%)]`）承载消息流与输入框；右生活区由新建组件 `apps/ui/src/components/OpsLivingPanel.tsx` 承载。
+   - 右区上方预留完整视窗并通过 `ResizeObserver` 将区域坐标回传给根部唯一 `<StateBackgroundPlayer />`，使小窝全貌（沙发 / 电脑桌 / 台灯 / 盆栽 / 床）与酷酷动画在右区完整呈现且不被文字压盖、切页零重载；右区底部停靠 3 张紧凑「要紧事」摘要卡（**待审批** → `/approvals`、**主机健康** → `/ops#health`、**待审草稿** → `/pet?tab=reviews`），完全复用第 6 批既有数据与接口，零新增接口。
+   - 移动端（`< 1024px`）及宠物营业模式保持单列布局与左抽屉不变，移动端同步享受第 2 项三层混合合成与局部渐变。
+4. **第 4 项 — 设置 → 外观 合并运维背景选择（B4，commit `575f2db`）**：
+   - 在 `apps/ui/src/lib/opsStateBackground.ts` 新增 `OpsBackgroundMode = 'nook' | 'pure-black' | 'off'` 与 `localStorage` 持久化（键 `my_agent_ops_bg_mode`，自动兼容迁移旧键 `my_agent_ops_state_bg_enabled = 'false' → 'off'`），零后端改动。
+   - 将 `SettingsView.tsx` 外观分区内原有单一「状态背景」开关合并重构为「**运维背景（运维归属）**」三选一缩略图卡片组：**小窝（默认）/ 纯黑 / 关闭**（仅保留这一处控件，不留两个开关），并同步更新全局搜索索引关键词。
+
+---
+
+## 2. 第 2 项最终合成参数与实测理由
+
+在本地 Chromium 真实预览中对比了初始参数（`mix-blend-mode: screen` + `opacity: 0.90`）与校准参数（`mix-blend-mode: lighten` + `opacity: 0.88`）：
+
+| 层级 / 参数 | 最终取值 | 选定理由（实测对照） |
+| --- | --- | --- |
+| **底层（场景）** | `scene.webp`（`1024×438`），共享 `isolation: isolate` 容器；垂直边缘柔化 `linear-gradient(to bottom, transparent 0%, #000 16%, #000 88%, transparent 100%)` | 上下边缘自然融进 `#000000` 画布，全站与右生活区均无生硬裁切线；光效完全来自台灯与青色显示器，不加装饰光晕 |
+| **底层（睡觉调光）** | `isSleepingActive ? brightness(0.7) : brightness(1)`（沿用 `360ms ease` 过渡，`prefers-reduced-motion` 下关闭） | 严格满足睡觉状态场景略降亮度、其余状态不调 |
+| **中层（混合模式）** | `mix-blend-mode: lighten`（实测优于 `screen`） | 源视频底色为 `#081218`；`screen` 为加法提亮，实测会使酷酷下半身在温暖地毯上叠加过曝泛白（`preview` 首轮实见）；改用 `lighten`（`max(bg, fg)`）后，地毯纹理不再透穿娃娃肚皮、毛绒质感立体扎实，同时深色视频底仍被完全透掉 |
+| **中层（黑场压缩 + 边缘羽化）** | `filter: contrast(1.12) brightness(0.94)` + 椭圆遮罩 `radial-gradient(ellipse 38% 54% at 50% 50%, #000 66%, transparent 92%)` | 在不改动任何 `.webm` 视频资产前提下，将视频暗底 `#081218` 压至纯黑 `#000` 消除灰框，并自然滤除原片右下角角标，同时完整保留笔记本与 `Zzz` 动效 |
+| **中层（不透明度与落位）** | `opacity: 0.88`；小窝内落位 `left: 63%`、`bottom: 15%`、`width: 48%`（右生活区场景纵锚 `top: 55%`，移动端 `width: max(100%, 76vh)`、`top: 38%`） | 静止时一眼可在盆栽与小床之间的暖光地毯上清晰看到酷酷，但体量与对比度克制、不与左侧文字和顶部信息抢注意力 |
+| **顶层（局部可读性渐变）** | 桌面右生活区：`linear-gradient(to top, rgba(0,0,0,0.72) 0%, transparent 22%), linear-gradient(to right, #000 0%, rgba(0,0,0,0.42) 4%, transparent 12%)`<br>移动端对话：`linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 28%, rgba(0,0,0,0.24) 58%, rgba(0,0,0,0.46) 100%)`<br>非对话面板：`radial-gradient(ellipse 68% 82% at 50% 50%, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.26) 66%, rgba(0,0,0,0.14) 100%)` | 彻底替换原有全屏均匀 `0.54` 暗罩；仅在文字与输入框区保底纯黑高对比度，让小窝与角色透出呼吸感 |
+| **纯黑模式静态辉光** | `radial-gradient(ellipse 56% 48% at 50% 52%, rgba(34,211,238,0.065) 0%, rgba(255,214,165,0.028) 38%, rgba(0,0,0,0) 74%)`（纯 CSS 静态渐变，零动画） | 纯黑 `#000` 基底不干黑，带一丝与角色呼应的极淡空间层次 |
+| **面板与气泡轻透** | 非对话页卡片：宠物 `86%` / 运维 `78%` + `blur(10px)`；运维聊天气泡 `86%` + `blur(8px)`；桌面侧栏 `84%` + `blur(12px)` | 全部由 `color-mix(in srgb, var(--bg-*) ...)` 派生，既实现底图隐约透出又保持 `>14:1` 文字对比度且不改任何宠物 token |
+
+---
+
+## 3. 运维主题改动 Token 清单与宠物 Token 零改动自证
+
+### 3.1 `[data-theme='ops']` 改动清单（`apps/ui/src/index.css`，仅改 B5 基底表面层）
+
+| Token | 改动前 | 改动后 | 说明 |
+| --- | --- | --- | --- |
+| `--bg-canvas` | `#0b0f14` | **`#000000`** | 纯黑基底（B5）；同步 `<meta name="theme-color">` 为 `#000000` |
+| `--bg-sidebar` | `#0f151d` | `#08090c` | 纯黑系中性暗底（配合 `.app-sidebar-surface` 轻透） |
+| `--bg-card` | `#131b24` | `#0e1014` | 去冷蓝偏色，与纯黑画布和暖光小窝协调 |
+| `--bg-surface` | `#18222e` | `#14171d` | 纯黑系控件表层 |
+| `--bg-surface-hover` | `#1e2a38` | `#1c2028` | 纯黑系悬浮提亮 |
+| `--bg-bar` | `rgba(15, 21, 29, 0.94)` | `rgba(6, 7, 10, 0.8)` | 轻透纯黑模式条 |
+| `--bg-header` | `rgba(11, 15, 20, 0.94)` | `rgba(0, 0, 0, 0.8)` | 轻透纯黑顶栏 |
+| `--bg-soft` | `#101720` | `#0a0b0e` | 内嵌浅暗底 |
+| `--bg-hover` | `#1c2735` | `#181b22` | 列表行悬浮底 |
+| `--bg-input` | `#0e141c` | `#08090c` | 输入框底色 |
+| `--bg-input-focus` | `#151f2b` | `#11141a` | 输入框聚焦底色 |
+| `--bg-overlay` | `rgba(4, 7, 11, 0.72)` | `rgba(0, 0, 0, 0.76)` | 纯黑系弹窗遮罩 |
+| `--neutral-bg` | `#1a2430` | `#171a20` | 中性标签底去蓝偏 |
+| `--skeleton-a` | `#151e29` | `#101216` | 骨架屏纯黑系暗阶 |
+| `--skeleton-b` | `#1e2a38` | `#1a1e24` | 骨架屏纯黑系亮阶 |
+
+> 运维主题的文字色（`--text-*`）、边框色（`--border*`）、主强调青色（`--primary*`）、语义色（`--success*`/`--danger*`/`--warning*`/`--thinking*`/`--sleeping*`）、用户气泡、迷你终端、语法高亮（`.code-hl`）、圆角、密度与动效均 **零改动**。
+
+### 3.2 宠物主题 Token 零改动自证
+- `git diff 15c69a6 -- apps/ui/src/index.css` 首处变更位于第 **126 行**（`[data-theme='ops']` 块内）；`:root, [data-theme='pet']`（第 9–124 行）**0 行改动、一字未改**。
+
+---
+
+## 4. 本地预览改造后截图
+
+### 桌面端（`1440×900`，运维对话左工作区 + 右酷酷小窝生活区与要紧事摘要卡）
+![桌面端改造后预览](docs/screenshots/kuku-nook-desktop.png)
+
+### 移动端（`390×844`，运维对话三层混合小窝背景 + 局部纯黑可读性渐变 + 左抽屉入口）
+![移动端改造后预览](docs/screenshots/kuku-nook-mobile.png)
+
+> 实机预览实测计算样式：`--bg-canvas: #000`、待机场景 `filter: brightness(1)`、视频层 `mix-blend-mode: lighten`、`opacity: 0.88`、`filter: contrast(1.12) brightness(0.94)`；同步核验了「主机体检」全站全景透出、「设置 → 外观」合并三选一运维背景卡片与「纯黑」模式静态环境辉光均正常生效。
+
+---
+
+## 5. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（116 files, 515 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿；Vite `dist/assets/index-DX65aLtG.css` 66.85 kB / `dist/assets/index-Br5QujSp.js` 744.23 kB）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 42 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，沿用 `.agent-data\tmp` 临时目录规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结路径零改动自证**：
+  - `git diff 15c69a6 --stat -- apps/brain packages/shared ops-hand apps/ui/src/lib/turnStateMachine.ts apps/ui/src/lib/petState.ts apps/ui/src/lib/stateBackgroundQueue.ts apps/ui/public/backgrounds/kuku/manifest.json "apps/ui/public/backgrounds/kuku/*.webm"` → **空（0 行改动）**。
+  - `apps/ui/src/**` 全局搜索 `kuku`（忽略大小写）仅命中 `apps/ui/src/lib/opsStateBackground.ts` 第 6、9 行，播放器组件保持人格解耦。
