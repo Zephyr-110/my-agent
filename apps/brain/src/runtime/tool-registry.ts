@@ -1,5 +1,5 @@
 import type { ToolSet } from 'ai';
-import type { TaskMode, UdsAction } from '@my-agent/shared';
+import type { Attachment, TaskMode, UdsAction } from '@my-agent/shared';
 import type { TaskRecord } from '../memory/db.js';
 
 export interface PendingToolApprovalCheckpoint {
@@ -36,6 +36,7 @@ export interface ToolExecutionContext extends ToolBuildContext {
     goal: string;
     mode?: TaskMode;
   }): { sessionId: string; taskId: string };
+  deliverAttachment?: (attachment: Attachment, note?: string) => void;
 }
 
 export type ToolExecutorFn = (
@@ -74,7 +75,8 @@ export class ToolRegistry {
 
   buildForTask(
     buildCtx: ToolBuildContext,
-    spawnSubagentTask: ToolExecutionContext['spawnSubagentTask']
+    spawnSubagentTask: ToolExecutionContext['spawnSubagentTask'],
+    deliverAttachment?: ToolExecutionContext['deliverAttachment']
   ): {
     tools: ToolSet;
     executors: Record<string, ToolExecutorFn>;
@@ -96,6 +98,7 @@ export class ToolRegistry {
           ...buildCtx,
           toolCallId,
           spawnSubagentTask,
+          deliverAttachment,
         });
     }
 

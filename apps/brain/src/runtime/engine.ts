@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import type { ModelMessage, ToolSet } from 'ai';
-import { type Attachment, type TaskMode, canonicalJson } from '@my-agent/shared';
+import {
+  type Attachment,
+  type TaskMode,
+  UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE,
+  canonicalJson,
+} from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
@@ -120,6 +125,7 @@ interface TaskCheckpoint {
   completedToolResults?: ToolResultPartItem[];
   remainingToolCalls?: QueuedToolCall[];
   recordedToolCalls?: RecordedToolCall[];
+  deliveredAttachments?: Attachment[];
   recentToolSigs?: string[];
   stepLimitReached?: boolean;
 }
@@ -286,7 +292,8 @@ export class RuntimeEngine {
         resumedMessages,
         cp.recordedToolCalls ?? [],
         undefined,
-        cp.recentToolSigs ?? []
+        cp.recentToolSigs ?? [],
+        cp.deliveredAttachments ?? []
       );
     });
     return updated;
@@ -546,6 +553,7 @@ export class RuntimeEngine {
             }
           : {}),
         recordedToolCalls: resumedToolCalls,
+        deliveredAttachments: checkpoint.deliveredAttachments ?? [],
         recentToolSigs: checkpoint.recentToolSigs ?? [],
       }),
     });
@@ -557,7 +565,8 @@ export class RuntimeEngine {
       remainingToolCalls.length > 0
         ? { completedToolResults: combinedResults, remainingToolCalls }
         : undefined,
-      checkpoint.recentToolSigs ?? []
+      checkpoint.recentToolSigs ?? [],
+      checkpoint.deliveredAttachments ?? []
     );
   }
 
@@ -569,7 +578,8 @@ export class RuntimeEngine {
     restoredMessages?: ModelMessage[],
     restoredToolCalls?: RecordedToolCall[],
     restoredTurnState?: RestoredTurnState,
-    restoredRecentSigs?: string[]
+    restoredRecentSigs?: string[],
+    restoredDeliveredAttachments?: Attachment[]
   ): Promise<void> {
     let task = this.db.getTask(taskId);
     if (!task) return;
@@ -707,7 +717,17 @@ export class RuntimeEngine {
       }
 
       const messages: ModelMessage[] = activeMessages;
-      const { tools, executors } = this.buildToolsForTask(task, isPetMode);
+      const deliveredAttachments: Attachment[] = restoredDeliveredAttachments
+        ? [...restoredDeliveredAttachments]
+        : [];
+      const { tools, executors } = this.buildToolsForTask(task, isPetMode, (att) => {
+        if (
+          deliveredAttachments.length < UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE &&
+          !deliveredAttachments.some((existing) => existing.id === att.id)
+        ) {
+          deliveredAttachments.push(att);
+        }
+      });
       const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
       const recentToolSigs: string[] = restoredRecentSigs
         ? restoredRecentSigs.slice(-LOOP_SIG_WINDOW)
@@ -725,6 +745,7 @@ export class RuntimeEngine {
           initialResults: restoredTurnState.completedToolResults,
           executors,
           recordedToolCalls,
+          deliveredAttachments,
           recentToolSigs,
           abortSignal: controller.signal,
         });
@@ -756,6 +777,7 @@ export class RuntimeEngine {
               { role: 'assistant', content: summaryText },
             ],
             recordedToolCalls,
+            deliveredAttachments,
             recentToolSigs: recentToolSigs.slice(-LOOP_SIG_WINDOW),
             stepLimitReached: true,
           };
@@ -764,6 +786,7 @@ export class RuntimeEngine {
             role: 'assistant',
             content: `${visionNoticePrefix}${summaryText}`,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+            attachments: deliveredAttachments,
           });
           const waitingContinue = this.db.updateTask(task.id, {
             status: 'WAITING_CONTINUE',
@@ -850,6 +873,7 @@ export class RuntimeEngine {
             role: 'assistant',
             content: persistedBody,
             toolCalls: recordedToolCalls.length > 0 ? recordedToolCalls : null,
+            attachments: deliveredAttachments,
           });
           const finished = this.db.updateTask(task.id, {
             status: finalStatus,
@@ -867,7 +891,8 @@ export class RuntimeEngine {
             isPetMode,
             finalStatus,
             finalText,
-            hasCurrentAttachments: loadedContext.hasCurrentAttachments,
+            hasCurrentAttachments:
+              loadedContext.hasCurrentAttachments || deliveredAttachments.length > 0,
           });
           void maybeCompactSession({
             sessionId: task.session_id,
@@ -903,6 +928,7 @@ export class RuntimeEngine {
           initialResults: [],
           executors,
           recordedToolCalls,
+          deliveredAttachments,
           recentToolSigs,
           abortSignal: controller.signal,
         });
@@ -960,6 +986,7 @@ export class RuntimeEngine {
       (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>
     >;
     recordedToolCalls: RecordedToolCall[];
+    deliveredAttachments: Attachment[];
     recentToolSigs: string[];
     abortSignal: AbortSignal;
   }): Promise<{ stopped: boolean }> {
@@ -969,6 +996,7 @@ export class RuntimeEngine {
       toolCalls,
       executors,
       recordedToolCalls,
+      deliveredAttachments,
       recentToolSigs,
       abortSignal,
     } = params;
@@ -1097,6 +1125,7 @@ export class RuntimeEngine {
             completedToolResults: toolResultParts,
             remainingToolCalls: toolCalls.slice(i + 1),
             recordedToolCalls,
+            deliveredAttachments,
             recentToolSigs: recentToolSigs.slice(-LOOP_SIG_WINDOW),
           };
           const waitingTask = this.db.updateTask(task.id, {
@@ -1431,13 +1460,16 @@ export class RuntimeEngine {
    */
   private buildToolsForTask(
     task: TaskRecord,
-    isPetMode: boolean
+    isPetMode: boolean,
+    deliverAttachment?: (attachment: Attachment, note?: string) => void
   ): {
     tools: ToolSet;
     executors: Record<string, (input: Record<string, unknown>, toolCallId: string) => Promise<unknown>>;
   } {
-    return this.toolRegistry.buildForTask({ task, isPetMode }, (input) =>
-      this.spawnSubagentTask(input)
+    return this.toolRegistry.buildForTask(
+      { task, isPetMode },
+      (input) => this.spawnSubagentTask(input),
+      deliverAttachment
     );
   }
 

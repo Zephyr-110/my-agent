@@ -26,6 +26,22 @@ export class UploadError extends Error {
   }
 }
 
+const OUTBOX_DISPLAY_NAME_MAX_LEN = 120;
+
+export function sanitizeOutboxDisplayName(raw: string): string {
+  const base = path
+    .basename(raw.replace(/\\/g, '/'))
+    .replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, '')
+    .replace(/^\.+/, '')
+    .trim();
+  if (!base) return 'artifact.bin';
+  if (base.length <= OUTBOX_DISPLAY_NAME_MAX_LEN) return base;
+  const ext = path.extname(base);
+  const safeExt = ext.length > 0 && ext.length <= 16 ? ext : '';
+  const stemBudget = Math.max(1, OUTBOX_DISPLAY_NAME_MAX_LEN - safeExt.length);
+  return `${base.slice(0, stemBudget)}${safeExt}`;
+}
+
 const FORBIDDEN_EXTENSIONS = new Set([
   '.exe',
   '.dll',
@@ -471,6 +487,7 @@ export class UploadService {
     initialPolicies?: Partial<Record<UploadPurpose, UploadPurposePolicy>>
   ) {
     fs.mkdirSync(this.config.uploadsDir, { recursive: true });
+    fs.mkdirSync(this.config.outboxDir, { recursive: true });
     if (initialPolicies) {
       for (const [purpose, policy] of Object.entries(initialPolicies)) {
         if (policy) {
@@ -879,6 +896,161 @@ export class UploadService {
       // keep going to clean DB metadata even if file was already removed
     }
     return this.db.deleteUpload(id);
+  }
+
+  /**
+   * Validates and ingests a local file strictly confined inside `config.outboxDir`
+   * into persistent chat uploads storage (reusing existing size limits, quota, disk guard,
+   * filename sanitization, extension allowlist, magic-byte sniffing, and `/api/uploads/:id` route).
+   */
+  async ingestOutboxFile(input: {
+    filename: string;
+    sessionId: string;
+  }): Promise<UploadDto> {
+    this.checkDiskSpaceGuard();
+
+    const raw = input.filename.trim();
+    if (!raw || /[\0\r\n]/.test(raw)) {
+      throw new UploadError(400, 'BAD_REQUEST', '文件名无效或包含非法控制字符。');
+    }
+
+    fs.mkdirSync(this.config.outboxDir, { recursive: true });
+    const outboxRoot = path.resolve(this.config.outboxDir);
+    const realOutboxRoot = fs.realpathSync(outboxRoot);
+
+    const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(outboxRoot, raw);
+    const rootWithSep = outboxRoot.endsWith(path.sep) ? outboxRoot : `${outboxRoot}${path.sep}`;
+    if (!candidate.startsWith(rootWithSep)) {
+      throw new UploadError(
+        400,
+        'OUTBOX_BOUNDARY_VIOLATION',
+        `只允许交付 outbox 目录（${outboxRoot}）内的文件，已拒绝越界路径。`
+      );
+    }
+
+    if (!fs.existsSync(candidate)) {
+      throw new UploadError(404, 'OUTBOX_FILE_NOT_FOUND', `outbox 目录中不存在文件：${raw}`);
+    }
+
+    const realTarget = fs.realpathSync(candidate);
+    const realRootWithSep = realOutboxRoot.endsWith(path.sep)
+      ? realOutboxRoot
+      : `${realOutboxRoot}${path.sep}`;
+    if (!realTarget.startsWith(realRootWithSep)) {
+      throw new UploadError(
+        400,
+        'OUTBOX_BOUNDARY_VIOLATION',
+        '检测到越界符号链接，只允许交付 outbox 目录内的实体文件。'
+      );
+    }
+
+    const stat = fs.statSync(realTarget);
+    if (!stat.isFile()) {
+      throw new UploadError(400, 'BAD_REQUEST', '交付目标必须是普通文件，不支持目录或特殊文件。');
+    }
+    if (stat.size === 0) {
+      throw new UploadError(400, 'EMPTY_FILE', '不能交付空文件。');
+    }
+
+    const sanitizedName = sanitizeOutboxDisplayName(path.basename(realTarget));
+    const classified = classifyByExtension(sanitizedName, this.policies.get('chat'));
+
+    if (stat.size > classified.maxBytes) {
+      throw new UploadError(
+        413,
+        'PAYLOAD_TOO_LARGE',
+        `文件过大（${formatSizeMb(stat.size)}）：当前类型上限为 ${formatSizeMb(classified.maxBytes)}。`
+      );
+    }
+
+    const totalUsedBefore = this.db.getTotalUploadBytes();
+    const remainingQuota = this.config.uploadMaxTotalBytes - totalUsedBefore;
+    if (remainingQuota <= 0 || stat.size > remainingQuota) {
+      throw new UploadError(
+        413,
+        'QUOTA_EXCEEDED',
+        `超出上传总存储配额（上限 ${formatSizeMb(this.config.uploadMaxTotalBytes)}）。`
+      );
+    }
+
+    const uploadId = makeId('upl');
+    const tmpDir = path.join(this.config.uploadsDir, '.tmp');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const tmpPath = path.join(tmpDir, `${uploadId}.part`);
+    const ws = fs.createWriteStream(tmpPath, { flags: 'wx' });
+    const rs = fs.createReadStream(realTarget);
+    const hasher = crypto.createHash('sha256');
+    const headChunks: Buffer[] = [];
+    let headLen = 0;
+    let writtenBytes = 0;
+
+    try {
+      for await (const rawChunk of rs) {
+        const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+        writtenBytes += chunk.length;
+        if (writtenBytes > classified.maxBytes) {
+          throw new UploadError(
+            413,
+            'PAYLOAD_TOO_LARGE',
+            `文件体积超过上限（${formatSizeMb(classified.maxBytes)}），已中止交付。`
+          );
+        }
+        if (writtenBytes > remainingQuota) {
+          throw new UploadError(
+            413,
+            'QUOTA_EXCEEDED',
+            `超出上传总存储配额（上限 ${formatSizeMb(this.config.uploadMaxTotalBytes)}），已中止交付。`
+          );
+        }
+        hasher.update(chunk);
+        if (headLen < HEADER_SNIFF_LIMIT) {
+          const slice = chunk.subarray(0, HEADER_SNIFF_LIMIT - headLen);
+          headChunks.push(Buffer.from(slice));
+          headLen += slice.length;
+        }
+        await writeChunkWithBackpressure(ws, chunk);
+      }
+
+      await finishWriteStream(ws);
+
+      const headBuf = Buffer.concat(headChunks);
+      const { mimeType, isAnimated } = verifyMagicAndSniff(
+        headBuf,
+        classified.ext,
+        classified.kind,
+        classified.fallbackMime
+      );
+
+      const sha256 = hasher.digest('hex');
+      const today = new Date().toISOString().slice(0, 10);
+      const sessionSegment = sanitizeSegment(input.sessionId || 'general');
+      const relPath = `chat/${today}/${sessionSegment}/${uploadId}${classified.ext}`;
+      const finalAbs = this.resolveAbsolutePath(relPath);
+      fs.mkdirSync(path.dirname(finalAbs), { recursive: true });
+      fs.renameSync(tmpPath, finalAbs);
+
+      return this.db.createUpload({
+        id: uploadId,
+        purpose: 'chat',
+        kind: classified.kind,
+        sessionId: input.sessionId,
+        name: sanitizedName,
+        mimeType,
+        sizeBytes: writtenBytes,
+        relPath,
+        sha256,
+        isAnimated,
+      });
+    } catch (err) {
+      rs.destroy();
+      ws.destroy();
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore cleanup errors
+      }
+      throw err;
+    }
   }
 
   /**

@@ -503,6 +503,46 @@ export class AgentDatabase {
       .run(...messageIds);
   }
 
+  getMessage(id: string): MessageDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM messages WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapMessageRow(row) : null;
+  }
+
+  getLatestAssistantMessage(sessionId: string): MessageDto | null {
+    const row = this.sqlite
+      .prepare(
+        "SELECT * FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1"
+      )
+      .get(sessionId) as Record<string, unknown> | undefined;
+    return row ? this.mapMessageRow(row) : null;
+  }
+
+  appendMessageAttachments(messageId: string, additions: Attachment[]): MessageDto | null {
+    const existing = this.getMessage(messageId);
+    if (!existing) return null;
+    const merged: Attachment[] = [...existing.attachments];
+    const seen = new Set(merged.map((a) => a.id));
+    for (const att of additions) {
+      if (!seen.has(att.id)) {
+        seen.add(att.id);
+        merged.push(att);
+      }
+    }
+    const now = nowMs();
+    const tx = this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare('UPDATE messages SET attachments = ? WHERE id = ?')
+        .run(merged.length > 0 ? JSON.stringify(merged) : null, messageId);
+      this.sqlite
+        .prepare('UPDATE sessions SET updated_at = ? WHERE id = ?')
+        .run(now, existing.session_id);
+    });
+    tx();
+    return this.getMessage(messageId);
+  }
+
   searchSessionsFts(query: string, limit = 10): FtsSearchHit[] {
     const sanitized = query
       .replace(/["'*^():-]/g, ' ')

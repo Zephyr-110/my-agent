@@ -28,6 +28,7 @@ import { VaultManager } from './memory/vault.js';
 import { createEtckeeperApprovalExecutor } from './ops/etckeeper-approval-executor.js';
 import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
+import { createDeliverFileTool } from './ops/deliver-file-tool.js';
 import { createOpsTools } from './ops/ops-tools.js';
 import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
 import { createScheduledTaskTools } from './ops/scheduled-task-tools.js';
@@ -116,6 +117,7 @@ export function bootstrapBrain(
     ...createOpsTools({ hand, approvals, opsPetBridge }),
     ...createOpsWebTools({ web }),
     ...createScheduledTaskTools({ scheduledTasks }),
+    createDeliverFileTool({ db, uploads, outboxDir: config.outboxDir }),
     ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
   runtime.registerTurnHook(createPetTurnHook(pet));

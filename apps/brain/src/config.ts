@@ -14,6 +14,7 @@ export interface BrainConfig {
   seedSkillsDir: string;
   mediaTmpDir: string;
   uploadsDir: string;
+  outboxDir: string;
   uploadMaxTotalBytes: number;
   backupDir: string;
   backupGitRemote: string | null;
@@ -226,6 +227,8 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     mediaTmpDir: overrides.mediaTmpDir ?? path.join(dataDir, 'media_tmp'),
     uploadsDir:
       overrides.uploadsDir ?? (process.env.UPLOADS_DIR || path.join(dataDir, 'uploads')),
+    outboxDir:
+      overrides.outboxDir ?? (process.env.OUTBOX_DIR || path.join(dataDir, 'outbox')),
     uploadMaxTotalBytes:
       overrides.uploadMaxTotalBytes ??
       (Number.isFinite(Number(process.env.UPLOAD_MAX_TOTAL_BYTES)) &&

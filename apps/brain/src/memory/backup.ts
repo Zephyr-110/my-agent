@@ -34,6 +34,7 @@ const EXCLUDED_SENSITIVE_PATHS: string[] = [
   'douyin-cookie.json',
   'media_tmp/',
   'uploads/',
+  'outbox/',
   'agent.db-wal',
   'agent.db-shm',
   'auth_sessions (table scrubbed in snapshot)',
@@ -75,6 +76,7 @@ id_rsa
 id_ed25519
 media_tmp/
 uploads/
+outbox/
 *.db-wal
 *.db-shm
 `;
