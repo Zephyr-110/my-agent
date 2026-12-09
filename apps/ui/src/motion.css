@@ -450,6 +450,155 @@
 }
 
 /* ============================================================================
+ * Item 6: ToolCallCard Left 2px Semantic Accent Strip + Check Draw + Panel Motion
+ * - Running: neutral gray + flowing light streak
+ * - Completed: cyan (Ops --primary / Pet --success) + checkmark draw
+ * - L2 waiting: yellow (--warning) + slow breathe
+ * - L3 / Error: red (--danger) + slow pulse
+ * - STRICTLY ZERO orange anywhere in ToolCallCard
+ * ============================================================================ */
+
+@keyframes tool-bar-light-flow {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(220%);
+  }
+}
+
+@keyframes tool-bar-l2-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes tool-bar-l3-pulse {
+  0%,
+  100% {
+    opacity: 0.52;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 0%, transparent);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--danger) 48%, transparent);
+  }
+}
+
+@keyframes tool-check-stroke {
+  0% {
+    stroke-dashoffset: 20;
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.tool-card-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tool-card-bar[data-tool-tone='running'] {
+  background-color: var(--text-muted);
+}
+
+.tool-card-bar[data-tool-tone='running']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 45%;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    var(--text-primary) 50%,
+    transparent 100%
+  );
+  animation: tool-bar-light-flow 1.4s linear infinite;
+}
+
+[data-theme='ops'] .tool-card-bar[data-tool-tone='completed'] {
+  background-color: var(--primary);
+}
+
+[data-theme='pet'] .tool-card-bar[data-tool-tone='completed'] {
+  background-color: var(--success);
+}
+
+[data-theme='ops'] .tool-card-done-pill {
+  background-color: var(--primary-soft);
+  color: var(--primary);
+}
+
+[data-theme='pet'] .tool-card-done-pill {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+[data-theme='ops'] .tool-card-done-icon {
+  color: var(--primary);
+}
+
+[data-theme='pet'] .tool-card-done-icon {
+  color: var(--success);
+}
+
+.tool-card-bar[data-tool-tone='l2'] {
+  background-color: var(--warning);
+  animation: tool-bar-l2-breathe 2.6s ease-in-out infinite;
+}
+
+.tool-card-bar[data-tool-tone='l3'] {
+  background-color: var(--danger);
+  animation: tool-bar-l3-pulse 1.8s ease-in-out infinite;
+}
+
+.tool-check-draw {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 0;
+  animation: tool-check-stroke 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+
+.tool-card-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-duration-panel, 240ms)
+      var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--motion-duration-panel, 240ms)
+      var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.tool-card-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.tool-card-chevron {
+  transition: transform var(--motion-duration-panel, 240ms)
+    var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.tool-card-chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -512,5 +661,20 @@
   .streaming-cursor-pet {
     animation: none !important;
     opacity: 0.85 !important;
+  }
+
+  .tool-card-bar,
+  .tool-card-bar::after,
+  .tool-check-draw {
+    animation: none !important;
+  }
+
+  .tool-card-bar[data-tool-tone='running']::after {
+    display: none !important;
+  }
+
+  .tool-card-collapse,
+  .tool-card-chevron {
+    transition: none !important;
   }
 }

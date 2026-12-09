@@ -4,15 +4,12 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronDown,
-  ChevronRight,
   ChevronUp,
   Cpu,
   FileText,
   Film,
   History,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Paperclip,
   Play,
@@ -21,7 +18,6 @@ import {
   Sparkles,
   Square,
   Terminal,
-  Wrench,
   X,
 } from 'lucide-react';
 import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
@@ -51,20 +47,13 @@ import {
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { SendSparkles } from './chat/SendSparkles';
+import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
 import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
 import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
-
-interface ToolCallItem {
-  tool: string;
-  status: string;
-  summary: string;
-  input?: Record<string, unknown>;
-  approval_id?: string;
-}
 
 interface ScrollAnchorSnapshot {
   msgId: string;
@@ -122,198 +111,6 @@ function mergeSessionMessages(existing: MessageDto[], latest: MessageDto[]): Mes
     (m) => !latestMap.has(m.id) && m.created_at <= oldestLatestTs
   );
   return [...preservedOlder, ...latest];
-}
-
-function CollapsibleToolPill({
-  tool,
-  status,
-  summary,
-  detail,
-  stepIndex,
-}: {
-  tool: string;
-  status: string;
-  summary: string;
-  detail?: string;
-  stepIndex?: number;
-}) {
-  const [open, setOpen] = useState(false);
-  const isShell = tool === 'exec_shell' || tool === 'shell.exec';
-  const rawDetailText = detail || summary;
-
-  const statusTone =
-    status === 'error'
-      ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-      : status === 'waiting_approval'
-        ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-        : status === 'started'
-          ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
-          : 'bg-[var(--success-soft)] text-[var(--success)]';
-
-  const statusLabel =
-    status === 'started'
-      ? '执行中'
-      : status === 'completed'
-        ? '完成'
-        : status === 'waiting_approval'
-          ? '待审批'
-          : '异常';
-
-  return (
-    <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)]/80 border border-[var(--border)] overflow-hidden max-w-full">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="btn-tactile w-full min-h-[40px] md:min-h-[34px] px-3 py-1.5 flex items-center gap-2 text-left text-xs hover:bg-[var(--bg-hover)] cursor-pointer"
-      >
-        {stepIndex !== undefined && (
-          <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
-            {String(stepIndex).padStart(2, '0')}
-          </span>
-        )}
-        {isShell ? (
-          <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-        ) : (
-          <Wrench className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-        )}
-        <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
-          {tool}
-        </span>
-        <span
-          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-[var(--radius-pill)] shrink-0 inline-flex items-center gap-1 ${statusTone}`}
-        >
-          {status === 'started' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-          {statusLabel}
-        </span>
-        <span className="text-[11px] text-[var(--text-muted)] truncate flex-1 font-mono">
-          {summary}
-        </span>
-        {open ? (
-          <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-        )}
-      </button>
-
-      {open && (
-        <div className="p-2 pt-0">
-          <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="h-2 w-2 rounded-full bg-[#D4564A]/80 shrink-0" />
-                <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80 shrink-0" />
-                <span className="h-2 w-2 rounded-full bg-[#2A8556]/80 shrink-0" />
-                <span className="ml-1.5 text-[10px] font-mono text-[var(--terminal-muted)] truncate">
-                  {tool} · 输入与输出
-                </span>
-              </div>
-              <CopyButton
-                text={rawDetailText}
-                label="复制详情"
-                copiedLabel="已复制"
-                variant="terminal"
-                ariaLabel={`复制 ${tool} 工具详情`}
-              />
-            </div>
-            <pre className="px-3.5 py-2.5 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-56 overflow-y-auto leading-relaxed">
-              {rawDetailText}
-            </pre>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProcessStepsSection({
-  tools,
-  shellOutput,
-  interimNotes,
-  keyPrefix,
-}: {
-  tools: ToolCallItem[];
-  shellOutput?: { command: string; output: string } | null;
-  interimNotes?: string[];
-  keyPrefix: string;
-}) {
-  const totalSteps = tools.length + (shellOutput ? 1 : 0);
-  if (totalSteps === 0 && (!interimNotes || interimNotes.length === 0)) return null;
-
-  const hasRunning = tools.some((t) => t.status === 'started');
-  const hasWaiting = tools.some((t) => t.status === 'waiting_approval');
-  const hasError = tools.some((t) => t.status === 'error');
-
-  const summaryBadge = hasRunning
-    ? { label: '执行中…', tone: 'bg-[var(--primary-soft)] text-[var(--primary)]' }
-    : hasWaiting
-      ? { label: '待审批', tone: 'bg-[var(--warning-soft)] text-[var(--warning)]' }
-      : hasError
-        ? { label: '含异常', tone: 'bg-[var(--danger-soft)] text-[var(--danger)]' }
-        : { label: '已完成', tone: 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]' };
-
-  return (
-    <div className="w-full max-w-[92%] md:max-w-[88%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/90 border border-[var(--border)] px-3 py-2.5 space-y-2">
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-1.5 text-[var(--text-secondary)] font-medium min-w-0">
-          <Layers className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-          <span>执行过程</span>
-          {totalSteps > 0 && (
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
-              · {totalSteps} 步
-            </span>
-          )}
-        </div>
-        <span
-          className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-medium shrink-0 inline-flex items-center gap-1 ${summaryBadge.tone}`}
-        >
-          {hasRunning && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-          {summaryBadge.label}
-        </span>
-      </div>
-
-      {interimNotes && interimNotes.length > 0 && (
-        <div className="space-y-1">
-          {interimNotes.map((note, idx) => (
-            <p
-              key={`${keyPrefix}-note-${idx}`}
-              className="text-[12px] text-[var(--text-secondary)] leading-relaxed px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 border border-[var(--border)]/70 whitespace-pre-wrap break-words"
-            >
-              {note}
-            </p>
-          ))}
-        </div>
-      )}
-
-      {totalSteps > 0 && (
-        <div className="space-y-1.5">
-          {tools.map((t, idx) => (
-            <CollapsibleToolPill
-              key={`${keyPrefix}-tool-${idx}`}
-              stepIndex={idx + 1}
-              tool={t.tool}
-              status={t.status}
-              summary={t.summary}
-              detail={
-                t.input
-                  ? `${JSON.stringify(t.input, null, 2)}\n\n→ ${t.summary}`
-                  : t.summary
-              }
-            />
-          ))}
-          {shellOutput && (
-            <CollapsibleToolPill
-              stepIndex={tools.length + 1}
-              tool="exec_shell"
-              status="completed"
-              summary={`$ ${shellOutput.command}`}
-              detail={shellOutput.output}
-            />
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function ChatHistorySkeleton() {
@@ -393,7 +190,7 @@ export function ChatView({
   const [hasUnreadNew, setHasUnreadNew] = useState(false);
   const [streamDraft, setStreamDraft] = useState('');
   const [liveInterimNotes, setLiveInterimNotes] = useState<string[]>([]);
-  const [liveTools, setLiveTools] = useState<ToolCallItem[]>([]);
+  const [liveTools, setLiveTools] = useState<ToolCallRecord[]>([]);
   const [liveShell, setLiveShell] = useState<{ command: string; output: string } | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -684,7 +481,7 @@ export function ChatView({
           }
         }
         setLiveTools((prev) => {
-          const incoming: ToolCallItem = {
+          const incoming: ToolCallRecord = {
             tool: event.payload.tool,
             status: event.payload.status,
             summary: event.payload.summary,
@@ -1483,7 +1280,7 @@ export function ChatView({
                       !isUser &&
                       m.content.match(/^\[后台任务\s+([^\s]+)\s+\(([^)]+)\)\]\s*([\s\S]*)$/);
                     const persistedTools = Array.isArray(m.tool_calls)
-                      ? (m.tool_calls as ToolCallItem[])
+                      ? (m.tool_calls as ToolCallRecord[])
                       : [];
 
                     if (subagentMatch) {
@@ -1576,7 +1373,7 @@ export function ChatView({
                           <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
                             {persistedTools.length > 0 && (
                               <>
-                                <ProcessStepsSection
+                                <ToolCallCard
                                   tools={persistedTools}
                                   keyPrefix={m.id}
                                 />
@@ -1646,7 +1443,7 @@ export function ChatView({
 
                           {persistedTools.length > 0 && (
                             <>
-                              <ProcessStepsSection
+                              <ToolCallCard
                                 tools={persistedTools}
                                 keyPrefix={m.id}
                               />
@@ -1879,7 +1676,7 @@ export function ChatView({
                       </div>
 
                       {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
-                        <ProcessStepsSection
+                        <ToolCallCard
                           tools={liveTools}
                           shellOutput={liveShell}
                           interimNotes={liveInterimNotes}
