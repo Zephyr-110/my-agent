@@ -36,10 +36,11 @@ import {
   type SwipePoint,
 } from './lib/mobileSwipe';
 import {
-  getStoredOpsStateBgEnabled,
+  getStoredOpsBgMode,
   OPS_STATE_BG_MANIFEST_URL,
   OPS_STATE_BG_SCENE_URL,
-  setStoredOpsStateBgEnabled,
+  type OpsBackgroundMode,
+  setStoredOpsBgMode,
 } from './lib/opsStateBackground';
 import {
   getStoredPetBackgroundId,
@@ -126,10 +127,8 @@ export function App() {
 
   // Pet-only switchable background (persisted in localStorage + server sync)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
-  // Ops-only animated state background toggle (default ON; localStorage persisted per zero-backend freeze)
-  const [opsStateBgEnabled, setOpsStateBgEnabled] = useState<boolean>(() =>
-    getStoredOpsStateBgEnabled()
-  );
+  // Ops-only background mode: nook (default) / pure-black / off (localStorage persisted per zero-backend freeze)
+  const [opsBgMode, setOpsBgMode] = useState<OpsBackgroundMode>(() => getStoredOpsBgMode());
   // Desktop wide-screen right living zone rect reported by OpsLivingPanel inside ChatView
   const [opsStageBounds, setOpsStageBounds] = useState<StateBackgroundStageBounds | null>(null);
 
@@ -307,9 +306,9 @@ export function App() {
     });
   }, []);
 
-  const handleOpsStateBgChange = useCallback((nextEnabled: boolean) => {
-    setOpsStateBgEnabled(nextEnabled);
-    setStoredOpsStateBgEnabled(nextEnabled);
+  const handleOpsBgModeChange = useCallback((nextMode: OpsBackgroundMode) => {
+    setOpsBgMode(nextMode);
+    setStoredOpsBgMode(nextMode);
   }, []);
 
   // Cross-device pet background sync (server is single source of truth; localStorage is fast cache)
@@ -745,9 +744,10 @@ export function App() {
           <StateBackgroundPlayer
             manifestUrl={OPS_STATE_BG_MANIFEST_URL}
             sceneUrl={OPS_STATE_BG_SCENE_URL}
+            mode={opsBgMode}
             turnPhase={turnState.phase}
             isSleeping={isSleeping}
-            enabled={opsStateBgEnabled}
+            enabled={opsBgMode !== 'off'}
             isActiveSurface={authed}
             surfaceContext={
               isDesktopOpsChatSplit
@@ -1041,8 +1041,8 @@ export function App() {
                 petBgId={petBgId}
                 onPetBgChange={handlePetBgChange}
                 onMissingPetBg={handleMissingPetBackground}
-                opsStateBgEnabled={opsStateBgEnabled}
-                onOpsStateBgChange={handleOpsStateBgChange}
+                opsBgMode={opsBgMode}
+                onOpsBgModeChange={handleOpsBgModeChange}
                 isPetTheme={activeTheme === 'pet'}
               />
             </section>

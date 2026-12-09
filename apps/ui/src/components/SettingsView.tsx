@@ -33,6 +33,12 @@ import type {
 import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
 import { useAuthenticatedMediaUrl } from '../lib/authMedia';
 import {
+  getOpsBackgroundOption,
+  OPS_BACKGROUND_OPTIONS,
+  OPS_STATE_BG_SCENE_URL,
+  type OpsBackgroundMode,
+} from '../lib/opsStateBackground';
+import {
   extractCustomBgUploadId,
   getPetBackgroundPreset,
   makeCustomPetBackgroundId,
@@ -59,8 +65,8 @@ interface SettingsViewProps {
   petBgId?: PetBackgroundId;
   onPetBgChange?: (id: PetBackgroundId) => void;
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
-  opsStateBgEnabled?: boolean;
-  onOpsStateBgChange?: (enabled: boolean) => void;
+  opsBgMode?: OpsBackgroundMode;
+  onOpsBgModeChange?: (mode: OpsBackgroundMode) => void;
   isPetTheme?: boolean;
 }
 
@@ -285,8 +291,8 @@ export function SettingsView({
   petBgId = 'default',
   onPetBgChange,
   onMissingPetBg,
-  opsStateBgEnabled = true,
-  onOpsStateBgChange,
+  opsBgMode = 'nook',
+  onOpsBgModeChange,
   isPetTheme = true,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
@@ -651,13 +657,14 @@ export function SettingsView({
   const selectedBgLabel = activeCustomUploadId
     ? activeCustomBg?.name ?? '自定义背景'
     : getPetBackgroundPreset(petBgId).name;
+  const selectedOpsBgLabel = getOpsBackgroundOption(opsBgMode).name;
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
       <div className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="设置"
-          description="配置大模型服务商、角色模型分工、宠物主题背景与设备登录安全"
+          description="配置大模型服务商、角色模型分工、双人格背景外观与设备登录安全"
           tabs={
             <SegmentedTabs
               activeKey={section}
@@ -677,7 +684,7 @@ export function SettingsView({
                 },
                 {
                   key: 'appearance',
-                  label: '宠物主题',
+                  label: '外观',
                   icon: <Palette className="h-3.5 w-3.5" />,
                 },
                 {
@@ -1127,7 +1134,7 @@ export function SettingsView({
                     宠物面内容区背景
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                    仅在宠物面（营业模式聊天页与「宠物」页）内容区底层生效，刷新后自动记住，与下方运维面状态背景互不干扰。
+                    宠物模式下全站背景生效（覆盖对话、宠物、审批、记忆与设置页），刷新后自动记住，与下方运维背景互不干扰。
                   </p>
                 </div>
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
@@ -1286,48 +1293,101 @@ export function SettingsView({
               </div>
             </div>
 
-            {/* Ops Attribution Card: Animated State Background Toggle (default ON; OFF -> pure solid Ops backdrop) */}
-            <div className="muse-card p-[var(--density-card-pad)] space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            {/* Ops Attribution Card: Unified Ops Background Selector (Nook / Pure Black / Off — merged with legacy state-bg switch) */}
+            <div className="muse-card p-[var(--density-card-pad)] space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
                       <Cpu className="h-4 w-4 text-[var(--primary)]" />
-                      状态背景
+                      运维背景
                     </span>
                     <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
                       运维归属
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                    运维模式下，聊天背景层跟随真实对话状态播放酷酷的氛围动画（待机 / 思考 / 工作 / 睡觉 / 醒来 / 完成）；关闭后回退纯色深底。等待审批与出错状态仍归顶栏头像提示，不切换背景。
+                    运维模式下全站统一生效。选择「小窝」或「纯黑」时跟随真实对话状态播放酷酷动画；选择「关闭」则回退纯黑静止画布。等待审批与出错仍归顶栏头像提示。
                   </p>
                 </div>
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                  当前：{selectedOpsBgLabel}
+                </span>
+              </div>
 
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={opsStateBgEnabled}
-                  aria-label="切换运维状态背景"
-                  onClick={() => onOpsStateBgChange?.(!opsStateBgEnabled)}
-                  className={`btn-tactile h-10 md:h-9 px-3.5 rounded-[var(--radius-pill)] border text-xs font-semibold inline-flex items-center gap-2 shrink-0 cursor-pointer ${
-                    opsStateBgEnabled
-                      ? 'bg-[var(--primary-soft)] border-[var(--primary-border)] text-[var(--primary)]'
-                      : 'bg-[var(--bg-soft)] border-[var(--border-strong)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      opsStateBgEnabled ? 'bg-[var(--primary)]' : 'bg-[var(--text-muted)]'
-                    }`}
-                  />
-                  <span>{opsStateBgEnabled ? '已开启' : '已关闭（纯色）'}</span>
-                </button>
+              <div
+                role="radiogroup"
+                aria-label="运维背景选择"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+              >
+                {OPS_BACKGROUND_OPTIONS.map((opt) => {
+                  const active = opsBgMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onOpsBgModeChange?.(opt.id)}
+                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-2.5 cursor-pointer flex flex-col gap-2 ${
+                        active
+                          ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
+                          : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
+                      }`}
+                    >
+                      {/* Miniature Ops Backdrop Swatch */}
+                      <div className="relative h-20 w-full rounded-[var(--radius-control)] border border-[#1f2b38] overflow-hidden bg-black">
+                        {opt.id === 'nook' && (
+                          <>
+                            <img
+                              src={OPS_STATE_BG_SCENE_URL}
+                              alt=""
+                              className="absolute inset-0 h-full w-full object-cover object-center"
+                            />
+                            <div
+                              className="absolute inset-0 pointer-events-none"
+                              style={{
+                                background:
+                                  'linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.12) 60%, rgba(0,0,0,0.3) 100%)',
+                              }}
+                            />
+                          </>
+                        )}
+                        {opt.id === 'pure-black' && (
+                          <div
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              background:
+                                'radial-gradient(ellipse 68% 60% at 52% 54%, rgba(34, 211, 238, 0.14) 0%, rgba(255, 214, 165, 0.06) 42%, transparent 76%)',
+                            }}
+                          />
+                        )}
+                        <div className="relative z-10 h-full p-2 flex flex-col justify-between pointer-events-none">
+                          <div className="self-end h-3 w-14 rounded-[2px] bg-[#0e2630]/90 border border-[#1e4f61]" />
+                          <div className="self-start h-4 w-20 rounded-[2px] bg-[#0e1014]/90 border border-[#1f2b38]" />
+                        </div>
+                        {active && (
+                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#22d3ee] text-[#051318] flex items-center justify-center shadow-sm">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 px-0.5">
+                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                          {opt.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] leading-snug mt-0.5">
+                          {opt.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="text-[11px] text-[var(--text-muted)] border-t border-[var(--border)] pt-2.5">
-                页面不可见或切离对话页时自动暂停解码；系统开启「减弱动态效果」时自动冻结为静态首帧。
+                本机偏好自动保存；页面不可见时自动暂停解码，系统开启「减弱动态效果」时自动冻结为静态首帧。
               </div>
             </div>
           </div>

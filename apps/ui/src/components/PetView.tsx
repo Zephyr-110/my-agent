@@ -822,7 +822,7 @@ export function PetView({
                   {currentBgDesc}
                 </p>
                 <div className="pt-1 text-xs font-semibold text-[var(--primary)] inline-flex items-center gap-1">
-                  <span>前往「设置 → 宠物主题」更换或上传背景</span>
+                  <span>前往「设置 → 外观」更换或上传背景</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>

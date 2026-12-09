@@ -193,7 +193,7 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
     {
       key: 'settings',
       title: '设置分区',
-      desc: '模型凭证、角色路由、宠物主题与安全设备',
+      desc: '模型凭证、角色路由、外观与安全设备',
       meta: '4 个分区 + 2 个跨页入口',
       path: '/settings?section=providers',
     },
