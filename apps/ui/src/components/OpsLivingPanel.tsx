@@ -63,9 +63,39 @@ export function OpsLivingPanel({
 }: OpsLivingPanelProps) {
   const stageSlotRef = useRef<HTMLDivElement>(null);
   const lastBoundsRef = useRef<StateBackgroundStageBounds | null>(null);
+  const wasDesktopWideRef = useRef(
+    typeof window !== 'undefined' && window.innerWidth >= DESKTOP_SPLIT_MIN_WIDTH
+  );
+  const activeRef = useRef(isActive);
+  const loadSeqRef = useRef(0);
 
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
+  const metricsRef = useRef<SysMetricsData | null>(null);
   const [pendingDraftCount, setPendingDraftCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    activeRef.current = isActive;
+  }, [isActive]);
+
+  useEffect(() => {
+    metricsRef.current = metrics;
+  }, [metrics]);
+
+  const loadSummaries = useCallback(() => {
+    if (!activeRef.current || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
+    const seq = ++loadSeqRef.current;
+    void Promise.all([
+      api.getMetrics().catch(() => null),
+      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => null),
+    ]).then(([m, drafts]) => {
+      if (!activeRef.current || loadSeqRef.current !== seq) return;
+      if (m) {
+        metricsRef.current = m;
+        setMetrics(m);
+      }
+      if (drafts) setPendingDraftCount(drafts.length);
+    });
+  }, []);
 
   const emitBounds = useCallback(
     (next: StateBackgroundStageBounds | null) => {
@@ -76,16 +106,25 @@ export function OpsLivingPanel({
     [onStageBoundsChange]
   );
 
-  // Measure open living stage rect so root StateBackgroundPlayer renders nook & character right here
+  // Measure open living stage rect & immediately hydrate summaries when widening across 1024px
   useEffect(() => {
     if (!isActive) {
       emitBounds(null);
       return;
     }
 
+    wasDesktopWideRef.current = window.innerWidth >= DESKTOP_SPLIT_MIN_WIDTH;
+
     const measure = () => {
+      const isWideNow = window.innerWidth >= DESKTOP_SPLIT_MIN_WIDTH;
+      const crossedIntoWide = !wasDesktopWideRef.current && isWideNow;
+      wasDesktopWideRef.current = isWideNow;
+      if (crossedIntoWide && metricsRef.current === null) {
+        loadSummaries();
+      }
+
       const el = stageSlotRef.current;
-      if (!el || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) {
+      if (!el || !isWideNow) {
         emitBounds(null);
         return;
       }
@@ -114,32 +153,17 @@ export function OpsLivingPanel({
       window.removeEventListener('resize', measure);
       emitBounds(null);
     };
-  }, [emitBounds, isActive]);
+  }, [emitBounds, isActive, loadSummaries]);
 
   // Fetch existing host health & pending pet draft summaries on desktop wide screen (zero new endpoints)
   useEffect(() => {
     if (!isActive) return;
-    let cancelled = false;
-
-    const loadSummaries = () => {
-      if (window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
-      void Promise.all([
-        api.getMetrics().catch(() => null),
-        api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => null),
-      ]).then(([m, drafts]) => {
-        if (cancelled) return;
-        if (m) setMetrics(m);
-        if (drafts) setPendingDraftCount(drafts.length);
-      });
-    };
-
     loadSummaries();
     const timer = window.setInterval(loadSummaries, 30_000);
     return () => {
-      cancelled = true;
       window.clearInterval(timer);
     };
-  }, [isActive]);
+  }, [isActive, loadSummaries]);
 
   // Keep pending pet drafts count synced when reviews happen on PetView (same signal as OpsView)
   useEffect(() => {
