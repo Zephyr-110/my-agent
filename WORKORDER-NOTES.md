@@ -789,3 +789,87 @@ Scope: **纯结构改造，零业务变动、零运行期行为变更**；`apps/
 - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
 - `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，沿用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
 - **冻结核查**：`git diff 6e47b04 --stat -- apps/brain ops-hand packages/shared/src/index.test.ts` — **0 行改动**。
+
+---
+
+# WORKORDER-NOTES — 2026-12-09（解耦第 2 批：ws-hub 主题泛化 + uploads 策略注入）
+
+Baseline: `3aa9f27`  
+Scope: **纯结构改造，零功能变更、零运行期行为变更**；仅改动 `apps/brain/src/**` 内目标模块及直接调用点；`apps/ui/**`、`ops-hand/**`、`packages/shared/**` 与 `apps/brain/src/brain.test.ts` 均 **零文件改动**。
+
+---
+
+## 1. 第 1 项：`ws-hub` 主题泛化（commit `6508370`）
+
+将 `apps/brain/src/gateway/ws-hub.ts` 从硬编码 `subscribedOps` / `setOpsSubscription` / `hasOpsSubscribers` / `onlyOpsSubscribers` 改造为领域中立的通用主题订阅/广播中枢：
+- `addClient<T extends WsClientHandle>(client: T)` / `removeClient(id)`（断连自动清理该客户端的全部主题索引）
+- `subscribe(clientOrId, topic)` / `unsubscribe(clientOrId, topic)` / `hasSubscribers(topic)`
+- `broadcast(event)`（全量广播）与 `broadcast(topic, event)`（按主题定向广播；异常连接发送失败时调用 `removeClient` 同步清理主题索引）
+- 运维主题名 `export const OPS_WS_TOPIC = 'ops'` 声明在 `apps/brain/src/runtime/heartbeat.ts`，由 `apps/brain/src/index.ts`（WS 协议适配层）与 `heartbeat.ts` 共同引用；线上 WS 协议消息 `{ type: 'subscribe_ops', enabled }` 原样保持不变。
+
+### 发送点与订阅点改造前后逐点对照勾销清单
+
+| 类别 | 文件与位置 | 改造前 | 改造后 | 行为等价核验 |
+| --- | --- | --- | --- | --- |
+| 连接/订阅点 | `apps/brain/src/index.ts:149-174` (`attachWebSocketServer`) | `addClient({ id, subscribedOps: false, send, close })`；收到 `subscribe_ops` 调 `wsHub.setOpsSubscription(clientId, enabled)` | `addClient({ id, send, close })`；收到 `subscribe_ops` 调 `enabled ? wsHub.subscribe(clientId, OPS_WS_TOPIC) : wsHub.unsubscribe(clientId, OPS_WS_TOPIC)`；`close` 调 `removeClient` 自动退订全部主题 | [x] 同一连接启停 `subscribe_ops` 后主题状态逐条一致 |
+| 订阅探针（测试） | `apps/brain/src/brain.test.ts:1782-1789, 1843` | `addClient({ id: 'ws_turn_probe', subscribedOps: false, send, close })` | **一字未改**，通过 `addClient<T extends WsClientHandle>` 结构兼容 | [x] UI7-2 生命周期测试零改动全过 |
+| 按订阅过滤发送点 | `apps/brain/src/runtime/heartbeat.ts:45, 48-70` (`ops.metrics`) | `if (!this.wsHub.hasOpsSubscribers()) return;` + `wsHub.broadcast(event, { onlyOpsSubscribers: true })` | `if (!this.wsHub.hasSubscribers(OPS_WS_TOPIC)) return;` + `wsHub.broadcast(OPS_WS_TOPIC, event)` | [x] 仅订阅 `ops` 主题的连接收到 `ops.metrics` |
+| 全量发送点 | `apps/brain/src/adapters/hand-client.ts:129, 155, 161` (`ops.shell_output` × 3) | `wsHub.broadcast(event)`（全量广播） | `wsHub.broadcast(event)`（原样全量广播） | [x] 未收窄，`ChatView.tsx:695` 与 `turnStateMachine.ts:286` 无回退 |
+| 全量发送点 | `apps/brain/src/approval/service.ts:67` (`approval.created` × 1) | `wsHub.broadcast(event)` | `wsHub.broadcast(event)` | [x] 全量广播行为不变 |
+| 全量发送点 | `apps/brain/src/persona/pet.ts:80` (`pet.draft_submitted` × 1) | `wsHub?.broadcast(event)` | `wsHub?.broadcast(event)` | [x] 全量广播行为不变 |
+| 全量发送点 | `apps/brain/src/runtime/engine.ts`（22 处：`chat.delta` × 14、`chat.tool_call` × 7、`task.status` × 1 [`broadcastTaskStatus` 被 15 处调用]） | `wsHub.broadcast(event)` | `wsHub.broadcast(event)` | [x] 聊天/工具/任务状态全量广播行为不变 |
+| 单播响应 | `apps/brain/src/index.ts:162-163` (`ping` → `pong`) | `ws.send(JSON.stringify({ type: 'pong', ... }))` | 原样保留 | [x] 心跳单播不变 |
+
+- **验收证据**：
+  - `Select-String -Path "apps\brain\src\gateway\ws-hub.ts" -Pattern "ops|pet"` → **0 匹配**。
+  - 独立节点等价实测（`WS_HUB_EQUIVALENCE_OK`）验证：`hasSubscribers('ops')` 初始为 `false`、未订阅不收主题消息、全量广播覆盖全部连接、`subscribe` 后仅订阅者收主题消息、`unsubscribe`/`removeClient`/发送异常均彻底清理主题索引。
+  - `pnpm --filter @my-agent/brain test` **17/17** 零改动全过。
+
+---
+
+## 2. 第 2 项：`uploads` 策略注入（commit `8f595a5`）
+
+将 `apps/brain/src/media/uploads.ts` 中硬编码的 `pet_background` 分支、常量与落盘子路径抽离为按用途（`UploadPurpose`）登记的 `UploadPurposePolicy` 策略表：
+- **通用底座**：`apps/brain/src/media/uploads.ts` 保留流式落盘、危险后缀黑名单、magic-byte 嗅探、Range/206、总量配额与 85% 磁盘守卫，提供 `registerPolicy(purpose, policy)` / `getPolicy(purpose)` 与可选构造参数 `initialPolicies`；未登记用途自动走默认策略（与改造前非 `pet_background` 路径完全一致）。
+- **宠物侧策略定义路径**：`apps/brain/src/persona/background-upload-policy.ts`（导出 `PET_BACKGROUND_UPLOAD_PURPOSE = 'pet_background'` 与 `PET_BACKGROUND_UPLOAD_POLICY`，仅从 `@my-agent/shared` 引入既有常量 `UPLOAD_MAX_BACKGROUND_BYTES`、`UPLOAD_MAX_CUSTOM_BACKGROUNDS`，**零导入 `media/`**，严格满足 R4 `persona -> media` 零例外约束）。
+- **组合登记点**：`apps/brain/src/gateway/app.ts` 中 `createBrainApp(deps)` 入口首行执行 `deps.uploads.registerPolicy(PET_BACKGROUND_UPLOAD_PURPOSE, PET_BACKGROUND_UPLOAD_POLICY)`。
+
+### 上传路径改造前后对照表
+
+| 维度 | `chat`（附件 / 未登记默认策略）改造前 → 改造后 | `pet_background`（已登记宠物背景策略）改造前 → 改造后 |
+| --- | --- | --- |
+| 允许种类与后缀 | `image`（jpg/jpeg/png/webp/gif/apng）、`video`（mp4/webm/mov）、`file`（文档/日志/压缩包） → **一致** | 仅 `image`（`.jpg`/`.jpeg`/`.png`/`.webp`/`.gif`/`.apng`） → **一致** |
+| 危险后缀拦截（`.svg`/`.exe`/`.html` 等） | `415 FORBIDDEN_FILE_TYPE`（优先于用途类型校验） → **一致** | `415 FORBIDDEN_FILE_TYPE`（优先于用途类型校验） → **一致** |
+| 不允许类型报错 | `415 UNSUPPORTED_FILE_TYPE` → **一致** | `415 UNSUPPORTED_BACKGROUND_TYPE`（含非图与未知后缀） → **一致** |
+| 单文件体积上限 | 图 `10MB`（`UPLOAD_MAX_IMAGE_BYTES`）/ 视 `50MB`（`UPLOAD_MAX_VIDEO_BYTES`）/ 文件 `20MB`（`UPLOAD_MAX_FILE_BYTES`），超限 `413 PAYLOAD_TOO_LARGE` → **一致** | `8MB`（`UPLOAD_MAX_BACKGROUND_BYTES`），超限 `413 PAYLOAD_TOO_LARGE` → **一致** |
+| 数量上限 | 无单独条数限制（受总量配额与磁盘 85% 守卫约束） → **一致** | 最多 `8` 张（`UPLOAD_MAX_CUSTOM_BACKGROUNDS`），超限 `400 MAX_BACKGROUNDS_REACHED` → **一致** |
+| 相对落盘路径 | `chat/{YYYY-MM-DD}/{sessionSegment}/{uploadId}{ext}` → **一致** | `backgrounds/{uploadId}{ext}` → **一致** |
+| 响应 DTO 形状 / Range 206 | `UploadDto`（`201` 创建、`200`/`206` 分片流读） → **一致** | `UploadDto`（含 `is_animated` 标记） → **一致** |
+
+- **验收证据**：
+  - `Select-String -Path "apps\brain\src\media\uploads.ts" -Pattern "pet_background|\bpet\b|background|8\s*MB|自定义背景"` → **0 匹配**。
+  - 边界等价探针（`UPLOAD_POLICY_EQUIVALENCE_OK`）逐项验证：`pet_background` 传 `.mp4` / `.xyz` 返回 `415 UNSUPPORTED_BACKGROUND_TYPE`、传 `.svg` 返回 `415 FORBIDDEN_FILE_TYPE`、传 `8MB+1` 返回 `413 PAYLOAD_TOO_LARGE`；`chat` 传 `.xyz` 返回 `415 UNSUPPORTED_FILE_TYPE`、传 `10MB+1` 返回 `413 PAYLOAD_TOO_LARGE`、传 `9MB` 图片通过体积预检进入魔数校验（`415 INVALID_MAGIC_BYTES`）。
+  - `brain.test.ts` 中 `UI5-3`（含 Range/206 断言）与 `UI5-5`（含 GIF 动图标记、8 张上限、第 9 张 400、删除自动回退 `default`）**一字未改全部通过**。
+
+---
+
+## 3. 边界守卫例外变化与报告外发现
+
+- **守卫例外条数变化**：**23 条 → 23 条**（`R1/R2/R3: 0`；`R4` 命中 `23/23`，**0 新增、0 过期**）。
+  - 说明：本批仅消除 `ws-hub` 与 `uploads` 内部硬编码领域概念，尚未抽离跨层 EventBus / BroadcastPort 抽象，因此既有的 5 条 `-> gateway/ws-hub.ts` R4 存量例外（`EXTRA-2/5/7/8/9`）仍处于活跃状态，待后续通信端口解耦批消除；新建的宠物侧策略模块 `apps/brain/src/persona/background-upload-policy.ts` 采用纯数据结构（仅依赖 `@my-agent/shared`），不引入 `persona -> media` 依赖。
+- **报告外发现**：
+  1. **WS 订阅点实际归属**：WebSocket 建连与 `subscribe_ops` 订阅入口位于 `apps/brain/src/index.ts`（`attachWebSocketServer`），而非 `apps/brain/src/gateway/app.ts`（`app.ts` 仅在 `BrainAppDeps` 类型中保留 `wsHub` 字段，无直接方法调用）。
+  2. **`ops.shell_output` 广播范围**：`apps/brain/src/adapters/hand-client.ts` 的 3 处 `ops.shell_output` 现状为全量广播而非仅 `ops` 订阅者；UI 侧 `ChatView.tsx:695` 与 `turnStateMachine.ts:286` 在非 Ops 页面（未发 `subscribe_ops`）也依赖该事件，故本批保持全量广播不变以确保消息逐条等价。
+  3. **既有测试对象字面量兼容**：`apps/brain/src/brain.test.ts:1784` 的 `UI7-2` 测试探针直接向 `wsHub.addClient(...)` 传入含 `subscribedOps: false` 的字面量；通过将 `addClient` 声明为泛型 `addClient<T extends WsClientHandle>(client: T)`，在 `ws-hub.ts` 零 `ops` 残留的同时保证测试零改动与类型兼容。
+  4. **路由层与存储层残留 `pet_background` 语义（记录备查，本批未扩围）**：`apps/brain/src/gateway/app.ts`（`GET /api/uploads` purpose 筛选、`DELETE /api/uploads/:id` 联动重置 `pet_background_id`、`/api/settings/appearance` 校验 `purpose === 'pet_background'`）与 `apps/brain/src/memory/db.ts:196`（`uploads` 表 `CHECK (purpose IN ('chat', 'pet_background'))`）仍含用途字面量，遵循本批范围边界原样不动，留待后续网关/存储解耦批次处理。
+
+---
+
+## 4. 五项全绿与冻结核查
+
+- `pnpm check:boundaries`：**PASS**（84 files, 405 imports, 0 violations, R4 allowlisted 23/23 matched, 0 stale）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui`，UI 产包哈希 `index-D1mykKb7.js` 逐字节无变化）
+- `pnpm typecheck`：**PASS**（shared + brain + ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 41 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3** + `@my-agent/brain` **17/17**，沿用 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **冻结核查**：`git diff 3aa9f27 --stat -- apps/ui ops-hand packages/shared apps/brain/src/brain.test.ts` — **0 行改动**。
