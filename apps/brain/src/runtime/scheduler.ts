@@ -1,12 +1,22 @@
 export interface HeartbeatSessionEnqueueInput {
   title: string;
   content: string;
+  kind?: 'heartbeat' | 'pet';
+  maxSteps?: number;
+  deferExecution?: boolean;
+}
+
+export interface HeartbeatSessionEnqueueResult {
+  sessionId: string;
+  messageId: string;
+  taskId: string;
 }
 
 export interface ScheduledJobContext {
   now: Date;
   today: string;
-  enqueueHeartbeatSession(input: HeartbeatSessionEnqueueInput): void;
+  enqueueHeartbeatSession(input: HeartbeatSessionEnqueueInput): HeartbeatSessionEnqueueResult;
+  executeSessionTask(taskId: string): Promise<void>;
 }
 
 export type JobSchedule =

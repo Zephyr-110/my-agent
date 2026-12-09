@@ -218,6 +218,58 @@ export const LlmRoleRouteDtoSchema = z.object({
 });
 export type LlmRoleRouteDto = z.infer<typeof LlmRoleRouteDtoSchema>;
 
+// Scheduled Prompt Tasks DTOs (platform core / ops domain)
+export const ScheduledTaskPersonaSchema = z.enum(['ops', 'pet']);
+export type ScheduledTaskPersona = z.infer<typeof ScheduledTaskPersonaSchema>;
+
+export const ScheduledTaskTriggerSchema = z.enum(['time', 'event']);
+export type ScheduledTaskTrigger = z.infer<typeof ScheduledTaskTriggerSchema>;
+
+export const ScheduledTaskScheduleSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('daily_at'),
+    hour: z.number().int().min(0).max(23),
+    minute: z.number().int().min(0).max(59),
+  }),
+  z.object({
+    kind: z.literal('every_n_hours'),
+    hours: z.number().int().min(1).max(168),
+  }),
+  z.object({
+    kind: z.literal('once'),
+    run_at: z.number().int().positive(),
+  }),
+]);
+export type ScheduledTaskSchedule = z.infer<typeof ScheduledTaskScheduleSchema>;
+
+export const ScheduledTaskLastStatusSchema = z.enum([
+  'never',
+  'running',
+  'completed',
+  'failed',
+  'aborted',
+  'waiting_approval',
+  'waiting_continue',
+]);
+export type ScheduledTaskLastStatus = z.infer<typeof ScheduledTaskLastStatusSchema>;
+
+export const ScheduledTaskDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  prompt: z.string(),
+  trigger: ScheduledTaskTriggerSchema.default('time'),
+  schedule: ScheduledTaskScheduleSchema,
+  persona: ScheduledTaskPersonaSchema,
+  enabled: z.boolean(),
+  next_run_at: z.number().nullable(),
+  last_run_at: z.number().nullable(),
+  last_status: ScheduledTaskLastStatusSchema,
+  last_result_ref: z.string().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type ScheduledTaskDto = z.infer<typeof ScheduledTaskDtoSchema>;
+
 export interface ApiSuccess<T> {
   ok: true;
   data: T;

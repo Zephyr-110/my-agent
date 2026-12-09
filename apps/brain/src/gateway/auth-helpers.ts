@@ -15,6 +15,7 @@ import type { PetPersonaService } from '../persona/pet.js';
 import type { SkillRegistry } from '../persona/skills.js';
 import type { RuntimeEngine } from '../runtime/engine.js';
 import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
+import type { ScheduledTaskRunner } from '../runtime/scheduled-tasks.js';
 import type { PasskeyService } from './passkey.js';
 import type { WsHub } from './ws-hub.js';
 
@@ -31,6 +32,7 @@ export interface BrainAppDeps {
   approvals: ApprovalService;
   pet: PetPersonaService;
   opsPetBridge: OpsPetBridgeService;
+  scheduledTasks: ScheduledTaskRunner;
   runtime: RuntimeEngine;
   passkey: PasskeyService;
   wsHub: WsHub;

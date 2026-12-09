@@ -30,6 +30,7 @@ import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { createOpsTools } from './ops/ops-tools.js';
 import { createOpsTurnSnippetHook } from './ops/ops-turn-hooks.js';
+import { createScheduledTaskTools } from './ops/scheduled-task-tools.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { createOpsWebTools } from './ops/web-tools.js';
 import { PetPersonaService } from './persona/pet.js';
@@ -42,6 +43,8 @@ import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler } from './runtime/heartbeat.js';
 import { createHeartbeatChecklistJob } from './runtime/heartbeat-checklist-job.js';
 import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
+import { ScheduledTaskRunner } from './runtime/scheduled-tasks.js';
+import { createScheduledTasksJob } from './runtime/scheduled-tasks-job.js';
 import { createSocialApprovalExecutor } from './social/social-approval-executor.js';
 import { makeId } from './utils/id.js';
 
@@ -93,6 +96,12 @@ export function bootstrapBrain(
   const petCapabilityPort = new PetCapabilityAdapter(db, vault, approvals, wsHub);
   const pet = new PetPersonaService(petCapabilityPort, skills, llm);
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
+  const scheduledTasks = new ScheduledTaskRunner({
+    db,
+    llm,
+    notify,
+    scheduledTaskMaxSteps: config.scheduledTaskMaxSteps,
+  });
   const uploads = new UploadService(config, db);
   const runtime = new RuntimeEngine(db, vault, llm, hand, approvals, notify, wsHub, {
     mainMaxSteps: config.mainMaxSteps,
@@ -104,6 +113,7 @@ export function bootstrapBrain(
     ...createBaseTools({ db, vault, llm, enableDailySanitizeFeed: true }),
     ...createOpsTools({ hand, approvals, opsPetBridge }),
     ...createOpsWebTools({ web }),
+    ...createScheduledTaskTools({ scheduledTasks }),
     ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
   runtime.registerTurnHook(createPetTurnHook(pet));
@@ -141,6 +151,7 @@ export function bootstrapBrain(
   heartbeat.registerJob(createBackupWatchdogJob(backup));
   heartbeat.registerJob(createPetDailyDraftJob({ port: petCapabilityPort, pet }));
   heartbeat.registerJob(createHeartbeatChecklistJob({ llm, vault }));
+  heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
 
   const deps: BrainAppDeps = {
     config,
@@ -155,6 +166,7 @@ export function bootstrapBrain(
     approvals,
     pet,
     opsPetBridge,
+    scheduledTasks,
     runtime,
     passkey,
     wsHub,

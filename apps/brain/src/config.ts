@@ -32,6 +32,7 @@ export interface BrainConfig {
   dreamHourLocal: number;
   mainMaxSteps: number;
   subagentMaxSteps: number;
+  scheduledTaskMaxSteps: number;
   llmStepTimeoutMs: number;
   webSearchProvider: string;
   webSearchApiKey: string | null;
@@ -250,6 +251,9 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     subagentMaxSteps:
       overrides.subagentMaxSteps ??
       parseStepLimit(process.env.SUBAGENT_MAX_TURNS ?? process.env.SUBAGENT_MAX_STEPS, 50),
+    scheduledTaskMaxSteps:
+      overrides.scheduledTaskMaxSteps ??
+      parseBoundedInt(process.env.SCHEDULED_TASK_MAX_STEPS, 8, 1, 50),
     llmStepTimeoutMs:
       overrides.llmStepTimeoutMs ?? parsePositiveMs(process.env.LLM_STEP_TIMEOUT_MS, 45_000),
     webSearchProvider:

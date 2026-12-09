@@ -1,0 +1,406 @@
+import type {
+  ScheduledTaskDto,
+  ScheduledTaskLastStatus,
+  ScheduledTaskPersona,
+  ScheduledTaskSchedule,
+} from '@my-agent/shared';
+import type { LlmRouter } from '../adapters/llm.js';
+import type { NotifyAdapter } from '../adapters/notify.js';
+import type { AgentDatabase } from '../memory/db.js';
+import type { ScheduledJobContext } from './scheduler.js';
+
+export const DEFAULT_SCHEDULED_TASK_MAX_STEPS = 8;
+export const SCHEDULED_TASKS_TICK_INTERVAL_MS = 60_000;
+
+/**
+ * Computes the first `next_run_at` timestamp (epoch ms) for a newly created or re-enabled task.
+ */
+export function computeInitialNextRunAt(schedule: ScheduledTaskSchedule, nowMs: number): number {
+  if (schedule.kind === 'once') {
+    return schedule.run_at;
+  }
+  if (schedule.kind === 'every_n_hours') {
+    return nowMs + schedule.hours * 3_600_000;
+  }
+  // daily_at (local host timezone)
+  const next = new Date(nowMs);
+  next.setHours(schedule.hour, schedule.minute, 0, 0);
+  if (next.getTime() <= nowMs) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next.getTime();
+}
+
+/**
+ * Computes the subsequent `next_run_at` strictly AFTER `executedAtMs`.
+ *
+ * Missed-run catch-up guarantee:
+ * Because next run is always anchored strictly ahead of `executedAtMs` (never incremented
+ * from the stale missed `next_run_at`), recovering from prolonged downtime triggers AT MOST
+ * ONE catch-up run and NEVER cascades multiple backfilled executions.
+ */
+export function computeNextRunAfterExecution(
+  schedule: ScheduledTaskSchedule,
+  executedAtMs: number
+): number | null {
+  if (schedule.kind === 'once') {
+    return null;
+  }
+  if (schedule.kind === 'every_n_hours') {
+    return executedAtMs + schedule.hours * 3_600_000;
+  }
+  const next = new Date(executedAtMs);
+  next.setHours(schedule.hour, schedule.minute, 0, 0);
+  if (next.getTime() <= executedAtMs) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next.getTime();
+}
+
+export interface ScheduleInputSpec {
+  schedule_kind: 'daily_at' | 'every_n_hours' | 'once';
+  hour?: number;
+  minute?: number;
+  hours?: number;
+  run_at?: string | number;
+  delay_minutes?: number;
+}
+
+export function parseScheduleSpec(
+  input: ScheduleInputSpec,
+  nowMs: number = Date.now()
+): ScheduledTaskSchedule {
+  if (input.schedule_kind === 'daily_at') {
+    const hour = input.hour;
+    const minute = input.minute ?? 0;
+    if (
+      typeof hour !== 'number' ||
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      !Number.isInteger(minute) ||
+      minute < 0 ||
+      minute > 59
+    ) {
+      throw new Error('daily_at 计划需要有效的 hour (0-23) 与 minute (0-59)。');
+    }
+    return { kind: 'daily_at', hour, minute };
+  }
+
+  if (input.schedule_kind === 'every_n_hours') {
+    const hours = input.hours;
+    if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 168) {
+      throw new Error('every_n_hours 计划需要有效的整数 hours (1-168)。');
+    }
+    return { kind: 'every_n_hours', hours };
+  }
+
+  // once
+  if (typeof input.delay_minutes === 'number' && Number.isFinite(input.delay_minutes)) {
+    if (input.delay_minutes <= 0 || input.delay_minutes > 60 * 24 * 365) {
+      throw new Error('delay_minutes 必须在 0 到 525600 分钟之间。');
+    }
+    return { kind: 'once', run_at: Math.round(nowMs + input.delay_minutes * 60_000) };
+  }
+
+  if (typeof input.run_at === 'number' && Number.isFinite(input.run_at) && input.run_at > 0) {
+    return { kind: 'once', run_at: Math.floor(input.run_at) };
+  }
+
+  if (typeof input.run_at === 'string' && input.run_at.trim().length > 0) {
+    const raw = input.run_at.trim();
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum > 1_000_000_000_000) {
+      return { kind: 'once', run_at: Math.floor(asNum) };
+    }
+    const parsedMs = Date.parse(raw);
+    if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      return { kind: 'once', run_at: parsedMs };
+    }
+  }
+
+  throw new Error('once 一次性计划需要提供有效的 run_at（ISO 时间或毫秒时间戳）或 delay_minutes。');
+}
+
+export interface ScheduledTaskRunnerDeps {
+  db: AgentDatabase;
+  llm: LlmRouter;
+  notify: NotifyAdapter;
+  scheduledTaskMaxSteps?: number;
+}
+
+export class ScheduledTaskRunner {
+  private activeScheduledTaskId: string | null = null;
+  private readonly maxSteps: number;
+
+  constructor(private readonly deps: ScheduledTaskRunnerDeps) {
+    this.maxSteps = deps.scheduledTaskMaxSteps ?? DEFAULT_SCHEDULED_TASK_MAX_STEPS;
+  }
+
+  isRunning(): boolean {
+    return this.activeScheduledTaskId !== null;
+  }
+
+  getActiveScheduledTaskId(): string | null {
+    return this.activeScheduledTaskId;
+  }
+
+  createTask(
+    input: {
+      title: string;
+      prompt: string;
+      persona?: ScheduledTaskPersona;
+      enabled?: boolean;
+    } & ScheduleInputSpec,
+    nowMs: number = Date.now()
+  ): ScheduledTaskDto {
+    const title = input.title.trim();
+    const prompt = input.prompt.trim();
+    if (!title) throw new Error('定时任务标题不能为空。');
+    if (!prompt) throw new Error('定时任务提示词 prompt 不能为空。');
+
+    const persona: ScheduledTaskPersona = input.persona ?? 'ops';
+    const enabled = input.enabled !== false;
+    const schedule = parseScheduleSpec(input, nowMs);
+    const nextRunAt = enabled ? computeInitialNextRunAt(schedule, nowMs) : null;
+
+    return this.deps.db.createScheduledTask({
+      title,
+      prompt,
+      trigger: 'time',
+      schedule,
+      persona,
+      enabled,
+      nextRunAt,
+    });
+  }
+
+  updateTask(
+    id: string,
+    patch: {
+      title?: string;
+      prompt?: string;
+      persona?: ScheduledTaskPersona;
+      enabled?: boolean;
+    } & Partial<ScheduleInputSpec>,
+    nowMs: number = Date.now()
+  ): ScheduledTaskDto {
+    const existing = this.deps.db.getScheduledTask(id);
+    if (!existing) {
+      throw new Error(`定时任务 "${id}" 不存在。`);
+    }
+
+    let nextSchedule = existing.schedule;
+    let scheduleChanged = false;
+    if (patch.schedule_kind) {
+      nextSchedule = parseScheduleSpec(patch as ScheduleInputSpec, nowMs);
+      scheduleChanged = true;
+    }
+
+    const nextEnabled = patch.enabled !== undefined ? patch.enabled : existing.enabled;
+    let nextRunAt = existing.next_run_at;
+    if (!nextEnabled) {
+      nextRunAt = null;
+    } else if (scheduleChanged || !existing.enabled || nextRunAt === null) {
+      nextRunAt = computeInitialNextRunAt(nextSchedule, nowMs);
+    }
+
+    return this.deps.db.updateScheduledTask(id, {
+      ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+      ...(patch.prompt !== undefined ? { prompt: patch.prompt.trim() } : {}),
+      ...(patch.persona !== undefined ? { persona: patch.persona } : {}),
+      ...(scheduleChanged ? { schedule: nextSchedule } : {}),
+      enabled: nextEnabled,
+      next_run_at: nextRunAt,
+    })!;
+  }
+
+  disableTask(id: string): ScheduledTaskDto {
+    const disabled = this.deps.db.disableScheduledTask(id);
+    if (!disabled) {
+      throw new Error(`定时任务 "${id}" 不存在。`);
+    }
+    return disabled;
+  }
+
+  listTasks(opts?: { enabled?: boolean; persona?: ScheduledTaskPersona; limit?: number }): ScheduledTaskDto[] {
+    return this.deps.db.listScheduledTasks(opts);
+  }
+
+  /**
+   * Executes at most ONE due scheduled task under a strict global concurrency lock.
+   * Returns `true` if a due task was picked up and executed, `false` if locked or none due.
+   */
+  async tick(ctx: ScheduledJobContext, now: Date = ctx.now): Promise<boolean> {
+    if (this.activeScheduledTaskId !== null) {
+      return false;
+    }
+
+    const nowMs = now.getTime();
+    const dueList = this.deps.db.listDueScheduledTasks(nowMs, 1);
+    const scheduled = dueList[0];
+    if (!scheduled) {
+      return false;
+    }
+
+    // Acquire global non-reentrant lock immediately before any async work
+    this.activeScheduledTaskId = scheduled.id;
+
+    try {
+      await this.executeScheduledTask(scheduled, ctx, nowMs);
+      return true;
+    } finally {
+      this.activeScheduledTaskId = null;
+    }
+  }
+
+  private isPersonaRoleReady(persona: ScheduledTaskPersona, prompt: string): boolean {
+    if (persona === 'ops' && prompt.trim().startsWith('/shell ')) {
+      return true;
+    }
+    if (persona === 'pet') {
+      return this.deps.llm.hasConfiguredRole('pet_social');
+    }
+    return (
+      this.deps.llm.hasConfiguredRole('fast_worker') ||
+      this.deps.llm.hasConfiguredRole('main_ops')
+    );
+  }
+
+  private async executeScheduledTask(
+    scheduled: ScheduledTaskDto,
+    ctx: ScheduledJobContext,
+    nowMs: number
+  ): Promise<void> {
+    // Advance next_run_at strictly past `nowMs` immediately upon claim so:
+    // (1) one-shot tasks auto-disable and never re-fire;
+    // (2) missed recurring intervals only catch up ONCE, never cascading;
+    // (3) a slow run (>60s) or crash will not cause duplicate triggering.
+    const nextRunAt = computeNextRunAfterExecution(scheduled.schedule, nowMs);
+    const nextEnabled = scheduled.schedule.kind === 'once' ? false : scheduled.enabled;
+
+    this.deps.db.updateScheduledTask(scheduled.id, {
+      last_run_at: nowMs,
+      last_status: 'running',
+      next_run_at: nextRunAt,
+      enabled: nextEnabled,
+    });
+
+    const sessionKind = scheduled.persona === 'pet' ? 'pet' : 'heartbeat';
+    const sessionTitle = `[定时任务] ${scheduled.title} (${ctx.today})`;
+    const enq = ctx.enqueueHeartbeatSession({
+      title: sessionTitle,
+      content: scheduled.prompt,
+      kind: sessionKind,
+      maxSteps: this.maxSteps,
+      deferExecution: true,
+    });
+
+    const resultRef = `session:${enq.sessionId}:task:${enq.taskId}`;
+
+    // Verify target LLM role readiness so unconfigured models fail loudly instead of returning setup guidance as "completed"
+    if (!this.isPersonaRoleReady(scheduled.persona, scheduled.prompt)) {
+      const targetRole = scheduled.persona === 'pet' ? 'pet_social' : 'fast_worker / main_ops';
+      const errMsg = `定时任务「${scheduled.title}」执行失败：未配置人格「${scheduled.persona}」所需的模型路由（${targetRole}）。`;
+      this.deps.db.updateTask(enq.taskId, {
+        status: 'FAILED',
+        result_summary: errMsg,
+      });
+      this.deps.db.addMessage({
+        sessionId: enq.sessionId,
+        role: 'assistant',
+        content: errMsg,
+      });
+      this.deps.db.updateSessionSummary(enq.sessionId, errMsg);
+      this.deps.db.updateScheduledTask(scheduled.id, {
+        last_status: 'failed',
+        last_result_ref: resultRef,
+      });
+      await this.deps.notify.send({
+        title: `[定时任务失败] ${scheduled.title}`,
+        message: errMsg,
+        priority: 4,
+        tags: ['warning'],
+        clickPath: `/chat?session=${enq.sessionId}`,
+      });
+      return;
+    }
+
+    let uncaughtError: string | null = null;
+    try {
+      await ctx.executeSessionTask(enq.taskId);
+    } catch (err) {
+      uncaughtError = err instanceof Error ? err.message : String(err);
+    }
+
+    const finishedTask = this.deps.db.getTask(enq.taskId);
+    const messages = this.deps.db.listMessages(enq.sessionId, 20);
+    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+
+    let finalStatus: ScheduledTaskLastStatus;
+    if (uncaughtError) {
+      finalStatus = 'failed';
+    } else if (finishedTask?.status === 'COMPLETED') {
+      finalStatus = 'completed';
+    } else if (finishedTask?.status === 'WAITING_APPROVAL') {
+      finalStatus = 'waiting_approval';
+    } else if (finishedTask?.status === 'WAITING_CONTINUE') {
+      finalStatus = 'waiting_continue';
+    } else if (finishedTask?.status === 'ABORTED') {
+      finalStatus = 'aborted';
+    } else {
+      finalStatus = 'failed';
+    }
+
+    const rawSummary =
+      uncaughtError ??
+      lastAssistantMsg?.content?.trim() ??
+      finishedTask?.result_summary?.trim() ??
+      (finalStatus === 'completed' ? '定时任务已完成。' : '定时任务执行失败。');
+    const summary = rawSummary.slice(0, 500);
+
+    // Ensure a visible result/failure summary exists in the session messages and session.summary
+    if (!lastAssistantMsg) {
+      this.deps.db.addMessage({
+        sessionId: enq.sessionId,
+        role: 'assistant',
+        content: finalStatus === 'failed' ? `定时任务执行失败：${summary}` : summary,
+      });
+    }
+    this.deps.db.updateSessionSummary(
+      enq.sessionId,
+      `[定时任务:${scheduled.id} status=${finalStatus}] ${summary}`
+    );
+
+    this.deps.db.updateScheduledTask(scheduled.id, {
+      last_status: finalStatus,
+      last_result_ref: resultRef,
+    });
+
+    if (finalStatus === 'completed') {
+      await this.deps.notify.send({
+        title: `[定时任务完成] ${scheduled.title}`,
+        message: summary,
+        priority: 3,
+        tags: ['calendar'],
+        clickPath: `/chat?session=${enq.sessionId}`,
+      });
+    } else if (finalStatus === 'waiting_approval' || finalStatus === 'waiting_continue') {
+      await this.deps.notify.send({
+        title: `[定时任务挂起] ${scheduled.title}`,
+        message: summary,
+        priority: 4,
+        tags: ['hourglass'],
+        clickPath: `/chat?session=${enq.sessionId}`,
+      });
+    } else {
+      await this.deps.notify.send({
+        title: `[定时任务失败] ${scheduled.title}`,
+        message: summary,
+        priority: 4,
+        tags: ['warning'],
+        clickPath: `/chat?session=${enq.sessionId}`,
+      });
+    }
+  }
+}

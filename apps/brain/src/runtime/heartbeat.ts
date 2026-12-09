@@ -79,14 +79,22 @@ export class HeartbeatScheduler {
       today: todayDateString(now),
       enqueueHeartbeatSession: (input: HeartbeatSessionEnqueueInput) => {
         const sess = this.db.createSession({
-          kind: 'heartbeat',
+          kind: input.kind ?? 'heartbeat',
           title: input.title,
         });
-        this.runtime.enqueueUserMessage({
+        const enq = this.runtime.enqueueUserMessage({
           sessionId: sess.id,
           content: input.content,
+          maxStepsOverride: input.maxSteps,
+          deferExecution: input.deferExecution,
         });
+        return {
+          sessionId: sess.id,
+          messageId: enq.messageId,
+          taskId: enq.taskId,
+        };
       },
+      executeSessionTask: (taskId: string) => this.runtime.executeTask(taskId),
     };
   }
 

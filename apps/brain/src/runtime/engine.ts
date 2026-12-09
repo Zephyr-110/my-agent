@@ -179,6 +179,8 @@ export class RuntimeEngine {
     sessionId: string;
     content: string;
     attachments?: Attachment[];
+    maxStepsOverride?: number;
+    deferExecution?: boolean;
   }): { messageId: string; taskId: string } {
     const session = this.db.getSession(input.sessionId);
     if (!session) {
@@ -218,7 +220,9 @@ export class RuntimeEngine {
     }
 
     const mode: TaskMode = session.kind === 'pet' ? 'pet_social' : 'ops';
-    const maxSteps = session.kind === 'subagent' ? this.subagentMaxSteps : this.mainMaxSteps;
+    const maxSteps =
+      input.maxStepsOverride ??
+      (session.kind === 'subagent' ? this.subagentMaxSteps : this.mainMaxSteps);
     const goalText =
       input.content.trim().length > 0
         ? input.content.slice(0, 500)
@@ -233,9 +237,11 @@ export class RuntimeEngine {
     });
 
     this.broadcastTaskStatus(task, 'Task queued');
-    setImmediate(() => {
-      void this.executeTask(task.id);
-    });
+    if (!input.deferExecution) {
+      setImmediate(() => {
+        void this.executeTask(task.id);
+      });
+    }
 
     return { messageId: msg.id, taskId: task.id };
   }
@@ -614,7 +620,9 @@ export class RuntimeEngine {
           : task.mode === 'dream'
             ? 'memory_dream'
             : session.kind === 'subagent' || session.kind === 'heartbeat'
-              ? 'fast_worker'
+              ? this.llm.hasConfiguredRole('fast_worker')
+                ? 'fast_worker'
+                : 'main_ops'
               : 'main_ops';
 
       // Graceful guidance distinguishing "no providers" vs "provider saved, main_ops route unbound"

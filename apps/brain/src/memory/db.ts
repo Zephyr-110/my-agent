@@ -16,6 +16,11 @@ import type {
   PetDraftReviewStatus,
   PetSnippetDto,
   RiskLevel,
+  ScheduledTaskDto,
+  ScheduledTaskLastStatus,
+  ScheduledTaskPersona,
+  ScheduledTaskSchedule,
+  ScheduledTaskTrigger,
   SessionDto,
   SessionKind,
   SocialPlatform,
@@ -234,6 +239,25 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS scheduled_tasks (
+  id              TEXT PRIMARY KEY,
+  title           TEXT NOT NULL,
+  prompt          TEXT NOT NULL,
+  trigger         TEXT NOT NULL DEFAULT 'time' CHECK (trigger IN ('time', 'event')),
+  schedule_json   TEXT NOT NULL,
+  persona         TEXT NOT NULL CHECK (persona IN ('ops', 'pet')),
+  enabled         INTEGER NOT NULL DEFAULT 1,
+  next_run_at     INTEGER,
+  last_run_at     INTEGER,
+  last_status     TEXT NOT NULL DEFAULT 'never',
+  last_result_ref TEXT,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due
+  ON scheduled_tasks(enabled, trigger, next_run_at);
 `;
 
 export class AgentDatabase {
@@ -1511,5 +1535,194 @@ export class AgentDatabase {
   revokeAuthSessionByHash(tokenHash: string): boolean {
     const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
     return res.changes > 0;
+  }
+
+  // --- Scheduled Prompt Tasks ---
+
+  createScheduledTask(input: {
+    id?: string;
+    title: string;
+    prompt: string;
+    trigger?: ScheduledTaskTrigger;
+    schedule: ScheduledTaskSchedule;
+    persona: ScheduledTaskPersona;
+    enabled?: boolean;
+    nextRunAt: number | null;
+  }): ScheduledTaskDto {
+    const id = input.id ?? makeId('sched');
+    const now = nowMs();
+    const trigger: ScheduledTaskTrigger = input.trigger ?? 'time';
+    const enabled = input.enabled !== false;
+    this.sqlite
+      .prepare(
+        `INSERT INTO scheduled_tasks (
+          id, title, prompt, trigger, schedule_json, persona, enabled,
+          next_run_at, last_run_at, last_status, last_result_ref, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'never', NULL, ?, ?)`
+      )
+      .run(
+        id,
+        input.title,
+        input.prompt,
+        trigger,
+        JSON.stringify(input.schedule),
+        input.persona,
+        enabled ? 1 : 0,
+        enabled ? input.nextRunAt : null,
+        now,
+        now
+      );
+    return this.getScheduledTask(id)!;
+  }
+
+  getScheduledTask(id: string): ScheduledTaskDto | null {
+    const row = this.sqlite
+      .prepare('SELECT * FROM scheduled_tasks WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapScheduledTaskRow(row) : null;
+  }
+
+  listScheduledTasks(
+    opts: { enabledOnly?: boolean; enabled?: boolean; persona?: ScheduledTaskPersona; limit?: number } = {}
+  ): ScheduledTaskDto[] {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (opts.enabled !== undefined) {
+      clauses.push('enabled = ?');
+      params.push(opts.enabled ? 1 : 0);
+    } else if (opts.enabledOnly) {
+      clauses.push('enabled = 1');
+    }
+
+    if (opts.persona) {
+      clauses.push('persona = ?');
+      params.push(opts.persona);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 100)));
+    const rows = this.sqlite
+      .prepare(
+        `SELECT * FROM scheduled_tasks ${where} ORDER BY enabled DESC, COALESCE(next_run_at, 9223372036854775807) ASC, created_at DESC LIMIT ?`
+      )
+      .all(...params, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapScheduledTaskRow(r));
+  }
+
+  listDueScheduledTasks(atMs: number, limit = 50): ScheduledTaskDto[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT * FROM scheduled_tasks
+         WHERE enabled = 1 AND trigger = 'time' AND next_run_at IS NOT NULL AND next_run_at <= ?
+         ORDER BY next_run_at ASC, created_at ASC
+         LIMIT ?`
+      )
+      .all(atMs, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapScheduledTaskRow(r));
+  }
+
+  updateScheduledTask(
+    id: string,
+    patch: {
+      title?: string;
+      prompt?: string;
+      schedule?: ScheduledTaskSchedule;
+      persona?: ScheduledTaskPersona;
+      enabled?: boolean;
+      next_run_at?: number | null;
+      last_run_at?: number | null;
+      last_status?: ScheduledTaskLastStatus;
+      last_result_ref?: string | null;
+    }
+  ): ScheduledTaskDto | null {
+    const existing = this.getScheduledTask(id);
+    if (!existing) return null;
+
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    if (patch.title !== undefined) {
+      fields.push('title = ?');
+      values.push(patch.title);
+    }
+    if (patch.prompt !== undefined) {
+      fields.push('prompt = ?');
+      values.push(patch.prompt);
+    }
+    if (patch.schedule !== undefined) {
+      fields.push('schedule_json = ?');
+      values.push(JSON.stringify(patch.schedule));
+    }
+    if (patch.persona !== undefined) {
+      fields.push('persona = ?');
+      values.push(patch.persona);
+    }
+    if (patch.enabled !== undefined) {
+      fields.push('enabled = ?');
+      values.push(patch.enabled ? 1 : 0);
+    }
+    if (patch.next_run_at !== undefined) {
+      fields.push('next_run_at = ?');
+      values.push(patch.next_run_at);
+    }
+    if (patch.last_run_at !== undefined) {
+      fields.push('last_run_at = ?');
+      values.push(patch.last_run_at);
+    }
+    if (patch.last_status !== undefined) {
+      fields.push('last_status = ?');
+      values.push(patch.last_status);
+    }
+    if (patch.last_result_ref !== undefined) {
+      fields.push('last_result_ref = ?');
+      values.push(patch.last_result_ref);
+    }
+
+    if (fields.length === 0) return existing;
+    fields.push('updated_at = ?');
+    values.push(nowMs());
+    values.push(id);
+
+    this.sqlite
+      .prepare(`UPDATE scheduled_tasks SET ${fields.join(', ')} WHERE id = ?`)
+      .run(...values);
+    return this.getScheduledTask(id);
+  }
+
+  disableScheduledTask(id: string): ScheduledTaskDto | null {
+    return this.updateScheduledTask(id, {
+      enabled: false,
+      next_run_at: null,
+    });
+  }
+
+  private mapScheduledTaskRow(row: Record<string, unknown>): ScheduledTaskDto {
+    let schedule: ScheduledTaskSchedule;
+    try {
+      schedule = JSON.parse(String(row.schedule_json)) as ScheduledTaskSchedule;
+    } catch {
+      schedule = { kind: 'once', run_at: Number(row.created_at) || Date.now() };
+    }
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      prompt: String(row.prompt),
+      trigger: (row.trigger === 'event' ? 'event' : 'time') as ScheduledTaskTrigger,
+      schedule,
+      persona: (row.persona === 'pet' ? 'pet' : 'ops') as ScheduledTaskPersona,
+      enabled: Number(row.enabled) === 1,
+      next_run_at:
+        row.next_run_at !== null && row.next_run_at !== undefined
+          ? Number(row.next_run_at)
+          : null,
+      last_run_at:
+        row.last_run_at !== null && row.last_run_at !== undefined
+          ? Number(row.last_run_at)
+          : null,
+      last_status: String(row.last_status || 'never') as ScheduledTaskLastStatus,
+      last_result_ref: row.last_result_ref ? String(row.last_result_ref) : null,
+      created_at: Number(row.created_at),
+      updated_at: Number(row.updated_at),
+    };
   }
 }

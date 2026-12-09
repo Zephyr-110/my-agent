@@ -4,6 +4,7 @@ import {
   OpsDailyNoteBodySchema,
   type PetDraftReviewStatus,
   ReviewPetDraftBodySchema,
+  ScheduledTaskPersonaSchema,
 } from '@my-agent/shared';
 import { computeParamsSha256 } from '../../approval/hmac.js';
 import { runNightlyDreaming } from '../../memory/dreaming.js';
@@ -169,5 +170,31 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
       backup: deps.backup,
     });
     return c.json({ ok: true, data: result });
+  });
+
+  // --- 2.4e Scheduled Prompt Tasks (Read-Only List API for future UI mounting) ---
+  app.get('/api/ops/scheduled-tasks', (c) => {
+    const enabledRaw = c.req.query('enabled');
+    const enabled =
+      enabledRaw === 'true' || enabledRaw === '1'
+        ? true
+        : enabledRaw === 'false' || enabledRaw === '0'
+          ? false
+          : undefined;
+    const personaRaw = c.req.query('persona');
+    let persona: 'ops' | 'pet' | undefined;
+    if (personaRaw) {
+      const parsed = ScheduledTaskPersonaSchema.safeParse(personaRaw);
+      if (!parsed.success) {
+        return c.json(
+          { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid persona filter' } },
+          400
+        );
+      }
+      persona = parsed.data;
+    }
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 100)));
+    const tasks = deps.scheduledTasks.listTasks({ enabled, persona, limit });
+    return c.json({ ok: true, data: tasks });
   });
 }
