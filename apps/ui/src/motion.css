@@ -155,10 +155,144 @@
 }
 
 /* ============================================================================
+ * Item 3: Button Hover Lift (-2px) + Semantic Glow
+ * - Strictly gated by `@media (hover: hover) and (pointer: fine)` (touch devices never trigger)
+ * - Uses `:not(:active)` so existing tactile press feedback in index.css is 100% preserved
+ * - 150ms Veritas signature curve `cubic-bezier(0.16, 1, 0.3, 1)`
+ * - Glow amplifies existing button semantics only (normal=cyan/warm-white, L3=red, L2=yellow)
+ * ============================================================================ */
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-approve,
+  .btn-danger,
+  .btn-danger-outline,
+  .btn-icon,
+  .btn-tactile {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease,
+      opacity 140ms ease,
+      filter 120ms ease,
+      transform 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+      box-shadow 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+
+  .btn-primary:hover:not(:disabled):not(:active),
+  .btn-secondary:hover:not(:disabled):not(:active),
+  .btn-approve:hover:not(:disabled):not(:active),
+  .btn-danger:hover:not(:disabled):not(:active),
+  .btn-danger-outline:hover:not(:disabled):not(:active),
+  .btn-icon:hover:not(:disabled):not(:active),
+  .btn-tactile:hover:not(:disabled):not(:active) {
+    transform: translateY(-2px);
+  }
+
+  /* Pet theme: softer warm-white halo + gentle semantic tint */
+  [data-theme='pet'] .btn-primary:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 6px 18px rgba(255, 248, 240, 0.76),
+      0 4px 14px color-mix(in srgb, var(--primary) 26%, transparent);
+  }
+
+  [data-theme='pet'] .btn-secondary:hover:not(:disabled):not(:active),
+  [data-theme='pet'] .btn-icon:hover:not(:disabled):not(:active),
+  [data-theme='pet'] .btn-tactile:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 6px 16px rgba(255, 248, 240, 0.85),
+      0 3px 10px rgba(84, 58, 38, 0.12);
+  }
+
+  [data-theme='pet'] .btn-approve:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 6px 16px rgba(255, 248, 240, 0.72),
+      0 4px 14px color-mix(in srgb, var(--success) 26%, transparent);
+  }
+
+  [data-theme='pet'] .btn-danger:hover:not(:disabled):not(:active),
+  [data-theme='pet'] .btn-danger-outline:hover:not(:disabled):not(:active),
+  [data-theme='pet'] [data-approval-card-tone='danger']:hover:not(:disabled):not(:active),
+  [data-theme='pet'] [data-status-pill-tone='danger']:hover:not(:disabled):not(:active),
+  [data-theme='pet'] [data-status-pill-tone='alert']:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 6px 16px rgba(255, 248, 240, 0.68),
+      0 4px 15px color-mix(in srgb, var(--danger) 28%, transparent);
+  }
+
+  [data-theme='pet'] [data-approval-card-tone='warning']:hover:not(:disabled):not(:active),
+  [data-theme='pet'] [data-status-pill-tone='warning']:hover:not(:disabled):not(:active),
+  [data-theme='pet'] [data-btn-tone='warning']:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 6px 16px rgba(255, 248, 240, 0.72),
+      0 4px 15px color-mix(in srgb, var(--warning) 26%, transparent);
+  }
+
+  /* Ops theme: crisp sharper cyan / semantic HUD glow */
+  [data-theme='ops'] .btn-primary:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--primary) 52%, transparent),
+      0 4px 16px color-mix(in srgb, var(--primary) 34%, transparent);
+  }
+
+  [data-theme='ops'] .btn-secondary:hover:not(:disabled):not(:active),
+  [data-theme='ops'] .btn-icon:hover:not(:disabled):not(:active),
+  [data-theme='ops'] .btn-tactile:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--primary) 36%, transparent),
+      0 4px 14px color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+
+  [data-theme='ops'] .btn-approve:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--success) 48%, transparent),
+      0 4px 16px color-mix(in srgb, var(--success) 30%, transparent);
+  }
+
+  [data-theme='ops'] .btn-danger:hover:not(:disabled):not(:active),
+  [data-theme='ops'] .btn-danger-outline:hover:not(:disabled):not(:active),
+  [data-theme='ops'] [data-approval-card-tone='danger']:hover:not(:disabled):not(:active),
+  [data-theme='ops'] [data-status-pill-tone='danger']:hover:not(:disabled):not(:active),
+  [data-theme='ops'] [data-status-pill-tone='alert']:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--danger) 50%, transparent),
+      0 4px 16px color-mix(in srgb, var(--danger) 34%, transparent);
+  }
+
+  [data-theme='ops'] [data-approval-card-tone='warning']:hover:not(:disabled):not(:active),
+  [data-theme='ops'] [data-status-pill-tone='warning']:hover:not(:disabled):not(:active),
+  [data-theme='ops'] [data-btn-tone='warning']:hover:not(:disabled):not(:active) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--warning) 48%, transparent),
+      0 4px 16px color-mix(in srgb, var(--warning) 30%, transparent);
+  }
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
 @media (prefers-reduced-motion: reduce) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-approve,
+  .btn-danger,
+  .btn-danger-outline,
+  .btn-icon,
+  .btn-tactile {
+    transition: none !important;
+  }
+
+  .btn-primary:hover:not(:disabled):not(:active),
+  .btn-secondary:hover:not(:disabled):not(:active),
+  .btn-approve:hover:not(:disabled):not(:active),
+  .btn-danger:hover:not(:disabled):not(:active),
+  .btn-danger-outline:hover:not(:disabled):not(:active),
+  .btn-icon:hover:not(:disabled):not(:active),
+  .btn-tactile:hover:not(:disabled):not(:active) {
+    transform: none !important;
+  }
   .ambient-scene-breathe {
     animation: none !important;
     filter: none !important;
