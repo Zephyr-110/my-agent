@@ -186,8 +186,13 @@ export interface StateBackgroundPlayerProps {
   stageBounds?: StateBackgroundStageBounds | null;
 }
 
-// Initial calibrated compositing constants (recorded & refined after visual verification in WORKORDER-NOTES)
-const VIDEO_LAYER_OPACITY = 0.9;
+// Calibrated compositing constants (A/B visually verified against screen vs lighten on real preview;
+// see WORKORDER-NOTES for full rationale):
+// - `lighten` (max(bg, fg)) + black-point crush eliminates the video's #081218 backdrop cleanly while
+//   preventing `screen`'s additive over-brightening on the doll's lower body over the lamp-lit rug.
+// - `opacity: 0.88` keeps the character instantly recognizable at idle without overpowering chat text.
+const VIDEO_LAYER_OPACITY = 0.88;
+const VIDEO_BLEND_MODE: React.CSSProperties['mixBlendMode'] = 'lighten';
 const VIDEO_BLACK_POINT_FILTER = 'contrast(1.12) brightness(0.94)';
 const VIDEO_EDGE_MASK = 'radial-gradient(ellipse 38% 54% at 50% 50%, #000 66%, transparent 92%)';
 const SCENE_VERTICAL_MASK =
@@ -437,15 +442,15 @@ export function StateBackgroundPlayer({
         width: '100%',
         aspectRatio: '1024 / 438',
         left: '50%',
-        top: '48%',
+        top: '55%',
         transform: 'translate(-50%, -50%)',
       }
     : surfaceContext === 'chat-full'
       ? {
-          width: 'max(100%, 96vh)',
+          width: 'max(100%, 76vh)',
           aspectRatio: '1024 / 438',
           left: '50%',
-          top: '44%',
+          top: '38%',
           transform: 'translate(-54%, -50%)',
         }
       : {
@@ -493,26 +498,26 @@ export function StateBackgroundPlayer({
             <div className="absolute inset-0" style={{ background: PURE_BLACK_STATIC_GLOW }} />
           )}
 
-          {/* Layer 2: Dual <video> state animation blended via `screen` (never unmounts when toggling nook/pure-black) */}
+          {/* Layer 2: Dual <video> state animation blended via `lighten` (never unmounts when toggling nook/pure-black) */}
           <div
             className="absolute"
             style={
               showNookScene
                 ? {
-                    left: '61%',
-                    bottom: '13%',
-                    width: '54%',
+                    left: '63%',
+                    bottom: '15%',
+                    width: '48%',
                     aspectRatio: '16 / 9',
                     transform: 'translateX(-50%)',
-                    mixBlendMode: 'screen',
+                    mixBlendMode: VIDEO_BLEND_MODE,
                   }
                 : {
                     left: '50%',
                     top: '50%',
-                    width: isSplitStage ? '86%' : 'min(82%, 620px)',
+                    width: isSplitStage ? '84%' : 'min(80%, 600px)',
                     aspectRatio: '16 / 9',
                     transform: 'translate(-50%, -50%)',
-                    mixBlendMode: 'screen',
+                    mixBlendMode: VIDEO_BLEND_MODE,
                   }
             }
           >
