@@ -2,44 +2,106 @@ import type { WsServerEvent } from '@my-agent/shared';
 
 export interface WsClientHandle {
   id: string;
-  subscribedOps: boolean;
   send(data: string): void;
   close(): void;
 }
 
 export class WsHub {
   private readonly clients = new Map<string, WsClientHandle>();
+  private readonly clientTopics = new Map<string, Set<string>>();
+  private readonly topicSubscribers = new Map<string, Set<string>>();
 
-  addClient(client: WsClientHandle): void {
+  addClient<T extends WsClientHandle>(client: T): void {
+    if (this.clients.has(client.id)) {
+      this.removeClient(client.id);
+    }
     this.clients.set(client.id, client);
+    this.clientTopics.set(client.id, new Set());
   }
 
   removeClient(id: string): void {
     this.clients.delete(id);
-  }
-
-  setOpsSubscription(id: string, enabled: boolean): void {
-    const client = this.clients.get(id);
-    if (client) {
-      client.subscribedOps = enabled;
+    const topics = this.clientTopics.get(id);
+    if (topics) {
+      for (const topic of topics) {
+        const members = this.topicSubscribers.get(topic);
+        if (members) {
+          members.delete(id);
+          if (members.size === 0) {
+            this.topicSubscribers.delete(topic);
+          }
+        }
+      }
+      this.clientTopics.delete(id);
     }
   }
 
-  hasOpsSubscribers(): boolean {
-    for (const c of this.clients.values()) {
-      if (c.subscribedOps) return true;
+  subscribe(clientOrId: string | WsClientHandle, topic: string): void {
+    const id = typeof clientOrId === 'string' ? clientOrId : clientOrId.id;
+    if (!this.clients.has(id)) return;
+
+    let topics = this.clientTopics.get(id);
+    if (!topics) {
+      topics = new Set();
+      this.clientTopics.set(id, topics);
     }
-    return false;
+    topics.add(topic);
+
+    let members = this.topicSubscribers.get(topic);
+    if (!members) {
+      members = new Set();
+      this.topicSubscribers.set(topic, members);
+    }
+    members.add(id);
   }
 
-  broadcast(event: WsServerEvent, opts: { onlyOpsSubscribers?: boolean } = {}): void {
-    const encoded = JSON.stringify(event);
-    for (const client of this.clients.values()) {
-      if (opts.onlyOpsSubscribers && !client.subscribedOps) continue;
+  unsubscribe(clientOrId: string | WsClientHandle, topic: string): void {
+    const id = typeof clientOrId === 'string' ? clientOrId : clientOrId.id;
+    const topics = this.clientTopics.get(id);
+    topics?.delete(topic);
+
+    const members = this.topicSubscribers.get(topic);
+    if (members) {
+      members.delete(id);
+      if (members.size === 0) {
+        this.topicSubscribers.delete(topic);
+      }
+    }
+  }
+
+  hasSubscribers(topic: string): boolean {
+    const members = this.topicSubscribers.get(topic);
+    return members !== undefined && members.size > 0;
+  }
+
+  broadcast(event: WsServerEvent): void;
+  broadcast(topic: string, event: WsServerEvent): void;
+  broadcast(topicOrEvent: string | WsServerEvent, maybeEvent?: WsServerEvent): void {
+    if (typeof topicOrEvent === 'string') {
+      const members = this.topicSubscribers.get(topicOrEvent);
+      if (!members || members.size === 0 || !maybeEvent) return;
+      const encoded = JSON.stringify(maybeEvent);
+      for (const id of [...members]) {
+        const client = this.clients.get(id);
+        if (!client) {
+          this.removeClient(id);
+          continue;
+        }
+        try {
+          client.send(encoded);
+        } catch {
+          this.removeClient(id);
+        }
+      }
+      return;
+    }
+
+    const encoded = JSON.stringify(topicOrEvent);
+    for (const client of [...this.clients.values()]) {
       try {
         client.send(encoded);
       } catch {
-        this.clients.delete(client.id);
+        this.removeClient(client.id);
       }
     }
   }

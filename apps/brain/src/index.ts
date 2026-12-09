@@ -24,7 +24,7 @@ import { VaultManager } from './memory/vault.js';
 import { PetPersonaService } from './persona/pet.js';
 import { SkillRegistry } from './persona/skills.js';
 import { RuntimeEngine } from './runtime/engine.js';
-import { HeartbeatScheduler } from './runtime/heartbeat.js';
+import { HeartbeatScheduler, OPS_WS_TOPIC } from './runtime/heartbeat.js';
 import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
 import { makeId } from './utils/id.js';
 
@@ -148,7 +148,6 @@ export function attachWebSocketServer(
     const clientId = makeId('ws');
     ctx.wsHub.addClient({
       id: clientId,
-      subscribedOps: false,
       send: (data) => {
         if (ws.readyState === ws.OPEN) ws.send(data);
       },
@@ -162,7 +161,11 @@ export function attachWebSocketServer(
         if (parsed.data.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
         } else if (parsed.data.type === 'subscribe_ops') {
-          ctx.wsHub.setOpsSubscription(clientId, parsed.data.enabled);
+          if (parsed.data.enabled) {
+            ctx.wsHub.subscribe(clientId, OPS_WS_TOPIC);
+          } else {
+            ctx.wsHub.unsubscribe(clientId, OPS_WS_TOPIC);
+          }
         }
       } catch {
         // ignore malformed frames

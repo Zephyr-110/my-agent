@@ -17,6 +17,8 @@ const DISK_ALERT_PCT = 85;
 const ALERT_COOLDOWN_MS = 15 * 60 * 1000;
 const HEARTBEAT_TASK_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
+export const OPS_WS_TOPIC = 'ops';
+
 export class HeartbeatScheduler {
   private metricsPushTimer: NodeJS.Timeout | null = null;
   private healthCheckTimer: NodeJS.Timeout | null = null;
@@ -42,32 +44,29 @@ export class HeartbeatScheduler {
   start(): void {
     // 1. Live Ops metrics push every 5s ONLY while Ops panel has active subscribers
     this.metricsPushTimer = setInterval(async () => {
-      if (!this.wsHub.hasOpsSubscribers()) return;
+      if (!this.wsHub.hasSubscribers(OPS_WS_TOPIC)) return;
       try {
         const m = await this.hand.sysMetrics();
-        this.wsHub.broadcast(
-          {
-            type: 'ops.metrics',
-            payload: {
-              cpu_usage_pct: m.cpu_usage_pct,
-              ...(m.cpu_cores !== undefined ? { cpu_cores: m.cpu_cores } : {}),
-              mem_used_mb: m.mem_used_mb,
-              mem_total_mb: m.mem_total_mb,
-              swap_used_mb: m.swap_used_mb,
-              swap_total_mb: m.swap_total_mb,
-              disk_root_used_pct: m.disk_root_used_pct,
-              ...(m.disk_root_used_gb !== undefined
-                ? { disk_root_used_gb: m.disk_root_used_gb }
-                : {}),
-              ...(m.disk_root_total_gb !== undefined
-                ? { disk_root_total_gb: m.disk_root_total_gb }
-                : {}),
-              load_avg: m.load_avg,
-              uptime_sec: m.uptime_sec,
-            },
+        this.wsHub.broadcast(OPS_WS_TOPIC, {
+          type: 'ops.metrics',
+          payload: {
+            cpu_usage_pct: m.cpu_usage_pct,
+            ...(m.cpu_cores !== undefined ? { cpu_cores: m.cpu_cores } : {}),
+            mem_used_mb: m.mem_used_mb,
+            mem_total_mb: m.mem_total_mb,
+            swap_used_mb: m.swap_used_mb,
+            swap_total_mb: m.swap_total_mb,
+            disk_root_used_pct: m.disk_root_used_pct,
+            ...(m.disk_root_used_gb !== undefined
+              ? { disk_root_used_gb: m.disk_root_used_gb }
+              : {}),
+            ...(m.disk_root_total_gb !== undefined
+              ? { disk_root_total_gb: m.disk_root_total_gb }
+              : {}),
+            load_avg: m.load_avg,
+            uptime_sec: m.uptime_sec,
           },
-          { onlyOpsSubscribers: true }
-        );
+        });
       } catch {
         // ignore transient metrics errors
       }
