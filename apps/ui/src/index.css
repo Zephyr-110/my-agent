@@ -152,8 +152,8 @@
   --text-secondary: #9fb0c3;
   --text-muted: #708398;
 
-  --font-ui: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'PingFang SC',
-    'Microsoft YaHei', monospace;
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-data: var(--font-mono);
 
@@ -287,6 +287,10 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+[data-theme='ops'] .tabular-nums {
+  font-family: var(--font-data);
 }
 
 /* Mobile-safe dynamic viewport height (h-screen fallback + 100dvh override) */
