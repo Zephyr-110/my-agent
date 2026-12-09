@@ -1500,7 +1500,7 @@ export function ChatView({
                           <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                             <div
                               className={`w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2 ${
-                                isNewlyAnimated ? 'bubble-enter' : ''
+                                isNewlyAnimated ? 'msg-assistant-enter' : ''
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1592,7 +1592,7 @@ export function ChatView({
 
                             <div
                               className={`max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 ${
-                                isNewlyAnimated ? 'bubble-enter' : ''
+                                isNewlyAnimated ? 'msg-assistant-enter' : ''
                               }`}
                             >
                               <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
@@ -1703,7 +1703,8 @@ export function ChatView({
                         )}
                         {opt.content.trim().length > 0 && (
                           <div
-                            className={`user-bubble-confirm max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
+                            data-user-enter="true"
+                            className={`msg-user-enter max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
                               isFailed
                                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
                                 : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
@@ -1899,7 +1900,7 @@ export function ChatView({
 
                       {streamDraft &&
                         (activeSession?.kind === 'subagent' ? (
-                          <div className="bubble-enter assistant-bubble-streaming max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                          <div className="msg-assistant-enter assistant-bubble-streaming max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
                             <SegmentedMarkdown
                               content={streamDraft}
                               onNavigate={onNavigatePath}

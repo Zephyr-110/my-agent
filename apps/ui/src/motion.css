@@ -338,6 +338,118 @@
 }
 
 /* ============================================================================
+ * Item 5: New Message Entrance + 300ms Highlight Sweep + Pixel/Paw Streaming Cursor
+ * - User message slides in from right 8px + fades in (newly sent only, zero history replay)
+ * - Persona message rises 8px + fades in + 300ms subtle background highlight sweep
+ * - Streaming cursor: sharp pixel block in Ops, pixel paw in Pet
+ * ============================================================================ */
+
+@keyframes msg-user-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes msg-assistant-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes msg-highlight-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-115%, 0, 0) skewX(-16deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(-16deg);
+  }
+}
+
+@keyframes streaming-cursor-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.16;
+  }
+}
+
+.msg-user-enter {
+  animation: msg-user-enter 200ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.msg-assistant-enter {
+  position: relative;
+  overflow: hidden;
+  animation: msg-assistant-enter 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+  will-change: transform, opacity;
+}
+
+.msg-assistant-enter::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  pointer-events: none;
+  z-index: 1;
+  animation: msg-highlight-sweep 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+
+[data-theme='ops'] .msg-assistant-enter::before {
+  background: linear-gradient(
+    90deg,
+    rgba(34, 211, 238, 0) 0%,
+    rgba(34, 211, 238, 0.11) 50%,
+    rgba(34, 211, 238, 0) 100%
+  );
+}
+
+[data-theme='pet'] .msg-assistant-enter::before {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 217, 184, 0) 0%,
+    rgba(255, 217, 184, 0.34) 50%,
+    rgba(255, 217, 184, 0) 100%
+  );
+}
+
+.streaming-cursor-ops,
+.streaming-cursor-pet {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  animation: streaming-cursor-blink 880ms steps(2, start) infinite;
+}
+
+[data-theme='ops'] .streaming-cursor-pet {
+  display: none;
+}
+
+[data-theme='pet'] .streaming-cursor-ops {
+  display: none;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -384,5 +496,21 @@
 
   .pet-send-sparkle {
     display: none !important;
+  }
+
+  .msg-user-enter,
+  .msg-assistant-enter,
+  .msg-assistant-enter::before {
+    animation: none !important;
+  }
+
+  .msg-assistant-enter::before {
+    display: none !important;
+  }
+
+  .streaming-cursor-ops,
+  .streaming-cursor-pet {
+    animation: none !important;
+    opacity: 0.85 !important;
   }
 }

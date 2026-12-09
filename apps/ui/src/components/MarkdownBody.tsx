@@ -239,6 +239,35 @@ const MemoMarkdownSegment = memo(function MarkdownSegment({
  * and live streaming. Completed blocks (0 .. N-2) never re-render when new tokens
  * arrive in the trailing active block, preventing full-bubble re-layout flicker.
  */
+function StreamingCursor({ className = '' }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-streaming-cursor="true"
+      className={`inline-flex items-center align-middle select-none ${className}`}
+    >
+      {/* Ops crisp pixel block */}
+      <span className="streaming-cursor-ops h-3.5 w-2 bg-[var(--primary)]" />
+      {/* Pet pixel paw print */}
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 8 8"
+        shapeRendering="crispEdges"
+        className="streaming-cursor-pet text-[var(--primary)]"
+      >
+        <rect x="1" y="1" width="1" height="2" fill="currentColor" />
+        <rect x="3" y="0" width="2" height="2" fill="currentColor" />
+        <rect x="6" y="1" width="1" height="2" fill="currentColor" />
+        <rect x="2" y="3" width="4" height="3" fill="currentColor" />
+        <rect x="1" y="4" width="1" height="2" fill="currentColor" />
+        <rect x="6" y="4" width="1" height="2" fill="currentColor" />
+        <rect x="3" y="6" width="2" height="1" fill="currentColor" />
+      </svg>
+    </span>
+  );
+}
+
 export function SegmentedMarkdown({
   content,
   className = '',
@@ -249,12 +278,7 @@ export function SegmentedMarkdown({
 
   if (segments.length === 0) {
     if (!streaming) return null;
-    return (
-      <span
-        aria-hidden="true"
-        className="inline-block w-1.5 h-3.5 bg-[var(--primary)] animate-pulse rounded-[var(--radius-pill)]"
-      />
-    );
+    return <StreamingCursor />;
   }
 
   return (
@@ -267,6 +291,7 @@ export function SegmentedMarkdown({
           onNavigate={onNavigate}
         />
       ))}
+      {streaming && <StreamingCursor className="mt-1.5" />}
     </div>
   );
 }
@@ -296,12 +321,13 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
         wideSegment ? 'w-full' : ''
       } ${isFirst ? 'assistant-bubble-first' : ''} ${
         isStreamingTail ? 'assistant-bubble-streaming' : ''
-      } ${animateEntrance ? 'bubble-enter' : ''}`}
+      } ${animateEntrance ? 'msg-assistant-enter' : ''}`}
       style={
         animateEntrance && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined
       }
     >
       <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
+      {isStreamingTail && <StreamingCursor className="mt-1.5" />}
     </div>
   );
 });
@@ -328,12 +354,9 @@ export function SegmentedBubbles({
       <div className="w-full min-w-0 flex flex-col items-start gap-2">
         <div
           data-assistant-bubble="true"
-          className="assistant-bubble assistant-bubble-first assistant-bubble-streaming bubble-enter px-4 py-3"
+          className="assistant-bubble assistant-bubble-first assistant-bubble-streaming msg-assistant-enter px-4 py-3"
         >
-          <span
-            aria-hidden="true"
-            className="inline-block w-1.5 h-3.5 bg-[var(--primary)] animate-pulse rounded-[var(--radius-pill)] align-middle"
-          />
+          <StreamingCursor />
         </div>
       </div>
     );
