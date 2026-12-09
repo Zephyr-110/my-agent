@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  FileEdit,
   Loader2,
   MessageCircle,
   MessageSquare,
   Moon,
   Palette,
+  Send,
   Sparkles,
 } from 'lucide-react';
 import type {
+  OpsDailyNoteResultDto,
   PetDraftReviewDto,
   PetSnippetDto,
   SocialPlatform,
@@ -22,6 +25,7 @@ import {
   type PetBackgroundId,
 } from '../lib/petBackgrounds';
 import type { PetSubTab } from '../lib/routes';
+import type { WsSubscribeFn } from '../lib/ws';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
@@ -29,24 +33,37 @@ interface PetViewProps {
   isActive?: boolean;
   activeSubTab?: PetSubTab;
   onSubTabChange?: (tab: PetSubTab) => void;
+  focusDraftId?: string | null;
   petBgId?: PetBackgroundId;
   isPetTheme?: boolean;
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
+  subscribeWs: WsSubscribeFn;
   onApprovalCreated: () => void;
+  onDraftReviewsChanged?: () => void;
   onNavigateSettingsAppearance: () => void;
-  onNavigateOpsReviewDesk?: () => void;
+}
+
+function mergeDraftQueues(
+  allDrafts: PetDraftReviewDto[],
+  pendingDrafts: PetDraftReviewDto[]
+): PetDraftReviewDto[] {
+  const seen = new Set(allDrafts.map((d) => d.id));
+  const missingPending = pendingDrafts.filter((d) => !seen.has(d.id));
+  return missingPending.length > 0 ? [...missingPending, ...allDrafts] : allDrafts;
 }
 
 export function PetView({
   isActive = true,
   activeSubTab,
   onSubTabChange,
+  focusDraftId,
   petBgId = 'default',
   isPetTheme = true,
   onMissingPetBg,
+  subscribeWs,
   onApprovalCreated,
+  onDraftReviewsChanged,
   onNavigateSettingsAppearance,
-  onNavigateOpsReviewDesk,
 }: PetViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<PetSubTab>(activeSubTab ?? 'social');
   const subTab = activeSubTab ?? internalSubTab;
@@ -55,12 +72,13 @@ export function PetView({
     onSubTabChange?.(next);
   };
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
   // Coco Social Deck state (migrated verbatim from VaultPetView)
   const [loading, setLoading] = useState(true);
   const [snippets, setSnippets] = useState<PetSnippetDto[]>([]);
   const [posts, setPosts] = useState<SocialPostDto[]>([]);
   const [adapterStatus, setAdapterStatus] = useState<SocialAdapterStatusDto | null>(null);
-  const [petDrafts, setPetDrafts] = useState<PetDraftReviewDto[]>([]);
   const [customBgs, setCustomBgs] = useState<UploadDto[]>([]);
   const [platform, setPlatform] = useState<SocialPlatform>('x');
   const [hint, setHint] = useState('');
@@ -71,17 +89,36 @@ export function PetView({
   const [draftingReply, setDraftingReply] = useState(false);
   const [triggeringDream, setTriggeringDream] = useState(false);
 
+  // Group 4 Ops <-> Pet Governance Channel state (migrated verbatim from OpsView)
+  const [petDrafts, setPetDrafts] = useState<PetDraftReviewDto[]>([]);
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const [dailyNoteText, setDailyNoteText] = useState('');
+  const [dailySensitivity, setDailySensitivity] = useState<'auto' | 'private'>('auto');
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [lastGateResult, setLastGateResult] = useState<OpsDailyNoteResultDto | null>(null);
+
+  const refreshDrafts = useCallback(async () => {
+    const [allDrafts, pendingDrafts] = await Promise.all([
+      api.listOpsPetDrafts().catch(() => []),
+      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
+    ]);
+    setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
+  }, []);
+
   const refreshPet = useCallback(async () => {
-    const [snips, psts, socialSt, drafts] = await Promise.all([
+    const [snips, psts, socialSt, allDrafts, pendingDrafts] = await Promise.all([
       api.listPetSnippets(),
       api.listPetPosts(),
       api.getPetStatus(),
       api.listOpsPetDrafts().catch(() => []),
+      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
     ]);
     setSnippets(snips);
     setPosts(psts);
     setAdapterStatus(socialSt);
-    setPetDrafts(drafts);
+    setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
   }, []);
 
   useEffect(() => {
@@ -91,13 +128,14 @@ export function PetView({
       api.listPetPosts(),
       api.getPetStatus(),
       api.listOpsPetDrafts().catch(() => []),
+      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
     ])
-      .then(([snips, psts, socialSt, drafts]) => {
+      .then(([snips, psts, socialSt, allDrafts, pendingDrafts]) => {
         if (cancelled) return;
         setSnippets(snips);
         setPosts(psts);
         setAdapterStatus(socialSt);
-        setPetDrafts(drafts);
+        setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
       })
       .catch(() => {})
       .finally(() => {
@@ -107,6 +145,51 @@ export function PetView({
       cancelled = true;
     };
   }, []);
+
+  // Refresh drafts whenever the Pet tab becomes active so queue matches OpsView summary
+  useEffect(() => {
+    if (!isActive) return;
+    let cancelled = false;
+    Promise.all([
+      api.listOpsPetDrafts().catch(() => []),
+      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
+    ])
+      .then(([allDrafts, pendingDrafts]) => {
+        if (!cancelled) {
+          setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive]);
+
+  // Live WS subscription for newly submitted pet drafts
+  useEffect(() => {
+    return subscribeWs((event) => {
+      if (event.type === 'pet.draft_submitted') {
+        void refreshDrafts();
+      }
+    });
+  }, [refreshDrafts, subscribeWs]);
+
+  // Instant scroll to focused draft when deep-linked (e.g. from global search; zero smooth animation)
+  useEffect(() => {
+    if (!isActive || subTab !== 'reviews' || !focusDraftId) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>(
+      `[data-draft-post-id="${CSS.escape(focusDraftId)}"]`
+    );
+    if (!target) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    container.scrollTop = Math.max(
+      0,
+      container.scrollTop + (targetRect.top - containerRect.top) - 16
+    );
+  }, [isActive, subTab, focusDraftId, petDrafts]);
 
   // Load custom background filename only when a custom background is active
   const customUploadId = extractCustomBgUploadId(petBgId);
@@ -137,6 +220,7 @@ export function PetView({
       setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
       await refreshPet();
       onApprovalCreated();
+      onDraftReviewsChanged?.();
     } finally {
       setTriggeringDaily(false);
     }
@@ -157,6 +241,7 @@ export function PetView({
       setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
       await refreshPet();
       onApprovalCreated();
+      onDraftReviewsChanged?.();
     } finally {
       setDraftingReply(false);
     }
@@ -173,6 +258,62 @@ export function PetView({
       await refreshPet();
     } finally {
       setTriggeringDream(false);
+    }
+  };
+
+  const handleSubmitDailyNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dailyNoteText.trim()) return;
+    setSubmittingNote(true);
+    try {
+      const res = await api.recordOpsDailyNote({
+        content: dailyNoteText.trim(),
+        sensitivity: dailySensitivity,
+        share_to_pet: true,
+      });
+      setLastGateResult(res);
+      setDailyNoteText('');
+      if (res.snippet) {
+        void api.listPetSnippets().then(setSnippets).catch(() => {});
+      }
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  const handleReviewPetDraft = async (
+    postId: string,
+    status: 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED'
+  ) => {
+    const comment =
+      reviewComments[postId]?.trim() ||
+      (status === 'OPS_APPROVED'
+        ? '运维初审通过：符合公开记忆边界，交主人终审（不自动发布）。'
+        : status === 'OPS_NEEDS_REVISION'
+          ? '运维建议修改：请调整措辞后再提交。'
+          : '运维拦截：内容触碰公开记忆边界，禁止外发。');
+    setReviewBusyId(postId);
+    setReviewNotice('');
+    try {
+      const updated = await api.reviewPetDraft(postId, { status, comment });
+      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      setReviewNotice(`已完成对草稿 ${postId} 的运维点评（状态：${status}，不自动发布）`);
+      onDraftReviewsChanged?.();
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const handleAiReviewPetDraft = async (postId: string) => {
+    setReviewBusyId(postId);
+    setReviewNotice('');
+    try {
+      const updated = await api.aiReviewPetDraft(postId);
+      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      setReviewNotice(`运维冷静人格已完成点评（${updated.review_status}，不自动发布）`);
+      onDraftReviewsChanged?.();
+    } finally {
+      setReviewBusyId(null);
     }
   };
 
@@ -200,7 +341,10 @@ export function PetView({
         onMissingBackground={onMissingPetBg}
       />
 
-      <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
+      <div
+        ref={scrollContainerRef}
+        className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
+      >
         <div className="max-w-4xl mx-auto space-y-5">
           <PageHeader
             title="宠物"
@@ -412,37 +556,241 @@ export function PetView({
             </div>
           )}
 
-          {/* Segment 2: 草稿审核 (Entry card; full Ops <-> Pet review desk migrates here in UI6-3) */}
+          {/* Segment 2: 草稿审核 (Group 4: Ops <-> Pet Governance Channel migrated verbatim from OpsView) */}
           {subTab === 'reviews' && (
-            <div className="muse-card p-[var(--density-card-pad)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] flex-wrap">
-                  <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
-                  <span>草稿审核台</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono ${
-                      pendingDraftCount > 0
-                        ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                        : 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]'
+            <div className="muse-card p-[var(--density-card-pad)] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                    <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
+                    <span>运维 ↔ 宠物治理通道（脱敏关口 & 草稿过审台）</span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    遵循 <code className="font-mono">public-memory.md</code> 边界，不开直连；运维侧先过审点评，公开发布仍需主人终审（不自动发布）
+                  </p>
+                </div>
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+                  待运维点评 {pendingDraftCount} / {petDrafts.length}
+                </span>
+              </div>
+
+              {/* Ops -> Pet: Daily Note through Sanitization Gate */}
+              <form
+                onSubmit={handleSubmitDailyNote}
+                className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2.5"
+              >
+                <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <FileEdit className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  运维记事 → 脱敏关口（写入当日日记，仅脱敏安全版本进入 pet_snippets）
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={dailyNoteText}
+                    onChange={(e) => setDailyNoteText(e.target.value)}
+                    placeholder="记录主人今天发生的事（如：重构完博客喝了杯冰美式；私密内容会被关口自动拦截）"
+                    className="flex-1 min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <select
+                    value={dailySensitivity}
+                    onChange={(e) => setDailySensitivity(e.target.value as 'auto' | 'private')}
+                    aria-label="记事敏感级别"
+                    className="h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="auto">自动脱敏过关口</option>
+                    <option value="private">仅运维私密（拦截）</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={submittingNote || !dailyNoteText.trim()}
+                    data-loading={submittingNote ? 'true' : undefined}
+                    className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    {submittingNote ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    {submittingNote ? '处理中…' : '记下'}
+                  </button>
+                </div>
+                {lastGateResult && (
+                  <div
+                    className={`rounded-[var(--radius-control)] px-3 py-2 text-xs border ${
+                      lastGateResult.pet_gate_action === 'blocked'
+                        ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
+                        : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
                     }`}
                   >
-                    待审 {pendingDraftCount} 条
-                  </span>
+                    <div>
+                      <strong>关口结果（{lastGateResult.pet_gate_action}）：</strong>
+                      {lastGateResult.reason}
+                    </div>
+                    {lastGateResult.snippet && (
+                      <div className="mt-1 text-[var(--text-primary)]">
+                        入池素材：{lastGateResult.snippet.content}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              {reviewNotice && (
+                <div className="rounded-[var(--radius-control)] bg-[var(--success-soft)] border border-[var(--success-border)] px-3.5 py-2 text-xs text-[var(--success)]">
+                  {reviewNotice}
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  查看抠抠待过审草稿、客观边界探针与脱敏关口记事投递。
-                </p>
-              </div>
-              {onNavigateOpsReviewDesk && (
-                <button
-                  type="button"
-                  onClick={onNavigateOpsReviewDesk}
-                  className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <span>进入草稿审核台</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
               )}
+
+              {/* Pet -> Ops: Draft Review Queue */}
+              <div className="space-y-2.5">
+                {petDrafts.length === 0 ? (
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] py-7 text-center text-xs text-[var(--text-secondary)]">
+                    暂无宠物待过审草稿（在「状态与社交」生成草稿后会实时出现在这里）
+                  </div>
+                ) : (
+                  petDrafts.map((draft) => {
+                    const isPending = draft.review_status === 'PENDING_OPS_REVIEW';
+                    const isFocused = focusDraftId === draft.post_id;
+                    const probeClean = draft.boundary_flags.length === 0;
+                    const statusBadge =
+                      draft.review_status === 'OPS_APPROVED'
+                        ? {
+                            text: '运维已过审（待主人终审）',
+                            cls: 'bg-[var(--success-soft)] text-[var(--success)]',
+                          }
+                        : draft.review_status === 'OPS_REJECTED'
+                          ? { text: '运维已拦截', cls: 'bg-[var(--danger-soft)] text-[var(--danger)]' }
+                          : draft.review_status === 'OPS_NEEDS_REVISION'
+                            ? {
+                                text: '打回修改',
+                                cls: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+                              }
+                            : {
+                                text: '待运维点评',
+                                cls: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+                              };
+
+                    return (
+                      <div
+                        key={draft.id}
+                        data-draft-post-id={draft.post_id}
+                        className={`rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-2.5 ${
+                          isFocused ? 'ring-2 ring-[var(--primary)]' : ''
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] font-medium text-[var(--text-primary)]">
+                              {draft.platform === 'douyin' ? '抖音' : 'X'} ·{' '}
+                              {draft.post_type === 'promo'
+                                ? '吐槽软广'
+                                : draft.post_type === 'reply'
+                                  ? '评论回复'
+                                  : '日常日记'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-[var(--radius-pill)] font-medium ${statusBadge.cls}`}
+                            >
+                              {statusBadge.text}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-[var(--radius-pill)] font-mono text-[11px] ${
+                                probeClean
+                                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                                  : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                              }`}
+                            >
+                              {probeClean
+                                ? '客观探针：通过'
+                                : `客观探针告警：${draft.boundary_flags.join(', ')}`}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                            {draft.post_id} · {draft.post_status}
+                          </span>
+                        </div>
+
+                        <p className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                          {draft.content}
+                        </p>
+
+                        {draft.ops_comment && (
+                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                            <strong className="text-[var(--text-primary)]">
+                              运维点评（{draft.reviewer}）：
+                            </strong>
+                            {draft.ops_comment}
+                          </div>
+                        )}
+
+                        <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
+                          <input
+                            type="text"
+                            value={reviewComments[draft.post_id] ?? ''}
+                            onChange={(e) =>
+                              setReviewComments((prev) => ({
+                                ...prev,
+                                [draft.post_id]: e.target.value,
+                              }))
+                            }
+                            placeholder={
+                              isPending
+                                ? '写下运维点评（脱敏、口吻、红线把关意见）…'
+                                : '补充或更新运维点评…'
+                            }
+                            className="flex-1 min-w-0 h-10 md:h-8 rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
+                          />
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === draft.post_id}
+                              data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
+                              onClick={() => void handleAiReviewPetDraft(draft.post_id)}
+                              className="btn-secondary h-10 md:h-8 px-3 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {reviewBusyId === draft.post_id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3 w-3" />
+                              )}
+                              AI 冷静点评
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === draft.post_id}
+                              data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
+                              onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_APPROVED')}
+                              className="btn-approve h-10 md:h-8 px-3 text-[11px] cursor-pointer"
+                            >
+                              初审通过
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === draft.post_id}
+                              data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
+                              onClick={() =>
+                                void handleReviewPetDraft(draft.post_id, 'OPS_NEEDS_REVISION')
+                              }
+                              className="btn-secondary h-10 md:h-8 px-3 text-[11px] cursor-pointer"
+                            >
+                              打回修改
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewBusyId === draft.post_id}
+                              data-loading={reviewBusyId === draft.post_id ? 'true' : undefined}
+                              onClick={() => void handleReviewPetDraft(draft.post_id, 'OPS_REJECTED')}
+                              className="btn-danger-outline h-10 md:h-8 px-3 text-[11px] cursor-pointer"
+                            >
+                              拦截
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           )}
 

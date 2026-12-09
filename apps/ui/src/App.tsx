@@ -125,6 +125,9 @@ export function App() {
   }, []);
   const globalToastTimerRef = useRef<number | null>(null);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(initialRoute.approvalId);
+  const [focusPetDraftId, setFocusPetDraftId] = useState<string | null>(
+    initialRoute.petDraftId ?? null
+  );
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.settingsSection ?? 'providers'
   );
@@ -154,6 +157,7 @@ export function App() {
   // Avatar state machine signals (driven strictly by real WS events, session tasks, approvals & idle clock)
   const [pendingCount, setPendingCount] = useState(0);
   const [approvalSignal, setApprovalSignal] = useState(0);
+  const [draftReviewSignal, setDraftReviewSignal] = useState(0);
   const [sessionHasRunningTask, setSessionHasRunningTask] = useState(false);
   const [liveActivity, setLiveActivity] = useState<LiveActivityState>({
     kind: 'idle',
@@ -601,6 +605,7 @@ export function App() {
       }
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
+      setFocusPetDraftId(parsed.petDraftId ?? null);
       syncBrowserPath(
         parsed.redirectPath ??
           buildCanonicalPath({
@@ -627,6 +632,7 @@ export function App() {
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
       navigateTab(parsed.tab, { syncUrl: false });
       setFocusApprovalId(parsed.approvalId);
+      setFocusPetDraftId(parsed.petDraftId ?? null);
       if (parsed.redirectPath) {
         syncBrowserPath(parsed.redirectPath, 'replace');
       }
@@ -866,16 +872,21 @@ export function App() {
               <PetView
                 isActive={tab === 'pet'}
                 activeSubTab={petSubTab}
-                onSubTabChange={handlePetSubTabChange}
+                onSubTabChange={(sub) => {
+                  setFocusPetDraftId(null);
+                  handlePetSubTabChange(sub);
+                }}
+                focusDraftId={focusPetDraftId}
                 petBgId={petBgId}
                 isPetTheme={activeTheme === 'pet'}
                 onMissingPetBg={handleMissingPetBackground}
+                subscribeWs={subscribe}
                 onApprovalCreated={() => {
                   setApprovalSignal((n) => n + 1);
                   void refreshPendingCount();
                 }}
+                onDraftReviewsChanged={() => setDraftReviewSignal((n) => n + 1)}
                 onNavigateSettingsAppearance={() => handleInternalPath('/settings?section=appearance')}
-                onNavigateOpsReviewDesk={() => navigateTab('ops')}
               />
             </section>
           )}
@@ -900,7 +911,9 @@ export function App() {
                 isActive={tab === 'ops'}
                 subscribeWs={subscribe}
                 sendWs={send}
+                draftReviewSignal={draftReviewSignal}
                 onJumpApprovals={() => navigateTab('approvals')}
+                onJumpPetReviews={() => handleInternalPath('/pet?tab=reviews')}
               />
             </section>
           )}
