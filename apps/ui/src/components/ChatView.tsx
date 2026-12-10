@@ -13,7 +13,6 @@ import {
   Loader2,
   Paperclip,
   Play,
-  Plus,
   RotateCcw,
   Sparkles,
   Square,
@@ -26,6 +25,7 @@ import {
   EMPTY_APPROVAL_SUMMARY,
   type PendingApprovalSummary,
 } from '../lib/approvalSummary';
+import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
   getStoredOpsLivingPanelCollapsed,
   setStoredOpsLivingPanelCollapsed,
@@ -37,6 +37,7 @@ import {
 } from '../lib/optimisticMessages';
 import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
+import { createSmoothBottomFollower } from '../lib/scrollMotion';
 import type { AppTheme } from '../lib/theme';
 import {
   CHAT_UPLOAD_ACCEPT,
@@ -48,6 +49,7 @@ import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { ChatEmptyState } from './chat/ChatEmptyState';
 import { ChatMessageItem } from './chat/ChatMessageItem';
+import { ChatSessionDrawer } from './chat/ChatSessionDrawer';
 import { OpsReplySurface, OpsThinkingPill } from './chat/OpsReplySurface';
 import { SendSparkles } from './chat/SendSparkles';
 import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
@@ -246,6 +248,9 @@ export function ChatView({
   const toastTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const smoothFollowerRef = useRef(createSmoothBottomFollower());
+  const isStreamingRef = useRef(false);
+  const reducedMotion = usePrefersReducedMotion();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlsRef = useRef<Set<string>>(new Set());
@@ -263,10 +268,22 @@ export function ChatView({
   const prevIsActiveRef = useRef(isActive);
 
   const scrollToBottomInstant = useCallback(() => {
+    smoothFollowerRef.current.cancel();
     const el = scrollContainerRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
   }, []);
+
+  const scrollToBottomSmooth = useCallback(() => {
+    if (reducedMotion) {
+      scrollToBottomInstant();
+      return;
+    }
+    smoothFollowerRef.current.chase(
+      () => scrollContainerRef.current,
+      () => isAtBottomRef.current && !userScrolledAwayRef.current
+    );
+  }, [reducedMotion, scrollToBottomInstant]);
 
   const checkIsNearBottom = useCallback((el: HTMLElement): boolean => {
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -299,7 +316,9 @@ export function ChatView({
 
   useEffect(() => {
     const urls = previewUrlsRef.current;
+    const follower = smoothFollowerRef.current;
     return () => {
+      follower.cancel();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (deltaRafRef.current !== null) {
         window.cancelAnimationFrame(deltaRafRef.current);
@@ -534,6 +553,11 @@ export function ChatView({
     });
   }, [activeId, flushPendingDelta, reloadSessionData, resetPendingDelta, subscribeWs]);
 
+  const isStreamingTail = streamDraft.length > 0 || liveTools.length > 0 || Boolean(liveShell);
+  useEffect(() => {
+    isStreamingRef.current = isStreamingTail;
+  }, [isStreamingTail]);
+
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
   const isLoading = loadingInitial || loadingMessages;
 
@@ -591,8 +615,13 @@ export function ChatView({
     if (!tailChanged) return;
 
     if (forceScrollBottomRef.current || isAtBottomRef.current) {
+      const forced = forceScrollBottomRef.current;
       forceScrollBottomRef.current = false;
-      scrollToBottomInstant();
+      if (!forced && isStreamingTail) {
+        scrollToBottomSmooth();
+      } else {
+        scrollToBottomInstant();
+      }
       isAtBottomRef.current = true;
       setHasUnreadNew(false);
     } else {
@@ -601,6 +630,7 @@ export function ChatView({
     }
   }, [
     isLoading,
+    isStreamingTail,
     messages,
     activeOptimisticMessages,
     streamDraft,
@@ -611,6 +641,7 @@ export function ChatView({
     sessionTurnAvatarState,
     checkIsNearBottom,
     scrollToBottomInstant,
+    scrollToBottomSmooth,
   ]);
 
   // Secondary non-animated correction when images or markdown blocks expand asynchronously
@@ -624,7 +655,11 @@ export function ChatView({
       const withinSettleWindow =
         Date.now() <= anchorSettleUntilRef.current && !userScrolledAwayRef.current;
       if (isAtBottomRef.current || withinSettleWindow) {
-        scrollToBottomInstant();
+        if (isStreamingRef.current && !withinSettleWindow) {
+          scrollToBottomSmooth();
+        } else {
+          scrollToBottomInstant();
+        }
       }
     };
 
@@ -639,7 +674,7 @@ export function ChatView({
       ro.disconnect();
       containerEl.removeEventListener('load', maybeReanchorSilent, true);
     };
-  }, [scrollToBottomInstant]);
+  }, [scrollToBottomInstant, scrollToBottomSmooth]);
 
   const handleLoadOlder = useCallback(async () => {
     if (!activeId || messages.length === 0 || loadingOlderRef.current || !hasMore) return;
@@ -676,6 +711,7 @@ export function ChatView({
       if (hasUnreadNew) setHasUnreadNew(false);
     } else {
       userScrolledAwayRef.current = true;
+      smoothFollowerRef.current.cancel();
     }
 
     // Primary upward-scroll pagination trigger near top
@@ -1053,70 +1089,15 @@ export function ChatView({
       )}
 
       {/* Desktop Collapsible Session List Drawer (mobile uses unified MobileSidebarDrawer) */}
-      {showSessionsDrawer && (
-        <aside
-          role="dialog"
-          aria-label="全部会话"
-          className="hidden md:flex w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col"
-        >
-          <div className="h-12 px-3 border-b border-[var(--border)] flex items-center justify-between gap-1.5">
-            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">全部会话</span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleCreateSession('main')}
-                className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                运维
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCreateSession('pet')}
-                className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                营业
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSessionsDrawer(false)}
-                aria-label="关闭会话列表"
-                className="btn-icon h-8 w-8 text-[var(--text-secondary)] cursor-pointer shrink-0"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
-            {sessions.map((s) => {
-              const active = s.id === activeId;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveId(s.id);
-                    setShowSessionsDrawer(false);
-                  }}
-                  className={`btn-tactile w-full min-h-[42px] md:min-h-[36px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                    active
-                      ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                      : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs truncate">{s.title}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                      {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-      )}
+      <ChatSessionDrawer
+        open={showSessionsDrawer}
+        loading={loadingInitial}
+        sessions={sessions}
+        activeId={activeId}
+        onSelect={setActiveId}
+        onCreate={(kind) => void handleCreateSession(kind)}
+        onClose={() => setShowSessionsDrawer(false)}
+      />
 
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -1220,6 +1201,10 @@ export function ChatView({
             <div
               ref={scrollContainerRef}
               onScroll={handleMessageScroll}
+              onWheel={(e) => {
+                if (e.deltaY < 0) smoothFollowerRef.current.cancel();
+              }}
+              onTouchStart={() => smoothFollowerRef.current.cancel()}
               className="flex-1 overflow-y-auto px-4 md:px-6 py-4 flex flex-col"
             >
               <div

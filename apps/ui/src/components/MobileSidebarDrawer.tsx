@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
 import { Cpu, LogOut, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
 import type { AppTheme } from '../lib/theme';
@@ -7,9 +7,11 @@ import {
   shouldCloseSidebarOnSwipe,
   type SwipePoint,
 } from '../lib/mobileSwipe';
+import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
 import type { TabKey } from '../lib/routes';
+import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import { PetAvatar } from './PetAvatar';
 
 export interface MobileNavItem {
@@ -78,19 +80,29 @@ export function MobileSidebarDrawer({
   }, [open, onClose]);
 
   const activePersona = getPersonaIdentity(activeTheme);
-  if (!open) return null;
+  const drawer = useAnimatedPresence(open, 260);
+  const sessionListRef = useRef<HTMLDivElement>(null);
+  const sessionIds = useMemo(() => sessions.map((s) => s.id), [sessions]);
+  const sessionStagger = useOnceSeenStagger(sessionIds, drawer.mounted && !loadingSessions);
+  const sessionFade = useScrollEdgeFade(sessionListRef, `${sessions.length}:${drawer.mounted}`);
+
+  if (!drawer.mounted) return null;
 
   return (
     <>
       <div
         aria-hidden="true"
+        data-overlay-stage={drawer.stage}
         onClick={onClose}
-        className="md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)]"
+        className={`overlay-backdrop-${drawer.stage} md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)] ${
+          drawer.stage === 'exit' ? 'pointer-events-none' : ''
+        }`}
       />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="主导航与会话边栏"
+        data-overlay-stage={drawer.stage}
         onTouchStart={(e) => {
           if (e.touches.length !== 1) return;
           const t = e.touches[0]!;
@@ -116,7 +128,9 @@ export function MobileSidebarDrawer({
         onTouchCancel={() => {
           swipeStartRef.current = null;
         }}
-        className="md:hidden fixed inset-y-0 left-0 z-50 w-[292px] max-w-[85vw] bg-[var(--bg-sidebar)] border-r border-[var(--border)] flex flex-col shadow-2xl"
+        className={`drawer-left-${drawer.stage} md:hidden fixed inset-y-0 left-0 z-50 w-[292px] max-w-[85vw] bg-[var(--bg-sidebar)] border-r border-[var(--border)] flex flex-col shadow-2xl ${
+          drawer.stage === 'exit' ? 'pointer-events-none' : ''
+        }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
         {/* Header: Brand + Live Pet Avatar + Close */}
@@ -278,7 +292,11 @@ export function MobileSidebarDrawer({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+          <div
+            ref={sessionListRef}
+            data-scroll-fade={sessionFade}
+            className="flex-1 overflow-y-auto p-2.5 space-y-1"
+          >
             {sessions.length === 0 && !loadingSessions ? (
               <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
                 暂无会话，点击上方新建
@@ -286,15 +304,21 @@ export function MobileSidebarDrawer({
             ) : (
               sessions.map((s) => {
                 const active = s.id === activeSessionId;
+                const staggerIdx = sessionStagger.get(s.id);
                 return (
                   <button
                     key={s.id}
                     type="button"
+                    data-press-surface="row"
+                    data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                    style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
                     onClick={() => {
                       onSelectSession(s.id);
                       onClose();
                     }}
                     className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
+                      staggerIdx !== undefined ? 'list-item-stagger' : ''
+                    } ${
                       active
                         ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
                         : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'

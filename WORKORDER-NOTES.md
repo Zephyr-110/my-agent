@@ -2326,3 +2326,120 @@ Scope: **纯前端 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/brain/**`、`pa
   - `apps/ui/src/index.css` 宠物主题块（L1–125）与 `motion.css` `PetDisplayRound` `@font-face` **逐字节零改动**。
   - 新建模块规模：`formatDisplay.ts` 139 行（`≤ 250`）、`CopyIdTag.tsx` 103 行（`≤ 350`）；两次提交中全部豁免文件净增行数均 `≤ +30`。
   - 提交序列：`c5f77dd`（第 1–6 项）→ 本提交（第 7–8 项 + `WORKORDER-NOTES.md`）。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · 手感批：页面编排 / 按压回弹 / 指示条滑动 / 列表错峰 / 抽屉弹层 / 滚动 / 模式切换大时刻 / hover 统一）
+
+Baseline: `03672e2`  
+Revertability: **2 个独立成组提交**（Part 1: `8cd0f90`；Part 2 + NOTES: 本提交），整批可单独 `git revert <part2> <part1>` 完整回退至 `03672e2`。  
+Scope & Static Freeze: **纯前端时间维度与交互手感改造**，`apps/brain/**`、`packages/shared/**`、`ops-hand/**`、`apps/ui/src/index.css`（双主题色值、圆角、字体变量）与 `apps/ui/src/fonts.css` **逐字节零改动**；聊天消息入场动效（5px / 40ms / 200ms & 220ms）**零改动**且严禁与列表错峰叠加；所有动画严格限定 `transform` 与 `opacity`（表面/hover 过渡仅限颜色/边框/阴影，零布局属性动画），并在 `prefers-reduced-motion: reduce` 下全部塌缩为即时切换。
+
+---
+
+## 1. 全批新旧动效参数对照总表
+
+| 维度 | 编排项 | 旧参数（基线 `03672e2`） | 新参数（本批 `motion.css` + `motionOrchestration.ts` / `scrollMotion.ts`） | 降级（`reduced-motion`） |
+| --- | --- | --- | --- | --- |
+| 1. 页面切换 | 新页入场 | `185ms` `cubic-bezier(0.22,1,0.36,1)` 纯 `opacity` + 固定 `translateY(6px)`，无方向 | 按导航序带方向滑入：前向 `+8px → 0` / 后向 `-8px → 0`，桌面 **`260ms`** / 移动 **`200ms`**，签名缓动 `cubic-bezier(0.16,1,0.3,1)`；同页不播；`pointer-events: auto` 即时生效 | `animation: none` 即时切换 |
+| 1. 页面切换 | 旧页退场 | `150ms ease` opacity + visibility | **`150ms ease`** 纯 `opacity` 淡出，零位移（让位新页，避免双向打架） | `transition: none` |
+| 1. 页面切换 | 首页/切页块错峰 | 无 | 非对话面板页（`PetView`/`ApprovalsView`/`OpsView`/`VaultPetView`/`SettingsView`）首层内容块前 **6** 项以 **`36ms`** 间隔、`5px` 上浮淡入（`230ms`），仅 `[data-pane-entering='true']` 480ms 窗口生效，页内数据刷新零重播 | `animation: none` |
+| 2. 按压回弹 | 运维 `.btn-*` 与自绘控件 | 宠物 `.btn-*` 有 `0.97`/`0.94`，**运维侧 `.btn-*:active` 显式写死 `transform: none`**；大量自绘卡片/行/开关/筹码零反馈 | 全站双主题统一 **`120ms`** 签名缓动按压回弹：常规按钮/筹码/标签/开关 `scale(0.97)`，图标钮 `scale(0.95)`，大卡片 `scale(0.99)`，列表行底色加深 + `scale(0.994)`；`:disabled` 严禁缩放 | `transform: none` |
+| 3. 指示条滑动 | 桌面/移动模式切换 & 全站 `SegmentedTabs` | 选中底色与指示条瞬间跳变 | 独立 GPU 滑块 `.segmented-tab-slider` 以 `transform: translate3d(x, y, 0)` **`260ms`** 签名缓动真滑动（零 width/height 动画）；文字颜色 `260ms` 跟随过渡 | `transition: none` |
+| 3. 指示条滑动 | 桌面侧栏导航 | 仅 3px 左侧竖条 `200ms` 滑动，选中卡片底色瞬切 | 3px 指示条 `.nav-indicator` 与选中卡片底块 `.nav-bg-slider` 同步 **`260ms`** 签名缓动真滑动 | `transition: none` |
+| 3. 指示条滑动 | 多行筹码 / 移动 2×3 网格导航 | 瞬切 | 替代方案：`chip-activate-settle` **`220ms`** 淡入 + `scale(0.98 → 1)` 微缩放落位 | `animation: none` |
+| 4. 列表错峰 | 审批/审计/会话/宠物草稿 | 整列一帧同时出现 | `useOnceSeenStagger` 按稳定 `id` 仅对新挂载条目施加 `list-item-stagger`（`220ms`、`5px` 上浮、**`38ms`** 间隔、单批封顶前 **10** 条）；已渲染 `id` 写入 `seen` 集合，30s 轮询与筛选重排零重播 | `animation: none` |
+| 5. 抽屉弹层 | 左/右抽屉 | 瞬时条件渲染挂载/卸载，无进出过渡 | `useAnimatedPresence(open, 260)`：`drawer-left-in/out`、`drawer-right-in/out` **`260ms`** 签名缓动滑入/滑出 + 遮罩 **`200ms`** 淡入/淡出；退场 `pointer-events: none` 且可随时打断重开 | 瞬时挂载/卸载 |
+| 5. 抽屉弹层 | 居中弹窗 & 搜索/灯箱 | 瞬时挂载或仅 150ms 淡入 | `useAnimatedPresence(open, 220)`：`modal-panel-enter/exit` **`220ms`** 签名缓动 `scale(0.98 ↔ 1)` + 遮罩 **`200ms`** 淡入/淡出 | 瞬时挂载/卸载 |
+| 6. 滚动手感 | 边界/滚动条/渐隐/流式跟随 | 无 `overscroll-behavior`；6px 滚动条；硬边界；流式 `scrollTop = scrollHeight` 瞬跳 | 根容器 `overscroll-behavior: none`，滚动窗格 `contain`；桌面细滚动条 **`5px`** 暖灰/奶油；长列表按溢出动态施加 18px `mask-image` 渐隐边；流式输出在底附近走 rAF 逐帧平滑追随（每帧 `max(1.5px, diff * 0.28)`），用户上滑/滚轮/触屏立即取消不抢滚 | 流式跟随回落瞬时贴底 |
+| 7. 模式切换 | 运维 ↔ 营业 | 场景条件渲染硬切，主题色一帧跳变 | **`300ms`** 编排（`usePersonaSwitchMotion` + `RootSceneStage`）：新旧场景叠加交叉淡化（`opacity 0→1` / `1→0`，`300ms`）+ 顶层/侧栏/卡片表面 `background-color`/`border-color` `300ms` 过渡 + 人格字标/头像 `260ms` `scale(0.98 → 1)` 交接；交互零阻塞 | 瞬时切换 |
+| 8. hover 统一 | 全站可交互元素 | 大量按钮/卡片/列表行无 hover `transition` | `motion.css` 集中赋予 `a/button/input/select/textarea/[role=button|switch|tab]/[data-press-surface]/.muse-card` 统一 **`140ms`** 签名缓动背景/边框/文字/阴影过渡（双主题一致） | `transition: none` |
+
+---
+
+## 2. 第 1 项：页面导航顺序定义
+
+- 规范顺序定义于 `apps/ui/src/lib/motionOrchestration.ts`（`NAV_TAB_ORDER`，与侧栏顺序一致）：
+  `0: chat（对话） → 1: pet（宠物） → 2: approvals（审批） → 3: vault（记忆） → 4: ops（主机体检） → 5: settings（设置）`
+- 切换规则：`targetIndex > prevIndex` → `data-pane-dir="forward"`（`+8px → 0`）；`targetIndex < prevIndex` → `data-pane-dir="backward"`（`-8px → 0`）；`targetIndex === prevIndex` → `'none'`（不重播）。
+
+---
+
+## 3. 第 2 项：全站可点元素按压反馈分类落点表
+
+| 控件分类 | 落点选择器 / 组件 | 按压参数（`:active:not(:disabled)`） | 说明 |
+| --- | --- | --- | --- |
+| 标准按钮与筹码 | `.btn-primary` / `.btn-secondary` / `.btn-approve` / `.btn-danger` / `.btn-danger-outline` / `.btn-tactile` / `[data-copy-id-tag]` | `scale(0.97)`，`120ms` 签名缓动 | 统一覆盖运维侧旧 `transform: none` |
+| 图标钮 | `.btn-icon`（搜索、关闭抽屉、复制图标、添加附件等） | `scale(0.95)`，`120ms` 签名缓动 | 较小热区略深按压反馈 |
+| 标签页 / 导航项 | `[data-segmented-tab]`、`[data-sidebar-nav-item]`、移动 2×3 导航钮 | `scale(0.97)`，`120ms` 签名缓动 | hover 时取消 `-2px` 垂直跳动以紧贴滑动指示条 |
+| 开关控件 | `[role="switch"]`（技能开关等） | `scale(0.97)`，`120ms` 签名缓动 | 与开关滑块并行，无布局位移 |
+| 可点大卡片 | `[data-press-surface="card"]`（`OpsLivingPanel` 3 张摘要卡等） | `scale(0.99)`，`120ms` 签名缓动 | 大面积微缩克制不晃眼 |
+| 可点列表行 | `[data-press-surface="row"]`（`OpsView` 审计行、`ToolCallCard` 头部与步骤行、`ChatSessionDrawer` & `MobileSidebarDrawer` 会话行） | `scale(0.994)` + `background-color: var(--bg-surface-hover)`，`120ms` | 轻度压暗 + 极微收缩，零布局跳动 |
+| 兜底可点元素 | `button:not(:disabled):not([data-no-press])`、`[role="button"]` | `scale(0.975)`，`120ms` + `touch-action: manipulation` | 消除全站漏网控件；`:disabled` / `[aria-disabled="true"]` 强制 `transform: none !important` |
+
+---
+
+## 4. 第 3 项：指示条真滑动 vs 替代方案清单
+
+- **真滑动（`transform: translate3d` 260ms 签名缓动）**：
+  1. **桌面模式切换（`运维模式 / 营业模式`）**：经升级后的 `PageHeader.tsx` `SegmentedTabs` 内 `.segmented-tab-slider` 实测 `x: 4px → 88.02px（110ms 中帧）→ 98px`。
+  2. **移动抽屉模式切换（`运维模式 / 营业模式`）**：`MobileSidebarDrawer.tsx` 2 列等宽网格内 `.segmented-tab-slider` 以 `translate3d(0,0,0) ↔ translate3d(calc(100% + 4px), 0, 0)` 纯 GPU 滑动。
+  3. **全站 `SegmentedTabs` 分段控件**：审批页（待审批/全部记录）、宠物页（状态与社交/草稿审核/背景与外观）、记忆页（记忆档案/技能插槽/备份与恢复 + 文档预览/编辑源码）、体检页锚点条（健康/快照/审计）、设置页（模型凭证/角色路由/外观/安全与设备）全部通过 `ResizeObserver` 自动测量落位真滑动。
+  4. **桌面侧栏导航（`App.tsx`）**：左侧 3px 指示条 `.nav-indicator` 与选中卡片底块 `.nav-bg-slider` 同步 `translate3d(0, index * 44px, 0)` 260ms 滑动（实测中帧 `y = 64.99px` 滑向 `88px`）。
+- **替代方案（`chip-activate-settle` 220ms 淡入 + `0.98 → 1` 微缩放）及原因**：
+  1. **移动端抽屉 2×3 导航网格（`MobileSidebarDrawer.tsx`）**：跨 2 列 × 3 行二维排布，若做真滑动会斜向飞越无关条目造成视觉干扰。
+  2. **设置页服务商预设筹码（`SettingsView.tsx`）**：`flex-wrap` 在移动端动态多行折行，跨行斜飞体验不佳，改微缩放落位更干净。
+
+---
+
+## 5. 第 4 项：列表错峰防重播机制与实测证据
+
+- **机制（`apps/ui/src/lib/scrollMotion.ts` → `useOnceSeenStagger`）**：组件按稳定 `id` 维护 `seen: Set<string>`；首次渲染或后续新增未知 `id` 时，按出现次序分配 `0..9`（最多前 10 条）并挂载 `.list-item-stagger`（`animation-delay: calc(var(--stagger-idx) * 38ms)`），同时立即写入 `seen`；动画窗口结束后清空 `freshSlots`。已渲染过的 `id` 在 30 秒轮询、审批刷新信号、筛选重排中一律不再分配动画。
+- **落点**：`ApprovalsView.tsx`（审批卡，容器标 `data-page-stagger-skip="true"` 防与页级错峰叠加）、`OpsView.tsx`（审计行）、`ChatSessionDrawer.tsx` & `MobileSidebarDrawer.tsx`（会话列表行）、`PetView.tsx`（宠物草稿评审卡）。聊天消息严格未接入，保持质感批既有入场逻辑。
+- **无头 Chromium 实测**：审批页首次进入 4 条卡片错峰入场 → 点击「刷新」模拟 30s 同数据轮询：`afterSamePollStagger = 0`（零重播）→ 服务端新增 1 条 `apr_019b2a4c_new_9999` 后刷新：`afterNewItemStagger = ["apr_019b2a4c_new_9999"]`（仅新条目入场）。
+
+---
+
+## 6. 第 5 项：抽屉与弹层统一运动规格对照表
+
+| 抽屉 / 弹层 | 文件路径 | 旧实现 | 新规格（统一 `useAnimatedPresence` + `motion.css`） | Esc 可打断验证 |
+| --- | --- | --- | --- | --- |
+| 桌面会话抽屉 | `apps/ui/src/components/chat/ChatSessionDrawer.tsx`（自 `ChatView` 抽出，119 行） | 条件渲染瞬出瞬灭 | `drawer-left-enter/exit` `260ms` 签名缓动 | 实测 `drawer-left-in` → Esc → `drawer-left-out` (`pointer-events: none`) → 干净卸载 |
+| 移动侧边栏抽屉 | `apps/ui/src/components/MobileSidebarDrawer.tsx` | 条件渲染瞬出瞬灭 | `drawer-left-enter/exit` `260ms` + 遮罩 `overlay-backdrop` `200ms` | 实测 `drawer-left-in` `0.26s` + Esc/遮罩可打断 |
+| 记忆详情右滑抽屉 | `apps/ui/src/components/VaultPetView.tsx` | 条件渲染瞬出瞬灭 | `drawer-right-enter/exit` `260ms` + 遮罩 `200ms`（退场期保留末次文档内容防空白闪） | Esc 关闭反向滑出不残留 |
+| 新增记忆弹窗 | `apps/ui/src/components/VaultPetView.tsx` | 条件渲染瞬出瞬灭 | `modal-panel-enter/exit` `220ms` `scale(0.98↔1)` + 遮罩 `200ms` | Esc 关闭反向缩退 |
+| `/etc` 回滚确认弹窗 | `apps/ui/src/components/OpsView.tsx` | 条件渲染瞬出瞬灭 | `modal-panel-enter/exit` `220ms` `scale(0.98↔1)` + 遮罩 `200ms` | Esc 关闭反向缩退 |
+| 全局搜索层 | `apps/ui/src/components/GlobalSearchOverlay.tsx` | 条件渲染瞬出瞬灭 | `modal-panel-enter/exit` `220ms` `scale(0.98↔1)` | 实测 `modal-scale-in` `0.22s` + Esc 干净退场 |
+| 图片灯箱 | `apps/ui/src/components/ChatAttachments.tsx` | 仅外层 `transition-opacity 150ms` 无退场保持 | `overlay-backdrop` `200ms` + 大图 `modal-panel` `220ms` `scale(0.98↔1)`（退场期保留图片防白闪） | Esc / 点击背景反向淡出 |
+
+---
+
+## 7. 第 6 项 & 第 7 项 & 第 8 项实测结论
+
+- **第 6 项（滚动手感）**：
+  - `html, body, #root` 设 `overscroll-behavior: none`，所有滚动容器（`.overflow-y-auto/.overflow-x-auto/.overflow-auto`）设 `overscroll-behavior: contain`（Chromium 实测 `overscrollBody: "none"`、`overscrollScroller: "contain"`）。
+  - 桌面精细指针统一 `5px` 细圆角滚动条 + Firefox `scrollbar-width: thin`，沿用既定暖灰（运维）/奶油棕（宠物）`--scrollbar-thumb` token。
+  - 审批页、主机体检页、桌面与移动会话列表挂载 `useScrollEdgeFade`：仅在内容实际溢出对应边时启用 18px 极淡 `mask-image`（审批页顶部实测 `data-scroll-fade="bottom"`，下滚 140px 实测 `data-scroll-fade="both"`，截图边界柔和无硬切）。
+  - `ChatView.tsx` 流式输出接入 `createSmoothBottomFollower`（rAF 逐帧 `scrollTop += max(1.5, diff * 0.28)`，零 `scrollIntoView` / `behavior: 'smooth'`）；仅在流式活跃且用户位于底部附近时平滑追随；用户上滑/向上滚轮/触屏瞬间取消追随，绝不抢滚；首次进会话/切会话/自己发消息仍保持瞬时贴底。
+- **第 7 项（模式切换 300ms 大时刻——采用完整 300ms 版，未退保守版）**：
+  - 新增 `apps/ui/src/components/RootSceneStage.tsx`（115 行）与 `usePersonaSwitchMotion(activeTheme, 300)`。
+  - **未退保守版原因与中帧实证**：由于暖黑底 `#0c0b0a` 与宠物奶油底 `#faf6f0` 位于同一暖中性色相轴（`H ≈ 32–36°`），无头 Chromium 捕获首帧（`t=0ms`）、中帧（`t=110ms`，`switching: "true"`, `ops` outgoing `opacity: 0.143` + `pet` incoming `opacity: 0.857`）、末帧（`t=470ms`，`outgoing` 彻底卸载仅剩 `steady`）实图肉眼核验：**中间态过渡呈干净暖米灰过渡，无任何绿/紫/青浊色发脏，也无重影或卡顿**，因此完整保留 300ms 场景交叉淡化 + 300ms 表面过渡 + 260ms 人格字标/头像 `0.98→1` 交接。
+- **第 8 项（hover 过渡统一）**：
+  - 全部集中收口于 `apps/ui/src/motion.css` 通用选择器（`a, button, input, select, textarea, [role='button'], [role='switch'], [role='tab'], [data-press-surface], .muse-card, .muse-card-soft`）施加 `140ms` 签名缓动过渡（背景/边框/文字/阴影/透明度），无需翻改各业务组件，同时保留 `260ms` 指示条与 `300ms` 主题切换高优先级过渡。Chromium 抽查导航钮、搜索钮、右栏摘要卡均为 `0.14s` 平滑过渡。
+
+---
+
+## 8. 五项全绿、静态零差异截图验收与红线自证
+
+- **五项全绿**：
+  - `pnpm check:boundaries`：**PASS**（scanned 151 files, 723 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 `12/12` matched）
+  - `pnpm typecheck`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 60 files, 0 warnings, 0 errors）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **5/5**、shared **3/3**、brain **46/46**；测试用 `.agent-data\tmp` 并在测后清理）
+- **静态画面零视觉差异自证（`1440×900` + `390×844`）**：
+  - 运维对话 / 主机体检 / 设置 / 审批与宠物对话终态截图逐页对照上一版 `03672e2` 实图：配色、字体、圆角、布局、哑金细线与 L2 琥珀瘦身完全一致（除第 6 项明示的桌面 5px 细滚动条与长列表溢出渐隐边）。
+- **冻结路径与 `UI_RULES.md` 自证**：
+  - `git diff 03672e2 --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**。
+  - 新建模块规模：`motionOrchestration.ts` 142 行（`≤ 250`）、`scrollMotion.ts` 144 行（`≤ 250`）、`RootSceneStage.tsx` 115 行（`≤ 350`）、`ChatSessionDrawer.tsx` 119 行（`≤ 350`）；本提交内 `App.tsx` 净减 **25 行**、`ChatView.tsx` 净减 **15 行**，其余豁免文件净增均 `≤ +15`（远低于 `+30` 红线）。

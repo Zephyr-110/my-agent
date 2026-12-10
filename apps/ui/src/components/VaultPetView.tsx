@@ -23,6 +23,7 @@ import type { BackupStatusDto, SkillMeta, VaultFileEntry } from '@my-agent/share
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
 import { formatDateTime24, truncatePathBySegments } from '../lib/formatDisplay';
+import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
 import type { AppTheme } from '../lib/theme';
 import { describeVaultFile } from '../lib/vaultMeta';
@@ -319,6 +320,14 @@ export function VaultPetView({
 
   const lineCount = content.split(/\r?\n/).length;
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
+  const docDrawer = useAnimatedPresence(Boolean(drawerPath), 260);
+  const newMemoryModal = useAnimatedPresence(newModalOpen, 220);
+  const [renderedDrawerPath, setRenderedDrawerPath] = useState<string | null>(drawerPath);
+  if (drawerPath && renderedDrawerPath !== drawerPath) {
+    setRenderedDrawerPath(drawerPath);
+  }
+  const displayDrawerPath = drawerPath ?? renderedDrawerPath;
+  const displayDocMeta = displayDrawerPath ? describeVaultFile(displayDrawerPath) : activeDocMeta;
   const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
   const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
   const backupBadge = describeBackupStatus(backupStatus);
@@ -746,36 +755,39 @@ export function VaultPetView({
       </div>
 
       {/* Slide-over Document Drawer (Frontmatter stripped into clean 1-line metadata bar in preview) */}
-      {drawerPath && (
+      {docDrawer.mounted && displayDrawerPath && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[var(--bg-overlay)] backdrop-blur-[2px]"
+          data-overlay-stage={docDrawer.stage}
+          className={`overlay-backdrop-${docDrawer.stage} fixed inset-0 z-50 flex justify-end bg-[var(--bg-overlay)] backdrop-blur-[2px] ${
+            docDrawer.stage === 'exit' ? 'pointer-events-none' : ''
+          }`}
           onClick={() => setDrawerPath(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={activeDocMeta?.title ?? '记忆文档详情'}
-            className="w-full max-w-2xl h-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col"
+            aria-label={displayDocMeta?.title ?? '记忆文档详情'}
+            className={`drawer-right-${docDrawer.stage} w-full max-w-2xl h-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h3 className="text-[15px] font-bold text-[var(--text-primary)] truncate">
-                    {activeDocMeta?.title}
+                    {displayDocMeta?.title}
                   </h3>
-                  {activeDocMeta && (
+                  {displayDocMeta && (
                     <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] text-[11px] font-medium shrink-0">
-                      {activeDocMeta.tag}
+                      {displayDocMeta.tag}
                     </span>
                   )}
                 </div>
                 {drawerMode === 'edit' && (
                   <div
-                    title={drawerPath}
+                    title={displayDrawerPath}
                     className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5 truncate"
                   >
-                    {truncatePathBySegments(drawerPath)}
+                    {truncatePathBySegments(displayDrawerPath)}
                   </div>
                 )}
               </div>
@@ -886,15 +898,18 @@ export function VaultPetView({
       )}
 
       {/* Create New Memory Modal */}
-      {newModalOpen && (
+      {newMemoryModal.mounted && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4"
+          data-overlay-stage={newMemoryModal.stage}
+          className={`overlay-backdrop-${newMemoryModal.stage} fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4 ${
+            newMemoryModal.stage === 'exit' ? 'pointer-events-none' : ''
+          }`}
           onClick={() => setNewModalOpen(false)}
         >
           <form
             onSubmit={handleCreateMemory}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md muse-card p-6 space-y-4"
+            className={`modal-panel-${newMemoryModal.stage} w-full max-w-md muse-card p-6 space-y-4`}
           >
             <div className="flex items-center justify-between">
               <h3 className="pet-display-title text-base font-bold text-[var(--text-primary)]">新增记忆档案</h3>

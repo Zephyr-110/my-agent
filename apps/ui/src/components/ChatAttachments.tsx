@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, FileText, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Attachment } from '@my-agent/shared';
 import { downloadAuthenticatedFile, useAuthenticatedMediaUrl } from '../lib/authMedia';
+import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { formatFileSize } from '../lib/uploadValidation';
 
 function ImageAttachmentTile({
@@ -187,17 +188,27 @@ export function ImageLightbox({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [image, onClose]);
 
-  if (!image) return null;
+  const presence = useAnimatedPresence(Boolean(image), 220);
+  const [renderedImage, setRenderedImage] = useState(image);
+  if (image && renderedImage !== image) {
+    setRenderedImage(image);
+  }
+  const activeImage = image ?? renderedImage;
+
+  if (!presence.mounted || !activeImage) return null;
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`预览图片 ${image.name}`}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 transition-opacity duration-150"
+      aria-label={`预览图片 ${activeImage.name}`}
+      data-overlay-stage={presence.stage}
+      className={`overlay-backdrop-${presence.stage} fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 ${
+        presence.stage === 'exit' ? 'pointer-events-none' : ''
+      }`}
       onClick={onClose}
     >
       <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3">
-        <span className="text-xs font-mono text-white/85 truncate">{image.name}</span>
+        <span className="text-xs font-mono text-white/85 truncate">{activeImage.name}</span>
         <button
           type="button"
           onClick={onClose}
@@ -208,10 +219,10 @@ export function ImageLightbox({
         </button>
       </div>
       <img
-        src={image.src}
-        alt={image.name}
+        src={activeImage.src}
+        alt={activeImage.name}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[82vh] max-w-full object-contain rounded-[var(--radius-control)] shadow-2xl"
+        className={`modal-panel-${presence.stage} max-h-[82vh] max-w-full object-contain rounded-[var(--radius-control)] shadow-2xl`}
       />
     </div>
   );

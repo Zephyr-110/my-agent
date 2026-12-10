@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -13,6 +13,7 @@ import {
 import type { ApprovalDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { formatDateTime24 } from '../lib/formatDisplay';
+import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import type { AppTheme } from '../lib/theme';
 import { CopyIdTag } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -160,8 +161,17 @@ export function ApprovalsView({
     }
   };
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const visibleIds = useMemo(() => visibleItems.map((i) => i.id), [visibleItems]);
+  const staggerSlots = useOnceSeenStagger(visibleIds, !loading);
+  const scrollFade = useScrollEdgeFade(scrollRef, `${visibleItems.length}:${filter}`);
+
   return (
-    <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
+    <div
+      ref={scrollRef}
+      data-scroll-fade={scrollFade}
+      className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
+    >
       <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="审批"
@@ -243,8 +253,9 @@ export function ApprovalsView({
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div data-page-stagger-skip="true" className="space-y-4">
             {visibleItems.map((item) => {
+              const staggerIdx = staggerSlots.get(item.id);
               const isL3 = item.risk_level === 'L3';
               const isSocial =
                 item.category === 'social_promo' ||
@@ -270,9 +281,11 @@ export function ApprovalsView({
                 <article
                   key={item.id}
                   data-approval-card={isL3 ? 'l3' : 'l2'}
+                  data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                  style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
                   className={`muse-card overflow-hidden transition ${
-                    isFocused ? 'ring-2 ring-[var(--primary)]' : ''
-                  }`}
+                    staggerIdx !== undefined ? 'list-item-stagger' : ''
+                  } ${isFocused ? 'ring-2 ring-[var(--primary)]' : ''}`}
                 >
                   <div
                     data-approval-top-bar={isL3 ? 'l3' : 'l2'}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -28,8 +28,10 @@ import {
   formatDateTime24,
   formatTime24,
 } from '../lib/formatDisplay';
+import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { type OpsMetricKey, resolveOpsProgressTone } from '../lib/opsMetricsTone';
 import type { OpsAnchor } from '../lib/routes';
+import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -70,15 +72,17 @@ function formatClockTime(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
 
-function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
+function AuditLogRow({ log, staggerIdx }: { log: OpsAuditLogDto; staggerIdx?: number }) {
   const [expanded, setExpanded] = useState(false);
   const ok = log.exit_code === 0;
 
   return (
     <div
+      data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+      style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
       className={`border-b border-[var(--border)] last:border-b-0 ${
-        ok ? '' : 'bg-[var(--danger-soft)]/50'
-      }`}
+        staggerIdx !== undefined ? 'list-item-stagger' : ''
+      } ${ok ? '' : 'bg-[var(--danger-soft)]/50'}`}
     >
       <button
         type="button"
@@ -449,10 +453,16 @@ export function OpsView({
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
   const backupBadge = describeBackupStatus(backupStatus);
 
+  const logIds = useMemo(() => logs.map((l) => l.id), [logs]);
+  const logStagger = useOnceSeenStagger(logIds, !loading);
+  const scrollFade = useScrollEdgeFade(scrollContainerRef, `${logs.length}:${loading}`);
+  const rollbackModal = useAnimatedPresence(confirmRollbackOpen, 220);
+
   return (
     <div
       ref={scrollContainerRef}
       onScroll={handleContainerScroll}
+      data-scroll-fade={scrollFade}
       className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
     >
       <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-4">
@@ -772,20 +782,25 @@ export function OpsView({
                 暂无命令执行记录，可以在对话页发送 <code className="font-mono">/shell echo ok</code> 试一下
               </div>
             ) : (
-              logs.map((log) => <AuditLogRow key={log.id} log={log} />)
+              logs.map((log) => (
+                <AuditLogRow key={log.id} log={log} staggerIdx={logStagger.get(log.id)} />
+              ))
             )}
           </div>
         </section>
       </div>
 
       {/* Rollback Impact Confirmation Modal */}
-      {confirmRollbackOpen && (
+      {rollbackModal.mounted && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4"
+          data-overlay-stage={rollbackModal.stage}
+          className={`overlay-backdrop-${rollbackModal.stage} fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] backdrop-blur-[2px] p-4 ${
+            rollbackModal.stage === 'exit' ? 'pointer-events-none' : ''
+          }`}
           onClick={() => setConfirmRollbackOpen(false)}
         >
           <div
-            className="w-full max-w-md muse-card p-6 space-y-4"
+            className={`modal-panel-${rollbackModal.stage} w-full max-w-md muse-card p-6 space-y-4`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

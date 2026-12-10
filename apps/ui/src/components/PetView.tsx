@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   FileEdit,
@@ -25,6 +25,7 @@ import {
   type PetBackgroundId,
 } from '../lib/petBackgrounds';
 import type { PetSubTab } from '../lib/routes';
+import { useOnceSeenStagger } from '../lib/scrollMotion';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdTag, CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -332,6 +333,9 @@ export function PetView({
       ? '已启用自定义动图背景（切后台或运维面自动冻结省电）'
       : '已启用自定义静态背景图（多端自动同步）'
     : activeBgPreset.description;
+
+  const draftIds = useMemo(() => petDrafts.map((d) => d.id), [petDrafts]);
+  const draftStagger = useOnceSeenStagger(draftIds, !loading && subTab === 'reviews');
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -664,13 +668,16 @@ export function PetView({
                                 cls: 'bg-[var(--warning-soft)] text-[var(--warning)]',
                               };
 
+                    const staggerIdx = draftStagger.get(draft.id);
                     return (
                       <div
                         key={draft.id}
                         data-draft-post-id={draft.post_id}
+                        data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                        style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
                         className={`rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-2.5 ${
-                          isFocused ? 'ring-2 ring-[var(--primary)]' : ''
-                        }`}
+                          staggerIdx !== undefined ? 'list-item-stagger' : ''
+                        } ${isFocused ? 'ring-2 ring-[var(--primary)]' : ''}`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2 flex-wrap">

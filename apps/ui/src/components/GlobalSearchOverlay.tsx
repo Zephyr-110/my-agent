@@ -17,6 +17,7 @@ import {
   type SearchGroupKey,
   splitHighlightSegments,
 } from '../lib/globalSearch';
+import { useAnimatedPresence } from '../lib/motionOrchestration';
 
 interface GlobalSearchOverlayProps {
   open: boolean;
@@ -147,7 +148,8 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
     [query, sessions, vaultFiles, pendingDrafts]
   );
 
-  if (!open) return null;
+  const presence = useAnimatedPresence(open, 220);
+  if (!presence.mounted) return null;
 
   const trimmedQuery = query.trim();
 
@@ -213,7 +215,10 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
       role="dialog"
       aria-modal="true"
       aria-label="全局搜索"
-      className="fixed inset-x-0 z-50 bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-hidden"
+      data-overlay-stage={presence.stage}
+      className={`modal-panel-${presence.stage} fixed inset-x-0 z-50 bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-hidden ${
+        presence.stage === 'exit' ? 'pointer-events-none' : ''
+      }`}
       style={
         viewportBox
           ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px` }

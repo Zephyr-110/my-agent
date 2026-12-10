@@ -11,7 +11,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
-import { AmbientSceneOverlay } from './components/AmbientSceneOverlay';
 import { ApprovalsView } from './components/ApprovalsView';
 import { ChatView } from './components/ChatView';
 import { GlobalSearchOverlay } from './components/GlobalSearchOverlay';
@@ -19,13 +18,10 @@ import { LoginGate } from './components/LoginGate';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { OpsView } from './components/OpsView';
 import { PetAvatar } from './components/PetAvatar';
-import { PetBackgroundLayer } from './components/PetBackgroundLayer';
 import { PetView } from './components/PetView';
+import { RootSceneStage } from './components/RootSceneStage';
 import { SettingsView } from './components/SettingsView';
-import {
-  StateBackgroundPlayer,
-  type StateBackgroundStageBounds,
-} from './components/StateBackgroundPlayer';
+import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
 import { summarizePendingApprovals } from './lib/approvalSummary';
@@ -36,7 +32,7 @@ import {
   shouldOpenSidebarOnSwipe,
   type SwipePoint,
 } from './lib/mobileSwipe';
-import { usePageNavigationMotion } from './lib/motionOrchestration';
+import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
 import {
   getStoredOpsBgMode,
   OPS_STATE_BG_MANIFEST_URL,
@@ -700,6 +696,7 @@ export function App() {
   }, [navigateTab]);
 
   const { direction: pageDirection, enteringTab } = usePageNavigationMotion(tab);
+  const personaSwitch = usePersonaSwitchMotion(activeTheme, 300);
 
   if (checkingAuth) {
     return (
@@ -751,52 +748,28 @@ export function App() {
     : tab === 'chat'
       ? 'chat-full'
       : 'panel';
-  const shouldBreatheScene = activeTheme === 'pet' || opsBgMode === 'nook';
-
   return (
     <div
       data-theme={activeTheme}
+      data-persona-switching={personaSwitch.switching ? 'true' : undefined}
       className="app-shell-viewport relative w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
-      {/* Unified Root Full-Screen Background Layer (follows active persona across all 6 pages) */}
-      <div
-        aria-hidden="true"
-        data-root-bg-theme={activeTheme}
-        className={`pointer-events-none absolute inset-0 z-0 overflow-hidden ${
-          shouldBreatheScene ? 'ambient-scene-breathe' : ''
-        }`}
-      >
-        {activeTheme === 'pet' ? (
-          <PetBackgroundLayer
-            bgId={petBgId}
-            isPetTheme
-            isActiveSurface={authed}
-            onMissingBackground={handleMissingPetBackground}
-          />
-        ) : (
-          <StateBackgroundPlayer
-            manifestUrl={OPS_STATE_BG_MANIFEST_URL}
-            sceneUrl={OPS_STATE_BG_SCENE_URL}
-            mode={opsBgMode}
-            turnPhase={turnState.phase}
-            isSleeping={isSleeping}
-            enabled={opsBgMode !== 'off'}
-            isActiveSurface={authed}
-            surfaceContext={opsSurfaceContext}
-            stageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
-          />
-        )}
-        <AmbientSceneOverlay
-          theme={activeTheme}
-          opsBgMode={opsBgMode}
-          opsStageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
-          opsSurfaceContext={opsSurfaceContext}
-          isPetDefaultBg={petBgId === 'default'}
-        />
-        {activeTheme === 'ops' && (
-          <div aria-hidden="true" data-ops-grain="true" className="ops-canvas-grain" />
-        )}
-      </div>
+      {/* Unified Root Full-Screen Background Stage (300ms crossfade on Ops <-> Pet switch) */}
+      <RootSceneStage
+        activeTheme={activeTheme}
+        outgoingTheme={personaSwitch.outgoingTheme}
+        switchSeq={personaSwitch.switchSeq}
+        authed={authed}
+        petBgId={petBgId}
+        onMissingPetBackground={handleMissingPetBackground}
+        opsManifestUrl={OPS_STATE_BG_MANIFEST_URL}
+        opsSceneUrl={OPS_STATE_BG_SCENE_URL}
+        opsBgMode={opsBgMode}
+        turnPhase={turnState.phase}
+        isSleeping={isSleeping}
+        opsSurfaceContext={opsSurfaceContext}
+        opsStageBounds={isDesktopOpsChatSplit ? opsStageBounds : null}
+      />
 
       {/* Global Toast Overlay (top-centered below header/mode bar so it never occludes composer or mode switch) */}
       {globalToast && (
@@ -816,6 +789,7 @@ export function App() {
       <aside className="relative z-10 hidden md:flex w-[224px] shrink-0 flex-col app-sidebar-surface border-r border-[var(--border)]">
         <div
           data-ops-gold-divider="sidebar-brand"
+          data-persona-handover="true"
           className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]"
         >
           <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
@@ -901,6 +875,7 @@ export function App() {
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
+              data-persona-handover="true"
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="打开导航边栏"
               title="打开导航与会话边栏"

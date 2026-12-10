@@ -1148,6 +1148,306 @@ button:disabled,
 }
 
 /* ============================================================================
+ * Feel Batch — Item 4: Anti-Replay List Item Stagger (38ms step, 5px rise, cap 10)
+ * - Only newly mounted IDs receive `.list-item-stagger` via `useOnceSeenStagger`
+ * - Strictly excludes chat messages (preserves Craft Batch chat bubble entrance)
+ * ============================================================================ */
+
+@keyframes list-item-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.list-item-stagger {
+  animation: list-item-rise 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation-delay: calc(var(--stagger-idx, 0) * 38ms);
+}
+
+/* ============================================================================
+ * Feel Batch — Item 5: Unified Drawer & Modal Motion Spec
+ * - Backdrop: 200ms opacity fade in/out
+ * - Left / Right drawers: 260ms signature curve translate3d(-100%/100% <-> 0)
+ * - Centered modals & overlays: 220ms signature curve scale(0.98 <-> 1) + fade
+ * ============================================================================ */
+
+@keyframes overlay-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes drawer-left-in {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drawer-left-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes drawer-right-in {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drawer-right-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes modal-scale-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes modal-scale-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+.overlay-backdrop-enter {
+  animation: overlay-fade-in 200ms ease both;
+}
+
+.overlay-backdrop-exit {
+  animation: overlay-fade-out 200ms ease both;
+}
+
+.drawer-left-enter {
+  animation: drawer-left-in 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.drawer-left-exit {
+  animation: drawer-left-out 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.drawer-right-enter {
+  animation: drawer-right-in 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.drawer-right-exit {
+  animation: drawer-right-out 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.modal-panel-enter {
+  animation: modal-scale-in 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.modal-panel-exit {
+  animation: modal-scale-out 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+/* ============================================================================
+ * Feel Batch — Item 6: Scroll Feel (Overscroll, Thin Desktop Scrollbars, Edge Fade)
+ * ============================================================================ */
+
+html,
+body,
+#root {
+  overscroll-behavior: none;
+}
+
+.overflow-y-auto,
+.overflow-x-auto,
+.overflow-auto {
+  overscroll-behavior: contain;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--scrollbar-thumb) 82%, transparent);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+}
+
+/* Subtle overflow edge fade on scrollable lists (active only when content overflows that edge) */
+[data-scroll-fade='bottom'] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+[data-scroll-fade='top'] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+}
+
+[data-scroll-fade='both'] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+}
+
+/* ============================================================================
+ * Feel Batch — Item 7: 300ms Persona Mode-Switch Choreography (Ops <-> Pet)
+ * - Outgoing & incoming background scenes crossfade over 300ms (zero hard cut)
+ * - Major shell surfaces smoothly transition background/border color over 300ms
+ * - Persona wordmark & avatar perform a subtle 0.98 -> 1 handover pop
+ * ============================================================================ */
+
+@keyframes scene-crossfade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes scene-crossfade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes persona-handover-pop {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.scene-backdrop-pet {
+  background-color: #faf6f0;
+  background-image: radial-gradient(
+    ellipse 70% 36% at 50% -12%,
+    rgba(246, 219, 210, 0.42),
+    transparent 72%
+  );
+}
+
+.scene-backdrop-ops {
+  background-color: #0c0b0a;
+  background-image: radial-gradient(
+    ellipse 58% 52% at 78% 44%,
+    rgba(255, 206, 148, 0.045) 0%,
+    rgba(255, 198, 138, 0.018) 42%,
+    transparent 74%
+  );
+}
+
+.scene-crossfade-in {
+  z-index: 1;
+  animation: scene-crossfade-in 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: opacity;
+}
+
+.scene-crossfade-out {
+  z-index: 0;
+  animation: scene-crossfade-out 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: opacity;
+}
+
+[data-persona-switching='true'],
+[data-persona-switching='true'] .app-sidebar-surface,
+[data-persona-switching='true'] header,
+[data-persona-switching='true'] .muse-card,
+[data-persona-switching='true'] .muse-card-soft,
+[data-persona-switching='true'] .ops-ai-bubble,
+[data-persona-switching='true'] .assistant-bubble {
+  transition:
+    background-color 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    color 220ms ease !important;
+}
+
+[data-persona-switching='true'] [data-persona-handover='true'] {
+  animation: persona-handover-pop 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -1253,7 +1553,19 @@ button:disabled,
   .page-pane-active[data-pane-dir='backward'],
   [data-pane-entering='true'] [data-page-stagger-root='true'] > *,
   [data-active-tab='true'],
-  [data-nav-active='true'] {
+  [data-nav-active='true'],
+  .list-item-stagger,
+  .overlay-backdrop-enter,
+  .overlay-backdrop-exit,
+  .drawer-left-enter,
+  .drawer-left-exit,
+  .drawer-right-enter,
+  .drawer-right-exit,
+  .modal-panel-enter,
+  .modal-panel-exit,
+  .scene-crossfade-in,
+  .scene-crossfade-out,
+  [data-persona-switching='true'] [data-persona-handover='true'] {
     animation: none !important;
   }
 
@@ -1262,6 +1574,13 @@ button:disabled,
   [data-segmented-tab='true'],
   .nav-indicator,
   .nav-bg-slider,
+  [data-persona-switching='true'],
+  [data-persona-switching='true'] .app-sidebar-surface,
+  [data-persona-switching='true'] header,
+  [data-persona-switching='true'] .muse-card,
+  [data-persona-switching='true'] .muse-card-soft,
+  [data-persona-switching='true'] .ops-ai-bubble,
+  [data-persona-switching='true'] .assistant-bubble,
   a,
   button,
   input,
