@@ -94,7 +94,6 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     exiting,
     authSucceeded,
     isStaticMode,
-    isPortraitMobile,
     seenInSession,
     variant,
     loading,
@@ -110,7 +109,8 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     snapTo: rig.snapTo,
   });
 
-  const posterUrl = isPortraitMobile ? LOGIN_ASSET_URLS.poster9x16 : LOGIN_ASSET_URLS.poster16x9;
+  // Unified 16:9 poster matches ambient_loop.webm & turn_segment.webm pixel-for-pixel across landscape & portrait
+  const posterUrl = LOGIN_ASSET_URLS.poster16x9;
   const posterFailed = failedPosterUrl === posterUrl;
 
   useEffect(() => {
@@ -137,7 +137,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
 
   // Preload crisp 2560x1440 layered assets in background for stutter-free video -> static crossfade
   useEffect(() => {
-    if (exiting || isStaticMode || isPortraitMobile) return;
+    if (exiting || isStaticMode) return;
     let cancelled = false;
     Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
       .then(() => {
@@ -149,7 +149,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     return () => {
       cancelled = true;
     };
-  }, [exiting, isPortraitMobile, isStaticMode]);
+  }, [exiting, isStaticMode]);
 
   const finishAuthSuccess = useCallback(() => {
     clearTimers();
@@ -204,13 +204,14 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-  const stageStyle: CSSProperties = {
+  const stageStyle = {
     left: `${layout.stageLeft.toFixed(2)}px`,
     top: `${layout.stageTop.toFixed(2)}px`,
     width: `${layout.stageWidth}px`,
     height: `${layout.stageHeight}px`,
     transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
-  };
+    '--login-media-object-position': layout.mediaObjectPosition,
+  } as CSSProperties;
 
   const rootViewportStyle = {
     '--login-vvh': `${viewport.visualHeight}px`,

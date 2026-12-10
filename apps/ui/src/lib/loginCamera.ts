@@ -228,9 +228,9 @@ export function evaluateDollyFrame(
   const sceneTy = layout.zoomTy * easedP + 0;
 
   // Kuku sits to the right of the monitor: apply local rightward foreground parallax + fade
-  const kukuTx = layout.isPortrait ? 0 : layout.stageWidth * 0.14 * Math.pow(easedP, 0.85);
-  const kukuTy = layout.isPortrait ? 0 : layout.stageHeight * 0.025 * easedP;
-  const kukuScale = layout.isPortrait ? 1 : 1 + 0.16 * easedP;
+  const kukuTx = layout.stageWidth * 0.14 * Math.pow(easedP, 0.85);
+  const kukuTy = layout.stageHeight * 0.025 * easedP;
+  const kukuScale = 1 + 0.16 * easedP;
   const kukuOpacity =
     easedP <= 0.42 ? 1 : Math.max(0, 1 - (easedP - 0.42) / 0.42);
 

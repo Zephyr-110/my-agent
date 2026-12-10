@@ -1,9 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LOGIN_TIMINGS } from '../../lib/loginCamera';
-import { LOGIN_ASSET_URLS, type LoginScenePhase } from '../../lib/loginScene';
+import {
+  classifyVideoPlayError,
+  getLoginVideoDeckMode,
+  LOGIN_ASSET_URLS,
+  type LoginScenePhase,
+} from '../../lib/loginScene';
 
 interface LoginVideoDeckProps {
   phase: LoginScenePhase;
+  isPortraitMobile: boolean;
   showVideoLayer: boolean;
   showTurnVideo: boolean;
   skipInstant: boolean;
@@ -12,14 +18,20 @@ interface LoginVideoDeckProps {
 }
 
 /**
- * Desktop landscape VP9 video deck inside `.login-stage-canvas`:
- * - Dual `<video>` seamless 0.6s crossfade loop on `ambient_loop.webm`
- * - `turn_segment.webm` 120ms crossfade handoff into dolly push-in at ~4.5s
- * - On instant Enter-skip (`skipInstant` or `phase === 'ready' | 'success'`), all videos
- *   pause synchronously and reset with zero ghosting or delayed crossfade.
+ * Unified 16:9 VP9 video deck inside `.login-stage-canvas` (landscape & portrait mobile):
+ * - Desktop landscape (`desktop-dual-crossfade`): dual `<video>` 0.6s crossfade loop on `ambient_loop.webm`
+ *   + preloaded `turn_segment.webm`.
+ * - Portrait mobile (`portrait-single-loop`): single `<video loop>` for `ambient_loop.webm` + on-demand
+ *   `turn_segment.webm` (`preload="metadata"`), keeping max 2 `<video>` elements and 1 active steady-state
+ *   decoder (never 3 concurrent hardware decoders on Android/mobile SoCs).
+ * - Android Chrome autoplay resilience: if `play()` is rejected (`NotAllowedError`), the deck stays
+ *   transparent so the composition-locked poster underneath acts as fallback, and retries playback on the
+ *   next user tap/click/key gesture without falsely triggering fatal video degradation.
+ * - On instant Enter-skip (`skipInstant` or `phase === 'ready' | 'success'`), all videos pause synchronously.
  */
 export function LoginVideoDeck({
   phase,
+  isPortraitMobile,
   showVideoLayer,
   showTurnVideo,
   skipInstant,
@@ -32,32 +44,72 @@ export function LoginVideoDeck({
   const activeAmbientIdxRef = useRef<0 | 1>(0);
   const turnTriggeredRef = useRef(false);
 
-  const stopImmediately = skipInstant || phase === 'ready' || phase === 'success';
+  const [ambientVisible, setAmbientVisible] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [turnFrameReady, setTurnFrameReady] = useState(false);
 
-  // Dual-video 0.6s seamless crossfade loop for ambient_loop.webm
+  const deckMode = getLoginVideoDeckMode(isPortraitMobile);
+  const isSingleLoopMode = deckMode === 'portrait-single-loop';
+  const stopImmediately = skipInstant || phase === 'ready' || phase === 'success';
+  const shouldPlayAmbient = phase === 'ambient' || phase === 'returning';
+
+  // Ambient playback controller: single-video loop on portrait mobile, dual-video crossfade on desktop
   useEffect(() => {
     const vidA = ambientARef.current;
     const vidB = ambientBRef.current;
-    if (!vidA || !vidB) return;
+    if (!vidA) return;
 
-    const videos: [HTMLVideoElement, HTMLVideoElement] = [vidA, vidB];
-    const shouldPlayAmbient = phase === 'ambient' || phase === 'returning';
+    const pauseAmbient = () => {
+      vidA.pause();
+      vidB?.pause();
+    };
 
     if (!shouldPlayAmbient) {
       if (stopImmediately) {
-        vidA.pause();
-        vidB.pause();
+        pauseAmbient();
         return;
       }
-      // Delay pausing slightly during turn crossfade so the 120ms handoff stays live
+      // During turn phase on mobile, keep ambient alive until turn's first frame is ready + crossfade finishes
+      if (phase === 'turn' && !turnFrameReady) {
+        return;
+      }
       const delayMs = phase === 'turn' ? LOGIN_TIMINGS.turnCrossfadeMs + 60 : 280;
-      const pauseTimer = window.setTimeout(() => {
-        vidA.pause();
-        vidB.pause();
-      }, delayMs);
+      const pauseTimer = window.setTimeout(pauseAmbient, delayMs);
       return () => window.clearTimeout(pauseTimer);
     }
 
+    let cancelled = false;
+    const playAmbientElement = (el: HTMLVideoElement) => {
+      el.muted = true;
+      void el
+        .play()
+        .then(() => {
+          if (cancelled) return;
+          setAutoplayBlocked(false);
+          if (el.readyState >= 2) {
+            setAmbientVisible(true);
+          }
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          if (classifyVideoPlayError(err) === 'autoplay-blocked') {
+            setAutoplayBlocked(true);
+            setAmbientVisible(false);
+          }
+        });
+    };
+
+    if (isSingleLoopMode || !vidB) {
+      activeAmbientIdxRef.current = 0;
+      vidA.style.zIndex = '1';
+      vidA.style.opacity = '1';
+      playAmbientElement(vidA);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const videos: [HTMLVideoElement, HTMLVideoElement] = [vidA, vidB];
     const activeIdx = activeAmbientIdxRef.current;
     const standbyIdx: 0 | 1 = activeIdx === 0 ? 1 : 0;
     const active = videos[activeIdx];
@@ -76,7 +128,7 @@ export function LoginVideoDeck({
       }
     }
 
-    void active.play().catch(() => {});
+    playAmbientElement(active);
 
     let rafId = 0;
     const tick = () => {
@@ -99,6 +151,7 @@ export function LoginVideoDeck({
           } catch {
             // Ignore seek failure
           }
+          next.muted = true;
           void next.play().catch(() => {});
         }
         const alpha = Math.max(0, Math.min(1, 1 - remaining / fadeSec));
@@ -127,9 +180,43 @@ export function LoginVideoDeck({
 
     rafId = window.requestAnimationFrame(tick);
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [phase, stopImmediately]);
+  }, [isSingleLoopMode, phase, shouldPlayAmbient, stopImmediately, turnFrameReady]);
+
+  // Android Chrome autoplay-blocked retry: keep poster visible and retry play() on first user gesture
+  useEffect(() => {
+    if (!autoplayBlocked || stopImmediately || !shouldPlayAmbient) return;
+
+    const retryPlayback = () => {
+      const target = isSingleLoopMode
+        ? ambientARef.current
+        : activeAmbientIdxRef.current === 0
+          ? ambientARef.current
+          : ambientBRef.current;
+      if (!target) return;
+      target.muted = true;
+      void target
+        .play()
+        .then(() => {
+          setAutoplayBlocked(false);
+          setAmbientVisible(true);
+        })
+        .catch(() => {
+          // Keep armed so subsequent click/tap can still unlock playback
+        });
+    };
+
+    window.addEventListener('pointerdown', retryPlayback, true);
+    window.addEventListener('click', retryPlayback, true);
+    window.addEventListener('keydown', retryPlayback, true);
+    return () => {
+      window.removeEventListener('pointerdown', retryPlayback, true);
+      window.removeEventListener('click', retryPlayback, true);
+      window.removeEventListener('keydown', retryPlayback, true);
+    };
+  }, [autoplayBlocked, isSingleLoopMode, shouldPlayAmbient, stopImmediately]);
 
   // Turn segment video: 120ms fade-in on trigger, hand off to dolly push-in at ~4.5s
   useEffect(() => {
@@ -145,6 +232,7 @@ export function LoginVideoDeck({
           // Ignore seek failure
         }
       }
+      setTurnFrameReady(false);
     };
 
     if (phase !== 'turn') {
@@ -153,14 +241,19 @@ export function LoginVideoDeck({
         resetTurnVideo();
         return;
       }
-      const pauseTimer = window.setTimeout(
-        resetTurnVideo,
-        LOGIN_TIMINGS.videoToStaticCrossfadeMs + 80
-      );
-      return () => window.clearTimeout(pauseTimer);
+      if (phase === 'zoom') {
+        const pauseTimer = window.setTimeout(
+          resetTurnVideo,
+          LOGIN_TIMINGS.videoToStaticCrossfadeMs + 80
+        );
+        return () => window.clearTimeout(pauseTimer);
+      }
+      resetTurnVideo();
+      return;
     }
 
     turnTriggeredRef.current = false;
+    setTurnFrameReady(turnEl.readyState >= 2);
     try {
       turnEl.currentTime = 0;
     } catch {
@@ -173,6 +266,7 @@ export function LoginVideoDeck({
       onTurnPushReady();
     };
 
+    turnEl.muted = true;
     void turnEl.play().catch(() => {
       triggerPushOnce();
     });
@@ -192,41 +286,67 @@ export function LoginVideoDeck({
     };
   }, [onTurnPushReady, phase, stopImmediately]);
 
+  const ambientReady = ambientVisible && !autoplayBlocked;
+  const turnVisible = showTurnVideo && turnFrameReady;
+
   return (
     <div
       aria-hidden="true"
       data-video-active={showVideoLayer ? 'true' : 'false'}
+      data-video-deck-mode={deckMode}
+      data-ambient-ready={ambientReady ? 'true' : 'false'}
+      data-autoplay-blocked={autoplayBlocked ? 'true' : undefined}
       data-skip-instant={skipInstant ? 'true' : undefined}
       className="login-video-deck"
     >
-      <video
-        ref={ambientARef}
-        src={LOGIN_ASSET_URLS.ambientLoopVideo}
-        muted
-        playsInline
-        preload="auto"
-        data-login-video="ambient-a"
-        onError={onVideoError}
-        className="login-layer login-video-ambient"
-      />
-      <video
-        ref={ambientBRef}
-        src={LOGIN_ASSET_URLS.ambientLoopVideo}
-        muted
-        playsInline
-        preload="auto"
-        data-login-video="ambient-b"
-        onError={onVideoError}
-        className="login-layer login-video-ambient"
-      />
+      <div className="login-video-ambient-group" data-ambient-ready={ambientReady ? 'true' : 'false'}>
+        <video
+          ref={ambientARef}
+          src={LOGIN_ASSET_URLS.ambientLoopVideo}
+          muted
+          playsInline
+          autoPlay
+          loop={isSingleLoopMode}
+          preload="auto"
+          data-login-video="ambient-a"
+          onPlaying={() => {
+            setAutoplayBlocked(false);
+            setAmbientVisible(true);
+          }}
+          onError={onVideoError}
+          className="login-layer login-video-ambient"
+        />
+        {!isSingleLoopMode && (
+          <video
+            ref={ambientBRef}
+            src={LOGIN_ASSET_URLS.ambientLoopVideo}
+            muted
+            playsInline
+            preload="auto"
+            data-login-video="ambient-b"
+            onPlaying={() => {
+              setAutoplayBlocked(false);
+              setAmbientVisible(true);
+            }}
+            onError={onVideoError}
+            className="login-layer login-video-ambient"
+          />
+        )}
+      </div>
       <video
         ref={turnVideoRef}
         src={LOGIN_ASSET_URLS.turnSegmentVideo}
         muted
         playsInline
-        preload="auto"
+        preload={isSingleLoopMode ? 'metadata' : 'auto'}
         data-login-video="turn"
-        data-turn-visible={showTurnVideo ? 'true' : 'false'}
+        data-turn-visible={turnVisible ? 'true' : 'false'}
+        onLoadedData={() => {
+          if (phase === 'turn') setTurnFrameReady(true);
+        }}
+        onPlaying={() => {
+          if (phase === 'turn') setTurnFrameReady(true);
+        }}
         onError={() => {
           if (phase === 'turn') onTurnPushReady();
         }}

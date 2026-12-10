@@ -6,7 +6,7 @@ import {
   LOGIN_ASSET_URLS,
   LOGIN_BRAND_URLS,
   type LoginScenePhase,
-  PORTRAIT_HIT_QUAD_9X16,
+  PORTRAIT_HIT_QUAD_16X9,
   type StageCameraLayout,
 } from '../../lib/loginScene';
 import { LoginVideoDeck } from './LoginVideoDeck';
@@ -34,11 +34,12 @@ interface LoginStageLayersProps {
 }
 
 /**
- * v9 login stage layers rendered inside `.login-stage-canvas` (origin pinned to screen quad center):
- * 1. Base poster (`poster_16x9.webp` or `poster_9x16.webp`) for instant first paint & portrait/static modes.
+ * v9 login stage layers rendered inside `.login-stage-canvas` (unified 16:9 coordinate space,
+ * origin pinned to screen quad center across desktop landscape & portrait mobile):
+ * 1. Base poster (`poster_16x9.webp`) for instant first paint, autoplay-blocked fallback & degraded static mode.
  * 2. Crisp 2560x1440 static layers (`1_room_bg`, `fx_lamp_glow`, `2_midground`, `fx_screen_glow`,
  *    `5_koukou_yarn`, `4_kuku_turn`) revealed via crossfade the instant push-in begins.
- * 3. Landscape video deck (`LoginVideoDeck`) with instant pause on Enter-skip.
+ * 3. Unified video deck (`LoginVideoDeck`): dual crossfade on desktop, single-video loop on portrait mobile.
  * 4. Left-wall brand gallery (Coco lockup + framed Kuku & Koukou photo) inside the stage canvas
  *    so both zoom & fade in lockstep with the room scene (never floating separately).
  * 5. Exact slanted quadrilateral click hotspot on desktop; generous CRT+keyboard touch zone on portrait mobile.
@@ -64,17 +65,17 @@ export function LoginStageLayers({
   screenGlowRef,
   brandLogoRef,
 }: LoginStageLayersProps) {
-  const useDesktopVideo = !isStaticMode && !isPortraitMobile;
+  const useAnimatedScene = !isStaticMode;
   const originStyle: CSSProperties = {
     transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
   };
   const wallGallery = computeWallGalleryLayout(layout);
   const framedPhotoClipPath = computeQuadClipPath(FRAMED_PHOTO_CLIP_QUAD);
-  const hitQuad = isPortraitMobile ? PORTRAIT_HIT_QUAD_9X16 : layout.quadPct;
+  const hitQuad = isPortraitMobile ? PORTRAIT_HIT_QUAD_16X9 : layout.quadPct;
 
   return (
     <>
-      {/* Base poster: instant first paint & portrait/static source */}
+      {/* Base poster: instant first paint, autoplay-blocked fallback & degraded static source */}
       {!posterFailed && (
         <img
           src={posterUrl}
@@ -87,8 +88,8 @@ export function LoginStageLayers({
         />
       )}
 
-      {/* Landscape crisp 2560x1440 layered static composition (revealed smoothly on push-in) */}
-      {useDesktopVideo && (
+      {/* Crisp 2560x1440 layered static composition (revealed smoothly on push-in across desktop & mobile) */}
+      {useAnimatedScene && (
         <div
           aria-hidden="true"
           data-layers-ready={layersReady ? 'true' : 'false'}
@@ -125,21 +126,11 @@ export function LoginStageLayers({
         </div>
       )}
 
-      {/* Portrait 9:16 synchronous screen glow wrapper */}
-      {!isStaticMode && isPortraitMobile && (
-        <div
-          ref={screenGlowRef}
-          aria-hidden="true"
-          data-glow-active={screenGlowActive ? 'true' : 'false'}
-          className="login-screen-glow-wrap login-portrait-glow login-z-screen-glow"
-          style={originStyle}
-        />
-      )}
-
-      {/* Desktop landscape video deck */}
-      {useDesktopVideo && (
+      {/* Unified video deck: dual-video crossfade on desktop, single-video loop on portrait mobile */}
+      {useAnimatedScene && (
         <LoginVideoDeck
           phase={phase}
+          isPortraitMobile={isPortraitMobile}
           showVideoLayer={showVideoLayer}
           showTurnVideo={showTurnVideo}
           skipInstant={skipInstant}

@@ -11,6 +11,7 @@ import {
   LOGIN_TIMINGS,
 } from '../src/lib/loginCamera.ts';
 import {
+  classifyVideoPlayError,
   computeBrandLogoLayout,
   computeLandscapeStageLayout,
   computePortraitStageLayout,
@@ -18,13 +19,16 @@ import {
   computeWallGalleryLayout,
   deriveLoginStageFlags,
   FRAMED_PHOTO_CLIP_QUAD,
+  getLoginVideoDeckMode,
   isPortraitMobileViewport,
+  LANDSCAPE_MEDIA_OBJECT_POSITION,
   LOGIN_ASSET_URLS,
   LOGIN_BRAND_URLS,
   LOGIN_SCREEN_BG,
+  PORTRAIT_HIT_QUAD_16X9,
   PORTRAIT_HIT_QUAD_9X16,
+  PORTRAIT_MEDIA_OBJECT_POSITION,
   SCREEN_CENTER_16X9,
-  SCREEN_CENTER_9X16,
   SCREEN_QUAD_16X9,
   SCREEN_QUAD_9X16,
   shouldEnterSkipLoginAnimation,
@@ -82,17 +86,23 @@ test('16:9 and 9:16 screen quad coordinates and cover layouts center cleanly acr
   assert.equal(isPortraitMobileViewport(1440, 900), false);
 
   for (const [vw, vh] of [
-    [390, 844],
     [375, 667],
+    [390, 844],
+    [430, 932],
   ]) {
     const portrait = computePortraitStageLayout(vw, vh);
     assert.ok(portrait.stageWidth >= vw - 0.5);
-    assert.ok(portrait.stageHeight >= vh - 0.5);
-    assert.ok(Math.abs(portrait.stageWidth / portrait.stageHeight - 9 / 16) < 0.001);
-    assert.ok(Math.abs(portrait.originPct.x - SCREEN_CENTER_9X16.x) < 1e-6);
+    assert.ok(portrait.stageHeight > 0 && portrait.stageHeight < vh);
+    assert.ok(Math.abs(portrait.stageWidth / portrait.stageHeight - 16 / 9) < 0.001);
+    assert.equal(portrait.mediaObjectPosition, PORTRAIT_MEDIA_OBJECT_POSITION);
+    assert.ok(Math.abs(portrait.originPct.x - SCREEN_CENTER_16X9.x) < 1e-6);
+    assert.ok(Math.abs(portrait.originPct.y - SCREEN_CENTER_16X9.y) < 1e-6);
     assert.ok(Math.abs(portrait.originViewportPx.x + portrait.zoomTx - vw / 2) < 1e-6);
     assert.ok(Math.abs(portrait.originViewportPx.y + portrait.zoomTy - vh / 2) < 1e-6);
+    // Anchored flush to bottom floor so Koukou & Kuku stool stay grounded
+    assert.ok(Math.abs(portrait.stageTop + portrait.stageHeight - vh) < 0.5);
   }
+  assert.equal(computeLandscapeStageLayout(1440, 900).mediaObjectPosition, LANDSCAPE_MEDIA_OBJECT_POSITION);
 });
 
 test('projective matrix3d homography maps all 4 corners onto slanted CRT quad with sub-micropixel accuracy', () => {
@@ -264,7 +274,7 @@ test('brand assets exist and left-wall logo + framed photo gallery stay clear of
     }
   }
 
-  // Portrait mobile (375x667 / 390x844 / 430x932): top-left lockup + paired framed photo above lamp/characters
+  // Portrait mobile (375x667 / 390x844 / 430x932): top-left lockup + paired framed photo in upper wall above lamp/CRT/characters
   for (const [vw, vh] of [
     [375, 667],
     [390, 844],
@@ -273,21 +283,22 @@ test('brand assets exist and left-wall logo + framed photo gallery stay clear of
     const layout = computePortraitStageLayout(vw, vh);
     const gallery = computeWallGalleryLayout(layout);
     assert.equal(gallery.arrangement, 'portrait-pair');
-    // Logo anchored to upper-left empty wall (not centered)
+    // Logo anchored to upper-left empty wall (not centered), strictly inside viewport top & clear of lamp (38%)
     assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.42);
     assert.ok(gallery.logo.left + layout.stageLeft >= 14);
-    assert.ok(gallery.logo.top >= Math.max(0, -layout.stageTop));
-    assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.37);
+    assert.ok(gallery.logo.top + layout.stageTop >= 30);
+    assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.35);
 
-    // Framed photo visible and strictly inside upper empty wall, well clear of lamp (39.4%) & characters
+    // Framed photo visible and strictly inside upper empty wall, well clear of lamp & characters
     assert.equal(gallery.photo.visible, true);
     assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width);
     assert.ok(gallery.photo.left + gallery.photo.width + layout.stageLeft <= vw - 14);
-    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.37);
+    assert.ok(gallery.photo.top + layout.stageTop >= 8);
+    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.35);
   }
 });
 
-test('portrait cover crop preserves Kuku, CRT screen, and Koukou across 375x667, 390x844, 430x932', () => {
+test('portrait 16:9 video cover crop preserves CRT, Kuku, and Koukou across 375x667, 390x844, 430x932', () => {
   for (const [vw, vh] of [
     [375, 667],
     [390, 844],
@@ -296,17 +307,37 @@ test('portrait cover crop preserves Kuku, CRT screen, and Koukou across 375x667,
     const layout = computePortraitStageLayout(vw, vh);
     const visLeftPct = (-layout.stageLeft / layout.stageWidth) * 100;
     const visRightPct = ((vw - layout.stageLeft) / layout.stageWidth) * 100;
-    const visTopPct = (-layout.stageTop / layout.stageHeight) * 100;
-    const visBottomPct = ((vh - layout.stageTop) / layout.stageHeight) * 100;
 
-    // CRT front bezel & screen (27%-60%), Kuku (53%-93.8%), Koukou + tail (55%-96.0%)
-    assert.ok(visLeftPct <= 27, `${vw}x${vh} left crop ${visLeftPct.toFixed(2)}% clips CRT bezel`);
-    assert.ok(visRightPct >= 96.0, `${vw}x${vh} right crop ${visRightPct.toFixed(2)}% clips Koukou/Kuku`);
-    assert.ok(visTopPct <= 1, `${vw}x${vh} top crop ${visTopPct.toFixed(2)}% unexpected`);
-    assert.ok(visBottomPct >= 99.5, `${vw}x${vh} bottom crop ${visBottomPct.toFixed(2)}% clips Koukou`);
+    // 16:9 source bounds: CRT monitor (32.62%..54.0%), Kuku (50.94%..69.38%), Koukou+yarn (73.01%..92.62%)
+    assert.ok(visLeftPct <= 32.62, `${vw}x${vh} left crop ${visLeftPct.toFixed(2)}% clips CRT monitor`);
+    assert.ok(visRightPct >= 92.62, `${vw}x${vh} right crop ${visRightPct.toFixed(2)}% clips Koukou tail`);
+    // CRT screen quad sits completely inside visible viewport
+    assert.ok(layout.quadViewportPx.tl.x > 0 && layout.quadViewportPx.br.x < vw);
+    assert.ok(layout.quadViewportPx.tl.y > 0 && layout.quadViewportPx.br.y < vh);
+
+    // Generous portrait touch target covers CRT + keyboard and stays well above 48px minimum
+    const hitW = ((PORTRAIT_HIT_QUAD_16X9.tr.x - PORTRAIT_HIT_QUAD_16X9.tl.x) / 100) * layout.stageWidth;
+    const hitH = ((PORTRAIT_HIT_QUAD_16X9.bl.y - PORTRAIT_HIT_QUAD_16X9.tl.y) / 100) * layout.stageHeight;
+    assert.ok(hitW >= 100 && hitH >= 100, `${vw}x${vh} portrait CRT hit target too small: ${hitW}x${hitH}`);
   }
 
+  assert.match(computeQuadClipPath(PORTRAIT_HIT_QUAD_16X9), /^polygon\(/);
   assert.match(computeQuadClipPath(PORTRAIT_HIT_QUAD_9X16), /^polygon\(/);
+});
+
+test('portrait video deck enforces single-video loop (no 3-way decode) and classifies Android play() rejections', () => {
+  assert.equal(getLoginVideoDeckMode(true), 'portrait-single-loop');
+  assert.equal(getLoginVideoDeckMode(false), 'desktop-dual-crossfade');
+
+  const abortErr = Object.assign(new Error('The play() request was interrupted by a call to pause()'), {
+    name: 'AbortError',
+  });
+  const notAllowedErr = Object.assign(new Error('play() failed because the user didn\'t interact'), {
+    name: 'NotAllowedError',
+  });
+  assert.equal(classifyVideoPlayError(abortErr), 'aborted');
+  assert.equal(classifyVideoPlayError(notAllowedErr), 'autoplay-blocked');
+  assert.equal(classifyVideoPlayError(new Error('unknown playback rejection')), 'autoplay-blocked');
 });
 
 test('Enter skips login animation cleanly from every non-ready phase and preserves submit in ready', () => {

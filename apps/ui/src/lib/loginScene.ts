@@ -34,7 +34,7 @@ export const SCREEN_QUAD_9X16: Quad2D = {
   bl: { x: 42.37, y: 62.04 },
 };
 
-/** Generous touch hotspot over CRT monitor + keyboard on portrait mobile (all >= 48px touch target). */
+/** Generous touch hotspot over CRT monitor + keyboard on legacy 9:16 canvas. */
 export const PORTRAIT_HIT_QUAD_9X16: Quad2D = {
   tl: { x: 24, y: 40 },
   tr: { x: 64, y: 39 },
@@ -43,11 +43,30 @@ export const PORTRAIT_HIT_QUAD_9X16: Quad2D = {
 };
 
 /**
- * Portrait 9:16 cover crop anchor bias:
- * - X bias 0.80 crops excess left sofa/lamp edge so Kuku (right headphone/tail ~93.8%)
- *   and Koukou (curled tail ~96.0%) stay completely inside frame on narrow 390x844 & 430x932 screens.
- * - Y bias 0.92 crops excess top empty wall when viewport is shorter than 9:16 so Koukou at the floor stays intact.
+ * Generous touch hotspot over CRT monitor + keyboard on unified 16:9 stage in portrait mobile
+ * (~157px x 150px on 375x667, well above the 48px mobile touch target minimum).
  */
+export const PORTRAIT_HIT_QUAD_16X9: Quad2D = {
+  tl: { x: 32, y: 40 },
+  tr: { x: 56, y: 39 },
+  br: { x: 58, y: 84 },
+  bl: { x: 32, y: 84 },
+};
+
+/**
+ * Portrait 16:9 video & poster cover-crop framing:
+ * - Visible horizontal span = 62% of the 16:9 frame (`31.92% .. 93.92%`).
+ * - `object-position: 84% 100%` anchors the full subject group:
+ *   CRT monitor (32.6%..54.0%), Kuku (50.9%..69.4%), plant, yarn ball, and Koukou (73.0%..92.6%).
+ * - Exact same 16:9 coordinate space is shared by `poster_16x9.webp`, `ambient_loop.webm`,
+ *   `turn_segment.webm`, and the 2560x1440 push-in layers so poster -> video -> push-in has zero jump.
+ */
+export const PORTRAIT_VIDEO_SUBJECT_SPAN = 0.62;
+export const PORTRAIT_VIDEO_ANCHOR_X = 0.84;
+export const PORTRAIT_MEDIA_OBJECT_POSITION = '84% 100%';
+export const LANDSCAPE_MEDIA_OBJECT_POSITION = '50% 50%';
+
+/** Legacy 9:16 crop bias constants kept exported for reference. */
 export const PORTRAIT_CROP_BIAS_X = 0.8;
 export const PORTRAIT_CROP_BIAS_Y = 0.92;
 
@@ -140,6 +159,7 @@ export interface StageCameraLayout {
   zoomTx: number;
   zoomTy: number;
   sceneZoomScale: number;
+  mediaObjectPosition: string;
   isPortrait: boolean;
 }
 
@@ -153,8 +173,9 @@ function mapQuad(quad: Quad2D, fn: (pt: Point2D) => Point2D): Quad2D {
 }
 
 /**
- * Computes fullscreen cover stage geometry and exact screen-quad landing parameters
- * for both landscape 16:9 and portrait 9:16 viewports.
+ * Computes cover stage geometry and exact screen-quad landing parameters for both
+ * landscape 16:9 and portrait mobile viewports (unified 16:9 media canvas so poster,
+ * `ambient_loop.webm`, `turn_segment.webm`, and push-in layers align with zero jump).
  */
 export function computeStageLayout(
   viewportWidth: number,
@@ -163,18 +184,21 @@ export function computeStageLayout(
 ): StageCameraLayout {
   const vw = Math.max(isPortrait ? 280 : 320, viewportWidth);
   const vh = Math.max(isPortrait ? 360 : 240, viewportHeight);
-  const ratio = isPortrait ? CANVAS_9X16_RATIO : CANVAS_16X9_RATIO;
-  const quadPct = isPortrait ? SCREEN_QUAD_9X16 : SCREEN_QUAD_16X9;
-  const originPct = isPortrait ? SCREEN_CENTER_9X16 : SCREEN_CENTER_16X9;
+  const ratio = CANVAS_16X9_RATIO;
+  const quadPct = SCREEN_QUAD_16X9;
+  const originPct = SCREEN_CENTER_16X9;
 
-  const stageWidth = Math.max(vw, vh * ratio);
+  const stageWidth = isPortrait
+    ? vw / PORTRAIT_VIDEO_SUBJECT_SPAN
+    : Math.max(vw, vh * ratio);
   const stageHeight = stageWidth / ratio;
   const stageLeft = isPortrait
-    ? (vw - stageWidth) * PORTRAIT_CROP_BIAS_X
+    ? (vw - stageWidth) * PORTRAIT_VIDEO_ANCHOR_X
     : (vw - stageWidth) / 2;
-  const stageTop = isPortrait
-    ? (vh - stageHeight) * PORTRAIT_CROP_BIAS_Y
-    : (vh - stageHeight) / 2;
+  const stageTop = isPortrait ? vh - stageHeight : (vh - stageHeight) / 2;
+  const mediaObjectPosition = isPortrait
+    ? PORTRAIT_MEDIA_OBJECT_POSITION
+    : LANDSCAPE_MEDIA_OBJECT_POSITION;
 
   const originStagePx: Point2D = {
     x: (originPct.x / 100) * stageWidth,
@@ -209,7 +233,7 @@ export function computeStageLayout(
 
   // Scale scene enough to push CRT frame past vertical edges while keeping 2560x1440 crisp
   const sceneZoomScale = isPortrait
-    ? Math.max(4.5, Math.min(7.5, Math.max(scaleToFillWidth, scaleToFillHeight) * 1.05))
+    ? Math.max(5.5, Math.min(10.5, Math.max(scaleToFillWidth, scaleToFillHeight) * 0.92))
     : Math.max(5.0, Math.min(7.2, scaleToFillHeight * 1.18));
 
   return {
@@ -228,6 +252,7 @@ export function computeStageLayout(
     zoomTx,
     zoomTy,
     sceneZoomScale,
+    mediaObjectPosition,
     isPortrait,
   };
 }
@@ -292,23 +317,25 @@ export function computeWallGalleryLayout(layout: StageCameraLayout): WallGallery
   const visTop = Math.max(0, -layout.stageTop);
 
   if (layout.isPortrait) {
-    const upperWallSafeBottom = sh * 0.37;
-    const availWallH = Math.max(60, upperWallSafeBottom - visTop);
+    // In portrait unified 16:9 mode, stageTop > 0 extends the upper wall above y=0 in stage coordinates.
+    const portraitVisTop = -layout.stageTop;
+    const upperWallSafeBottom = sh * 0.35;
+    const availWallH = Math.max(96, upperWallSafeBottom - portraitVisTop);
     const padX = Math.max(16, vw * 0.048);
 
     const logoW = Math.max(132, Math.min(vw * 0.44, 184));
     const logoH = logoW / BRAND_LOCKUP_ASPECT;
     const logoLeft = visLeft + padX;
-    const logoTop = visTop + Math.max(30, Math.min(68, availWallH * 0.22));
+    const logoTop = portraitVisTop + Math.max(36, Math.min(132, availWallH * 0.22));
 
     const gap = Math.max(14, vw * 0.04);
     const maxPhotoW = visRight - padX - (logoLeft + logoW + gap);
     const photoW = Math.max(0, Math.min(maxPhotoW, vw * 0.34, 146));
     const photoH = photoW / FRAMED_PHOTO_ASPECT;
-    const photoTop = Math.min(logoTop + logoH * 0.32, upperWallSafeBottom - photoH - 12);
+    const photoTop = Math.min(logoTop + logoH * 0.28, upperWallSafeBottom - photoH - 16);
     const photoLeft = visRight - padX - photoW;
     const photoVisible =
-      photoW >= 88 && photoTop >= visTop + 8 && photoTop + photoH <= upperWallSafeBottom;
+      photoW >= 88 && photoTop >= portraitVisTop + 8 && photoTop + photoH <= upperWallSafeBottom;
 
     return {
       arrangement: 'portrait-pair',
@@ -480,6 +507,34 @@ export function supportsWebmVideo(): boolean {
   } catch {
     return false;
   }
+}
+
+export type LoginVideoDeckMode = 'portrait-single-loop' | 'desktop-dual-crossfade';
+
+/**
+ * Selects the video decode topology for the current orientation:
+ * - Portrait mobile uses single-video `<video loop>` for `ambient_loop.webm` + on-demand `turn_segment.webm`
+ *   (max 2 `<video>` elements, 1 active steady-state decoder, never 3 concurrent decoders on mobile SoCs).
+ * - Desktop landscape uses dual-video 0.6s crossfade loop + preloaded `turn_segment.webm`.
+ */
+export function getLoginVideoDeckMode(isPortraitMobile: boolean): LoginVideoDeckMode {
+  return isPortraitMobile ? 'portrait-single-loop' : 'desktop-dual-crossfade';
+}
+
+export type VideoPlayErrorKind = 'aborted' | 'autoplay-blocked';
+
+/**
+ * Classifies an HTMLMediaElement.play() rejection:
+ * - `AbortError` occurs when pause()/phase-change interrupts a pending play() and is benign.
+ * - `NotAllowedError` (or any other rejection while ambient should play) indicates browser autoplay
+ *   blocking (e.g. Android Chrome / Low Power Mode) -> keep poster visible and retry on user gesture.
+ */
+export function classifyVideoPlayError(err: unknown): VideoPlayErrorKind {
+  if (err && typeof err === 'object' && 'name' in err) {
+    const name = String((err as { name?: unknown }).name);
+    if (name === 'AbortError') return 'aborted';
+  }
+  return 'autoplay-blocked';
 }
 
 export function isPortraitMobileViewport(width: number, height: number): boolean {

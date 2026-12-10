@@ -12,7 +12,6 @@ interface UseLoginChoreographyOptions {
   exiting: boolean;
   authSucceeded: boolean;
   isStaticMode: boolean;
-  isPortraitMobile: boolean;
   seenInSession: boolean;
   variant: LoginSceneVariant;
   loading: boolean;
@@ -35,9 +34,8 @@ interface UseLoginChoreographyOptions {
 
 /**
  * v9 login choreography state machine:
- * - Full visit (desktop): starts in `ambient` (10s seamless dual-video loop) -> click screen or any key
- *   triggers `turn` (120ms fade into turn_segment.webm) -> at ~4.5s starts 2.8s dolly `zoom` -> `boot` -> `ready`.
- * - Full visit (portrait mobile): starts in `ambient` (poster_9x16) -> tap screen or type -> 2.8s dolly `zoom` -> `ready`.
+ * - Full visit (desktop & portrait mobile): starts in `ambient` (`ambient_loop.webm`) -> click/tap screen
+ *   or any key triggers `turn` (120ms fade into `turn_segment.webm`) -> at ~4.5s starts 2.8s dolly `zoom` -> `boot` -> `ready`.
  * - Return (Esc, click outside console, or 30s idle): 2.4s reverse dolly `returning` -> `ambient`, preserving password.
  * - Same-session revisit (`short`): <= 1.0s smooth push-in straight to `ready`.
  * - Zero dropped keys: every keystroke typed in ambient/turn/zoom is captured into the password input.
@@ -46,7 +44,6 @@ export function useLoginChoreography({
   exiting,
   authSucceeded,
   isStaticMode,
-  isPortraitMobile,
   seenInSession,
   variant,
   loading,
@@ -136,13 +133,13 @@ export function useLoginChoreography({
     focusTokenInput();
     pushStartedForTurnRef.current = false;
 
-    // Interrupting a reverse pull-back or running portrait (poster_9x16) pushes in directly
-    if (progressRef.current > 0.02 || isPortraitMobile) {
+    // Interrupting a reverse pull-back pushes directly back into the terminal
+    if (progressRef.current > 0.02) {
       startDollyPush();
       return;
     }
 
-    // Desktop landscape: 120ms crossfade into turn_segment.webm, push starts at ~4.5s (with fallback guard)
+    // Both desktop & portrait mobile: 120ms crossfade into turn_segment.webm, push starts at ~4.5s (with fallback guard)
     phaseRef.current = 'turn';
     setTimelinePhase('turn');
     scheduleTimer(LOGIN_TIMINGS.turnPushFallbackMs, () => {
@@ -155,7 +152,6 @@ export function useLoginChoreography({
     clearTimers,
     exiting,
     focusTokenInput,
-    isPortraitMobile,
     isStaticMode,
     progressRef,
     scheduleTimer,
@@ -188,13 +184,6 @@ export function useLoginChoreography({
       focusTokenInput();
     });
   }, [animateTo, authSucceeded, clearTimers, exiting, focusTokenInput, isStaticMode, loading]);
-
-  // If device rotates into portrait mid-turn (where desktop turn video unmounts), proceed smoothly to dolly push
-  useEffect(() => {
-    if (isPortraitMobile && phaseRef.current === 'turn') {
-      startDollyPush();
-    }
-  }, [isPortraitMobile, startDollyPush]);
 
   // Mount choreography: short revisit glides <= 1s straight into ready; full visit stays alive in ambient
   useEffect(() => {
