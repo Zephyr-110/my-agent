@@ -141,7 +141,11 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             type="submit"
             disabled={loading || !token.trim()}
             data-loading={loading ? 'true' : undefined}
-            className="btn-primary w-full h-11 rounded-full text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(212,86,74,0.22)] cursor-pointer"
+            className={
+              loading || !token.trim()
+                ? 'w-full h-11 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 bg-[var(--neutral-bg)] text-[var(--text-muted)] border border-[var(--border-strong)] disabled:opacity-80 disabled:cursor-not-allowed'
+                : 'btn-primary w-full h-11 rounded-full text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(212,86,74,0.22)] cursor-pointer'
+            }
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {loading ? '正在验证口令…' : '唤醒抠抠'}
@@ -153,7 +157,11 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
               disabled={loading}
               data-loading={loading ? 'true' : undefined}
               onClick={() => void handlePasskey()}
-              className="btn-secondary w-full h-11 rounded-full text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+              className={
+                loading
+                  ? 'w-full h-11 rounded-full text-xs font-medium inline-flex items-center justify-center gap-2 bg-[var(--neutral-bg)] text-[var(--text-muted)] border border-[var(--border-strong)] disabled:opacity-80 disabled:cursor-not-allowed'
+                  : 'btn-secondary w-full h-11 rounded-full text-xs inline-flex items-center justify-center gap-2 cursor-pointer'
+              }
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, FileText, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Attachment } from '@my-agent/shared';
 import { downloadAuthenticatedFile, useAuthenticatedMediaUrl } from '../lib/authMedia';
@@ -175,6 +175,18 @@ export function ImageLightbox({
   image: { src: string; name: string } | null;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    if (!image) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [image, onClose]);
+
   if (!image) return null;
   return (
     <div

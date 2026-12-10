@@ -611,16 +611,16 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  ascent-override: 88%;
-  descent-override: 12%;
+  ascent-override: 92%;
+  descent-override: 16%;
   line-gap-override: 0%;
 }
 
 @font-face {
   font-family: 'PetDisplayFallback';
   src: local('PingFang SC'), local('Microsoft YaHei'), local('Hiragino Sans GB');
-  ascent-override: 88%;
-  descent-override: 12%;
+  ascent-override: 92%;
+  descent-override: 16%;
   line-gap-override: 0%;
 }
 

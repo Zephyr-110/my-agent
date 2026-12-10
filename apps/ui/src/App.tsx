@@ -28,11 +28,7 @@ import {
 } from './components/StateBackgroundPlayer';
 import { VaultPetView, type VaultSubTab } from './components/VaultPetView';
 import { api, getStoredToken } from './lib/api';
-import {
-  type ApprovalNavBadge,
-  getApprovalNavBadges,
-  summarizePendingApprovals,
-} from './lib/approvalSummary';
+import { summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
   isLeftEdgeSwipeStart,
@@ -493,36 +489,46 @@ export function App() {
 
   const sessionTurnAvatarState = deriveSessionTurnAvatarState(turnState, activeChatSessionId);
 
-  const isWaitingDanger = petState === 'waiting_approval' && approvalSummary.tone === 'danger';
+  // Top-bar status reflects real connection / active turn / error / sleep only (never persistent pending-approval nags)
+  const headerTurnState: PetAvatarState =
+    turnState.phase === 'error'
+      ? 'alert'
+      : turnState.phase === 'working' || turnState.phase === 'streaming'
+        ? 'working'
+        : turnState.phase === 'thinking'
+          ? 'thinking'
+          : turnState.phase === 'received'
+            ? 'awake'
+            : isSleeping
+              ? 'sleeping'
+              : 'idle';
 
   const formattedTurnSummary = formatTurnSummaryForPersona(turnState.summaryText, activeTheme);
   const statusText =
-    petState === 'alert'
+    headerTurnState === 'alert'
       ? formattedTurnSummary
-      : petState === 'waiting_approval'
+      : headerTurnState === 'working' ||
+          headerTurnState === 'thinking' ||
+          headerTurnState === 'awake'
         ? formattedTurnSummary
-        : petState === 'working' || petState === 'thinking' || petState === 'awake'
-          ? formattedTurnSummary
-          : petState === 'sleeping'
-            ? activePersona.sleepingStatus
-            : connected
-              ? '运行正常 · 随时待命'
-              : '正在重连服务端…';
+        : headerTurnState === 'sleeping'
+          ? activePersona.sleepingStatus
+          : connected
+            ? '运行正常 · 随时待命'
+            : '正在重连服务端…';
 
   const statusDotColor =
-    petState === 'alert' || isWaitingDanger
+    headerTurnState === 'alert'
       ? 'bg-[var(--danger)]'
-      : petState === 'waiting_approval'
-        ? 'bg-[var(--warning)]'
-        : petState === 'working' || petState === 'awake'
-          ? 'bg-[var(--primary)] animate-pulse'
-          : petState === 'thinking'
-            ? 'bg-[var(--thinking)] animate-pulse'
-            : petState === 'sleeping'
-              ? 'bg-[var(--sleeping)]'
-              : connected
-                ? 'bg-[var(--success)]'
-                : 'bg-[var(--text-muted)]';
+      : headerTurnState === 'working' || headerTurnState === 'awake'
+        ? 'bg-[var(--primary)] animate-pulse'
+        : headerTurnState === 'thinking'
+          ? 'bg-[var(--thinking)] animate-pulse'
+          : headerTurnState === 'sleeping'
+            ? 'bg-[var(--sleeping)]'
+            : connected
+              ? 'bg-[var(--success)]'
+              : 'bg-[var(--text-muted)]';
 
   const handleLogout = async () => {
     await api.logout();
@@ -716,17 +722,15 @@ export function App() {
     );
   }
 
-  const approvalNavBadges = getApprovalNavBadges(approvalSummary);
   const navItems: Array<{
     key: TabKey;
     label: string;
     shortLabel: string;
     icon: typeof MessageCircle;
-    badges?: ApprovalNavBadge[];
   }> = [
     { key: 'chat', label: '对话', shortLabel: '对话', icon: MessageCircle },
     { key: 'pet', label: '宠物', shortLabel: '宠物', icon: Sparkles },
-    { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox, badges: approvalNavBadges },
+    { key: 'approvals', label: '审批', shortLabel: '审批', icon: Inbox },
     { key: 'vault', label: '记忆', shortLabel: '记忆', icon: BookOpen },
     { key: 'ops', label: '主机体检', shortLabel: '体检', icon: Activity },
     { key: 'settings', label: '设置', shortLabel: '设置', icon: Sliders },
@@ -788,12 +792,15 @@ export function App() {
         />
       </div>
 
-      {/* Global Toast Overlay (copy fallback & system notices) */}
+      {/* Global Toast Overlay (top-centered below header/mode bar so it never occludes composer or mode switch) */}
       {globalToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center"
+          data-global-toast="true"
+          className={`pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] ${
+            tab === 'chat' ? 'md:top-[114px]' : 'md:top-[60px]'
+          } left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] text-center`}
         >
           {globalToast}
         </div>
@@ -853,24 +860,6 @@ export function App() {
                     />
                     {item.label}
                   </span>
-                  {item.badges && item.badges.length > 0 && (
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      {item.badges.map((b) => (
-                        <span
-                          key={b.key}
-                          title={b.title}
-                          data-approval-badge={b.key}
-                          className={`min-w-[20px] h-[20px] px-1.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-bold tabular-nums flex items-center justify-center ${
-                            b.tone === 'danger'
-                              ? 'bg-[var(--danger)] text-[var(--danger-fg)]'
-                              : 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]'
-                          }`}
-                        >
-                          {b.count}
-                        </span>
-                      ))}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -907,48 +896,26 @@ export function App() {
 
             <button
               type="button"
-              data-status-pill-tone={petState === 'waiting_approval' ? approvalSummary.tone : petState}
+              data-status-pill-tone={headerTurnState}
               onClick={() => {
-                if (pendingCount > 0) navigateTab('approvals');
-                else if (turnState.phase === 'error') {
+                if (turnState.phase === 'error') {
                   dispatchTurn({ type: 'clear_error' });
                 } else {
                   navigateTab('ops');
                 }
               }}
               className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[85%] ${
-                petState === 'alert' || isWaitingDanger
+                headerTurnState === 'alert'
                   ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                  : petState === 'waiting_approval'
-                    ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
-                    : petState === 'thinking'
-                      ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
-                      : petState === 'sleeping'
-                        ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  : headerTurnState === 'thinking'
+                    ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
+                    : headerTurnState === 'sleeping'
+                      ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
               <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
-              {petState === 'waiting_approval' && approvalNavBadges.length > 0 ? (
-                <span className="truncate inline-flex items-center gap-1.5 min-w-0">
-                  {approvalNavBadges.map((b, idx) => (
-                    <span key={b.key} className="inline-flex items-center gap-1.5 shrink-0">
-                      {idx > 0 && <span className="opacity-60">·</span>}
-                      <span
-                        className={
-                          b.tone === 'danger'
-                            ? 'text-[var(--danger)] font-semibold'
-                            : 'text-[var(--warning)]'
-                        }
-                      >
-                        {b.label}
-                      </span>
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="truncate">{statusText}</span>
-              )}
+              <span className="truncate">{statusText}</span>
             </button>
           </div>
 

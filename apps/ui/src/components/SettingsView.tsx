@@ -1513,28 +1513,36 @@ export function SettingsView({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span>{formatRelativeTime(s.last_used_at)}</span>
-                                <span>·</span>
-                                <span>
-                                  {s.auth_method === 'passkey' ? 'Passkey 登录' : '主口令登录'}
+                              <div
+                                data-device-meta="true"
+                                className="text-xs text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5"
+                              >
+                                <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  {[
+                                    formatRelativeTime(s.last_used_at),
+                                    s.auth_method === 'passkey' ? 'Passkey 登录' : '主口令登录',
+                                  ]
+                                    .filter(Boolean)
+                                    .map((part, idx) => (
+                                      <span key={part} className="inline-flex items-center gap-x-1.5">
+                                        {idx > 0 && <span aria-hidden="true">·</span>}
+                                        <span>{part}</span>
+                                      </span>
+                                    ))}
                                 </span>
                                 {parsed.hasRawUa && (
-                                  <>
-                                    <span>·</span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedUaIds((prev) => ({
-                                          ...prev,
-                                          [s.id]: !prev[s.id],
-                                        }))
-                                      }
-                                      className="btn-tactile btn-touch px-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer inline-flex items-center"
-                                    >
-                                      {uaOpen ? '收起设备详情' : '查看设备详情'}
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedUaIds((prev) => ({
+                                        ...prev,
+                                        [s.id]: !prev[s.id],
+                                      }))
+                                    }
+                                    className="btn-tactile btn-touch px-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer inline-flex items-center"
+                                  >
+                                    {uaOpen ? '收起设备详情' : '查看设备详情'}
+                                  </button>
                                 )}
                               </div>
                             </div>

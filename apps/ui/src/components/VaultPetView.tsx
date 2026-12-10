@@ -188,6 +188,19 @@ export function VaultPetView({
     };
   }, [isActive, focusFilePath, focusFileNonce]);
 
+  // Escape closes top-most overlay (Create Memory modal or Document Detail drawer)
+  useEffect(() => {
+    if (!isActive || (!newModalOpen && !drawerPath)) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (newModalOpen) setNewModalOpen(false);
+      else if (drawerPath) setDrawerPath(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isActive, newModalOpen, drawerPath]);
+
   const handleRunBackup = async () => {
     setRunningBackup(true);
     setBackupNotice('');
@@ -728,6 +741,9 @@ export function VaultPetView({
           onClick={() => setDrawerPath(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeDocMeta?.title ?? '记忆文档详情'}
             className="w-full max-w-2xl h-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >

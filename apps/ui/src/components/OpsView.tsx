@@ -272,6 +272,19 @@ export function OpsView({
     };
   }, [isActive, sendWs, subscribeWs]);
 
+  // Escape closes rollback confirmation modal when open
+  useEffect(() => {
+    if (!confirmRollbackOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setConfirmRollbackOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmRollbackOpen]);
+
   const handleConfirmRollback = async () => {
     setSubmittingRollback(true);
     setNotice('');
@@ -653,19 +666,19 @@ export function OpsView({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <select
                 value={selectedCommit}
                 onChange={(e) => setSelectedCommit(e.target.value)}
                 aria-label="选择配置快照版本"
-                className="h-10 md:h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                className="h-10 md:h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] pl-3 pr-9 truncate text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
               >
                 {etcCommits.length === 0 ? (
-                  <option value="HEAD~1">上一版本（HEAD~1）</option>
+                  <option value="HEAD~1">上一版本 · HEAD~1</option>
                 ) : (
                   etcCommits.map((c) => (
                     <option key={`${c.hash}-${c.date}`} value={c.hash}>
-                      {c.date} · {c.message} ({c.hash})
+                      {c.date} · {c.hash.slice(0, 7)}
                     </option>
                   ))
                 )}
@@ -681,6 +694,18 @@ export function OpsView({
               </button>
             </div>
           </div>
+
+          {selectedCommitObj && (
+            <p
+              data-ops-snapshot-desc="true"
+              className="text-xs text-[var(--text-secondary)] bg-[var(--bg-soft)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 py-2 break-words"
+            >
+              <span className="font-mono text-[var(--text-muted)] mr-1.5">
+                {selectedCommitObj.hash.slice(0, 7)}
+              </span>
+              <span>{selectedCommitObj.message}</span>
+            </p>
+          )}
 
           {notice && (
             <div className="rounded-[var(--radius-control)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">

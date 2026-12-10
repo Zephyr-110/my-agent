@@ -1929,3 +1929,101 @@ Scope: **仅改动 `apps/brain/**`、`seeds/skills/ops-l3-etckeeper.md` 与 `WOR
   3. `ab4b274` — `fix(brain): add idempotent backfill aligning orphaned DRAFT social_posts into review and approval queues`
   4. `65365f5` — `docs(seeds): revise ops-l3-etckeeper runbook from 2026-12-10 live verification`
   5. 本条 `WORKORDER-NOTES.md` 记录提交
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · P0 小修批：Toast 移位 / 搜索双× / 登录禁用态 / 快照下拉 / 抽屉 Esc / 摘除常驻提醒条与徽标 + 3 项待确诊核查）
+
+Baseline: `0f8119d`  
+Scope: **纯前端 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/brain/**`、`packages/shared/**`、`ops-hand/**` 及 `0f8119d` 运维单面回复（`OpsReplySurface.tsx` + `seamless` 段落流）**零改动**；宠物侧多气泡、所有业务文案与人格语气零改动；本批未新增任何徽标、红点或常驻提醒条，也未顺手触碰已否决项。
+
+---
+
+## 1. 已确诊项（1–6 项）落地明细与实测证据
+
+1. **全局 Toast 移至顶部居中，不再遮挡输入区与模式切换条**
+   - **落点**：`apps/ui/src/App.tsx`（`globalToast`）、`apps/ui/src/components/ChatView.tsx`（`modeToast`）。
+   - **做法**：
+     - `globalToast` 由 `bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] md:bottom-6` 改为顶部居中并加 `pointer-events-none`：移动端 `top-[calc(env(safe-area-inset-top,0px)+64px)]`（56px 顶栏下方 8px）；桌面端按当前页避让模式条——对话页 `md:top-[114px]`（52px 顶栏 + 54px 模式条 + 8px）、其余页面 `md:top-[60px]`（52px 顶栏 + 8px），水平按主内容区居中 `md:left-[calc(50%+112px)]`。
+     - 同步对齐 `ChatView.tsx` 的 `modeToast` 定位至 `top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[114px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 pointer-events-none`，解决桌面切模式时 `modeToast` 压在模式切换条上的问题。
+     - **时长说明**：现行时长常量为 `globalToast` `2600ms`（`App.tsx:203`）、`modeToast` `2400ms`（`ChatView.tsx:962`），均紧贴目标 2.5s，按工单规矩保持不强改；颜色、圆角、字号本体零改动。
+   - **实测证据（无头 Chromium）**：
+     - 移动端 `390×844`：切换模式触发 Toast 位于 `top=64px, bottom=112px`，输入框位于 `composerTop=738px`，`overlapsComposer: false`、`overlapsSendBtn: false`，2.7s 后自动消失（`item1MobileDismissed: true`）。
+     - 桌面端 `1440×900`：切营业模式触发 Toast 位于 `top=114px, bottom=142px`，模式条底边 `modeBarBottom=113px`，`overlapsModeBar: false`，2.4s 后自动消失（`item1DesktopDismissed: true`）。
+
+2. **全局搜索消除双 `×`**
+   - **落点**：`apps/ui/src/index.css`（`@layer base` 块内全局样式，避免新增业务专用类，符合 `UI_RULES.md` §2.1）。
+   - **做法**：新增 `input[type='search']::-webkit-search-cancel-button, input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }`，隐藏 WebKit/Blink 原生清除图标，仅保留 `GlobalSearchOverlay.tsx` 自绘 `清空搜索词` 按钮。
+   - **实测证据**：输入「备份」后截图核验右侧仅剩 1 个自绘 `×` 按钮，点击后搜索值立即清空为 `""`。
+
+3. **登录页禁用态按钮修复（光标与中性灰对比度）**
+   - **落点**：`apps/ui/src/components/LoginGate.tsx`（主提交按钮「唤醒抠抠」与 Passkey 按钮「使用 Passkey 一键解锁」）。
+   - **做法**：禁用态（主按钮 `loading || !token.trim()`；Passkey 按钮 `loading`）避开无层 `.btn-primary` 的珊瑚红底白字覆盖，改用既有中性 token `bg-[var(--neutral-bg)] text-[var(--text-muted)] border border-[var(--border-strong)] disabled:opacity-80 disabled:cursor-not-allowed`；启用态类名逐字未改。
+   - **实测证据**：空口令时 `disabled: true`、`cursor: "not-allowed"`、`bg: rgb(239, 231, 222)`、`color: rgb(123, 109, 99)`（高可读中性灰）；输入口令后立即恢复 `disabled: false`、`cursor: "pointer"` 与既有珊瑚红主按钮样式。
+
+4. **主机体检 `/etc` 快照下拉：移动端防换行压箭头 + 下方联动完整描述**
+   - **落点**：`apps/ui/src/components/OpsView.tsx`（`#ops-snapshots` 区块）。
+   - **做法**：`<option>` 文本缩为两段式 `{c.date} · {c.hash.slice(0, 7)}`（空列表兜底 `上一版本 · HEAD~1`）；`<select>` 增补 `pl-3 pr-9 truncate font-mono` 防溢出压箭头；在下方新增选中项联动说明行（`data-ops-snapshot-desc="true"`）完整展示 `selectedCommitObj.message`。回滚弹窗与 L3 审批链零改动。
+   - **实测证据（`390×844` 移动端）**：长提交信息下下拉框高度保持单行 `40px`、`paddingRight: 36px`、`textOverflow: ellipsis`，箭头清晰无遮挡；展示 `2026-12-10 11:20 · c206a9e`，下方说明行完整显示提交信息；切换至第 2 条快照后说明行实时联动更新；点击「申请回滚配置」仍正常进入 L3 确认弹窗。
+
+5. **全站抽屉与弹窗逐一盘点补齐 `Escape` 关闭与显式 `×` 按钮**
+   - **逐个清单与改动**：
+     - **会话列表抽屉（`apps/ui/src/components/ChatView.tsx`）**：原缺失 Esc 监听与显式 `×` → 补齐打开且页面激活时的 `keydown Escape` 监听（关闭即移除），并在头部补充显式 `×` 按钮（`btn-icon`, `aria-label="关闭会话列表"`，抽屉宽微调 `w-64 → w-[272px]` 保证不拥挤）。
+     - **记忆详情抽屉 & 新增记忆弹窗（`apps/ui/src/components/VaultPetView.tsx`）**：原已有显式 `×` 按钮，缺失 Esc 监听 → 补齐 `keydown Escape` 监听（优先关闭顶层新增记忆弹窗，其次关闭文档抽屉，关闭即移除），并为详情抽屉补 `role="dialog" aria-modal="true"`。
+     - **移动端侧边栏抽屉（`apps/ui/src/components/MobileSidebarDrawer.tsx`）**：原已有 Esc 监听（L70–80）与显式 `×`（L151–158）→ 保持不动。
+     - **全局搜索层（`apps/ui/src/components/GlobalSearchOverlay.tsx`）**：原已有 Esc 监听（L127–137）与显式「取消」按钮 → 保持不动。
+     - **顺带补齐的同类弹窗**：`OpsView.tsx` 回滚确认弹窗与 `ChatAttachments.tsx` 大图预览 `ImageLightbox` 原均有显式 `×` 但缺 Esc → 一并补齐 `keydown Escape` 监听（关闭即卸载）。
+   - **实测证据**：桌面会话抽屉（Esc 关闭 + `×` 关闭双通）、记忆详情抽屉（Esc 关闭）、新增记忆弹窗（Esc 关闭）、移动侧边栏抽屉（Esc 关闭）、回滚确认弹窗（Esc 关闭）全部在无头 Chromium 实测通过。
+
+6. **摘除顶栏常驻审批提醒条与侧边栏导航数字徽标**
+   - **落点**：`apps/ui/src/App.tsx`、`apps/ui/src/components/MobileSidebarDrawer.tsx`。
+   - **做法**：
+     - **顶栏状态胶囊（`App.tsx`）**：新增仅反映真实连接/活跃回合/异常/休眠态的 `headerTurnState`，摘除顶栏 `<header>` 中在 `pendingCount > 0` 时渲染的黄色「N 条社媒外发待确认」/红色「N 项高危运维操作待审批」常驻提醒条逻辑与 `getApprovalNavBadges` 依赖。
+     - **桌面侧边栏与移动侧边栏导航（`App.tsx`、`MobileSidebarDrawer.tsx`）**：移除 `navItems` 的 `badges` 字段及侧边栏导航项上的所有数字角标渲染。
+     - **保留项与耦合说明**：
+       - 各页面内部计数与列表（审批页待审列表与计数、宠物页草稿审核标签数字、记忆页档案数、设置页标签计数、桌面运维右栏 `OpsLivingPanel` 页内摘要卡）以及对话内真正用于决审的 L2/L3 审批操作卡片（`[data-inline-approval="true"]`）均原样保留。
+       - `App.tsx` 仍保留 `pendingApprovals` / `approvalSummary` 拉取与 `deriveAvatarState`（第七批头像等批态与 `OpsLivingPanel` 依赖该数据），未改动 `turnStateMachine.ts` 及任何审批创建/流转/决定逻辑，避免破坏既有功能状态。
+   - **实测证据（含 1 条 L3 运维 + 2 条 L2 社媒待审 mock 数据）**：运维/营业双模式下顶栏状态胶囊 `pillTone: "idle"`（无黄色「社媒外发待确认」常驻条），桌面与移动侧边栏 `asideBadges = 0` / `mobileNavBadges = 0`；对话内 L3/L2 审批操作卡正常显示；进入 `/approvals` 仍正常显示全部 3 条待审与内部计数 `3`。
+
+---
+
+## 2. 待确诊项（7–9 项）病因诊断与处理结论
+
+7. **营业模式人设条文字下部被裁切（已查因 + 字体度量与行盒加固）**
+   - **病因核查结果**：
+     - 评审怀疑的 `ChatView.tsx:1044`（`h-12`）实为桌面**会话列表抽屉头部**（「全部会话」），并非营业模式人设条。
+     - 真正的人设条位于 `ChatView.tsx:1164–1174`（`hidden md:block py-2 border-b ... shrink-0`），内部无固定高度、无 `overflow-hidden`（Chromium 实测整条高 `69px`、父容器高 `24px`、`overflow: visible`）。在当前基线 `0f8119d` 下，无头 Chromium 1280/1440（2× DPR）实测截图确认**不存在 30% 下部裁切**。
+     - 但进一步解析自托管字体 `apps/ui/public/fonts/zcool-kuaile-pet-subset.woff2` 的真表头发现：**`OS/2` 与 `head` 实际字形外框为 `winAscent = 913`（91.3%）、`winDescent = 152`（15.2%），`head.yMin = -152`**，而 `motion.css` 原 `@font-face` 配的是 `ascent-override: 88%; descent-override: 12%`（小于真实 `winDescent 15.2%` 且未给下方 `1px/2px` 暖桃 `text-shadow` 留余量），同时 `ChatView.tsx:1168` 的 `<span>` 为裸 `inline`（行内盒紧贴 14px em-box），在部分渲染引擎/缩放比下可能导致底部边缘贴紧。
+   - **对症处理**：将 `apps/ui/src/motion.css` 中 `PetDisplayRound` 与同度量兜底 `PetDisplayFallback` 同步微调为 `ascent-override: 92%; descent-override: 16%; line-gap-override: 0%;`（保持 swap 零跳动），并在 `ChatView.tsx:1168` 的人设名 `<span>` 补 `inline-block py-0.5 leading-normal`（实测文本盒高由 `14px → 25px`，位于 `69px` 条内居中且四周余量充足）；未重构顶栏。
+
+8. **设置 → 模型凭证：`select` 与 `input` 不等高（实测等高，按规矩跳过）**
+   - **实测数据（无头 Chromium，桌面 `1440×900` & 移动 `390×844`）**：
+     - 服务商名字 `<input>`（`SettingsView.tsx:797–803`，`h-10 border px-3 text-xs font-mono`，`box-sizing: border-box`）：桌面 **`40px`**（`y = 353.875`），移动 **`40px`**。
+     - 接口协议 `<select>`（`SettingsView.tsx:810–818`，`h-10 border px-3 text-xs`，`box-sizing: border-box`）：桌面 **`40px`**（`y = 353.875`），移动 **`40px`**。
+     - 同表单其余 `<input>`（接口地址、API 密钥）均为 **`40px`**；「角色路由」分区相邻 `select` / `input`（`h-10 md:h-9`）桌面实测均为 **`36px` vs `36px`**。
+     - **高度差实测为 `0px`**（视觉上右列整体偏高仅因 `<select>` 下方带一行灰色说明 `<p>`，左列 `<input>` 下方无说明文案，并非控件本身不等高）。
+   - **处理结论**：严格按工单「若实测等高、症状不存在，如实回报并跳过，不许为改而改」，**未做冗余修改**。
+
+9. **设置 → 安全与设备：元信息行尾残留「·」（已复现确因并根治）**
+   - **复现与病因定位（`apps/ui/src/components/SettingsView.tsx:1516–1539`）**：
+     - 并非字符串拼接空字段残留，而是该元信息行使用 `flex flex-wrap items-center gap-x-2`，却把两个分隔符 `<span>·</span>` 写成**独立 flex 子项**置于 `查看设备详情` `<button>` 之前。
+     - 在 `390×844` 移动端实测复现：`Chrome · Windows` 条目下，`2 小时前活跃` + `·` + `Passkey 登录` + `·` 共占第一行（行尾残留孤立 `·`），而 `查看设备详情` 折到第二行（`y=706 → y=724`）。
+   - **对症修复**：
+     - 将文本元信息（活跃时间、登录方式）先 `.filter(Boolean)` 去空后包裹于 `inline-flex flex-wrap`，每段从第 2 项起**自带前置 `·`**（`<span>·</span><span>{part}</span>` 同盒），彻底杜绝任何折行位置在行尾留下孤立 `·`；
+     - 去掉 `查看设备详情` 按钮前的独立 `<span>·</span>`，改用 `gap-x-2.5` 与带下划线的按钮样式自然区隔。
+   - **实测证据（`390×844` 移动端）**：`Safari · macOS` 单行展示 `刚刚活跃 · 主口令登录   查看设备详情`；`Chrome · Windows` 两行折行展示第一行 `2 小时前活跃 · Passkey 登录`、第二行 `查看设备详情`，所有行 `hasTrailingDot: false`。
+
+---
+
+## 3. 全批五项验收与红线自证
+
+- `pnpm check:boundaries`：**PASS**（144 files, 677 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+- `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+- `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 53 files, 0 warnings, 0 errors）
+- `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（`@my-agent/ui` **5/5**、`@my-agent/shared` **3/3**、`@my-agent/brain` **46/46**；测试时按惯例将 `TEMP/TMP` 指向同仓 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **红线与 `UI_RULES.md` 自证**：
+  - `git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/components/chat/OpsReplySurface.tsx` → **空（0 行改动）**。
+  - 豁免文件净增行数全部达标（`≤ +30`）：`App.tsx` `-33`、`MobileSidebarDrawer.tsx` `-20`、`ChatView.tsx` `+26`、`OpsView.tsx` `+25`、`VaultPetView.tsx` `+16`、`SettingsView.tsx` `+8`、`index.css` `+7`、`motion.css` `0`。
+  - `git diff -- apps/ui/src/components` 零新增硬编码语义 hex、零新写 `transition-duration` / `cubic-bezier` / `scrollIntoView` 字面量。

@@ -1022,17 +1022,31 @@ export function ChatView({
     el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
   }, [input]);
 
+  // Escape closes desktop session list drawer when open
+  useEffect(() => {
+    if (!isActive || !showSessionsDrawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowSessionsDrawer(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isActive, showSessionsDrawer]);
+
   const chatPersona: AppTheme = currentMode === 'pet' ? 'pet' : 'ops';
   const isOpsChat = chatPersona === 'ops';
   const chatIdentity = getPersonaIdentity(chatPersona);
 
   return (
     <div className="h-full flex overflow-hidden relative">
-      {/* Mode Switch Toast */}
+      {/* Mode Switch Toast (below desktop mode bar & mobile header so it never occludes controls) */}
       {modeToast && (
         <div
           role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
+          data-mode-toast="true"
+          className="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[114px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
         >
           {modeToast}
         </div>
@@ -1040,14 +1054,18 @@ export function ChatView({
 
       {/* Desktop Collapsible Session List Drawer (mobile uses unified MobileSidebarDrawer) */}
       {showSessionsDrawer && (
-        <aside className="hidden md:flex w-64 shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col">
-          <div className="h-12 px-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">全部会话</span>
-            <div className="flex items-center gap-1">
+        <aside
+          role="dialog"
+          aria-label="全部会话"
+          className="hidden md:flex w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col"
+        >
+          <div className="h-12 px-3 border-b border-[var(--border)] flex items-center justify-between gap-1.5">
+            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">全部会话</span>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => void handleCreateSession('main')}
-                className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
               >
                 <Plus className="h-3 w-3" />
                 运维
@@ -1055,10 +1073,18 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => void handleCreateSession('pet')}
-                className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
               >
                 <Plus className="h-3 w-3" />
                 营业
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSessionsDrawer(false)}
+                aria-label="关闭会话列表"
+                className="btn-icon h-8 w-8 text-[var(--text-secondary)] cursor-pointer shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -1165,7 +1191,7 @@ export function ChatView({
             <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
               <PetAvatar persona="pet" variant="hero" size="md" interactive state={petState} />
               <div className="min-w-0 flex-1">
-                <span className="pet-display-title text-[14px] font-bold text-[var(--text-primary)]">
+                <span className="pet-display-title inline-block py-0.5 text-[14px] leading-normal font-bold text-[var(--text-primary)]">
                   抠抠 · Coco
                 </span>
               </div>
