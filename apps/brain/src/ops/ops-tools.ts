@@ -6,9 +6,13 @@ import type { ApprovalService } from '../approval/service.js';
 import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
 import { ApprovalPauseSignal, type RegisteredTool } from '../runtime/tool-registry.js';
 
+export const DEFAULT_ETCKEEPER_LOG_LIMIT = 15;
+export const MAX_ETCKEEPER_LOG_LIMIT = 50;
+
 /**
- * Ops-owned tools (`exec_shell`, `etckeeper_commit`, and Ops <-> Pet governance bridge tools).
+ * Ops-owned tools (`exec_shell`, `etckeeper_commit`, `etckeeper_log`, and Ops <-> Pet governance bridge tools).
  * Physically scoped to non-pet sessions (`scope: 'ops'`).
+ * Note: `rollback` is intentionally NOT exposed to the LLM — rollback initiation stays console/API-only with L3 approval.
  */
 export function createOpsTools(deps: {
   hand: HandClientLike;
@@ -89,6 +93,59 @@ export function createOpsTools(deps: {
         );
         if (!resp.ok) throw new Error(resp.error?.message ?? 'etckeeper commit failed');
         return resp.data;
+      },
+    },
+    {
+      name: 'etckeeper_log',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description:
+            'Inspect recent /etc configuration commit history via etckeeper (read-only, no L3 approval required). Returns a list of commits with hash, date, and message.',
+          inputSchema: z.object({
+            limit: z
+              .number()
+              .int()
+              .min(1)
+              .max(MAX_ETCKEEPER_LOG_LIMIT)
+              .optional()
+              .describe(
+                `Maximum number of commits to return (1-${MAX_ETCKEEPER_LOG_LIMIT}, default ${DEFAULT_ETCKEEPER_LOG_LIMIT})`
+              ),
+          }),
+        }),
+      execute: async (input, { task }) => {
+        const rawLimit =
+          input.limit !== undefined ? Number(input.limit) : DEFAULT_ETCKEEPER_LOG_LIMIT;
+        const limit = Number.isFinite(rawLimit)
+          ? Math.min(MAX_ETCKEEPER_LOG_LIMIT, Math.max(1, Math.trunc(rawLimit)))
+          : DEFAULT_ETCKEEPER_LOG_LIMIT;
+        const resp = await deps.hand.etckeeper(
+          { op: 'log', limit },
+          { taskId: task.id }
+        );
+        if (!resp.ok) {
+          const codePrefix = resp.error?.code ? `${resp.error.code}: ` : '';
+          throw new Error(`${codePrefix}${resp.error?.message ?? 'etckeeper log failed'}`);
+        }
+        const data = (resp.data ?? {}) as {
+          commits?: Array<{ hash?: unknown; date?: unknown; message?: unknown }>;
+          exit_code?: unknown;
+        };
+        const commits = Array.isArray(data.commits)
+          ? data.commits.map((c) => ({
+              hash: String(c.hash ?? ''),
+              date: String(c.date ?? ''),
+              message: String(c.message ?? ''),
+            }))
+          : [];
+        return {
+          op: 'log' as const,
+          limit,
+          count: commits.length,
+          commits,
+          ...(typeof data.exit_code === 'number' ? { exit_code: data.exit_code } : {}),
+        };
       },
     },
     {
