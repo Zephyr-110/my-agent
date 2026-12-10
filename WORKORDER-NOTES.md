@@ -2186,3 +2186,143 @@ Scope & Revertability: **单提交整体可回滚（试行形态）**——本�
   - `git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/components/chat/OpsReplySurface.tsx` → **空（0 行改动）**。
   - `apps/ui/src/index.css` 宠物主题块（L1–125、`.pet-bg-*`、宠物 `.code-hl`）**逐字节零改动**。
   - 所有豁免文件净增行数均 `≤ +30`（`OpsView.tsx` `+21`、`VaultPetView.tsx` `+8`、`index.css` `+7`、`SettingsView.tsx` `+4`、`ChatView.tsx` `+1`、`App.tsx` `0`），新建 `apps/ui/src/lib/opsMetricsTone.ts` 仅 27 行。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · 质感批：字体上线 / 噪点 / 暖光 / 环境动效 / 展示字 / 琥珀瘦身 / 哑金细线 / 批末杂项）
+
+Baseline: `156da26`  
+Execution order: 严格按编号顺序执行 `1 → 2 → 3 → 4 → 5 → 6 → （无头实屏验收第 6 项通过后）→ 7 → 8`  
+Scope: **纯前端 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/brain/**`、`packages/shared/**`、`ops-hand/**` **零改动**；`156da26` 暖黑底色与暖石墨灰阶地基（`#0c0b0a` / 框架去色 / 成功安静化）零回改；圆角形状、审批页结构（无分组/折叠）、宠物主题色值与 `PetDisplayRound` `@font-face` 零改动；未新增任何徽标、红点或常驻提醒条。
+
+---
+
+## 1. 第 1 项：自托管字体来源与体积（零外链 CDN）
+
+- **落点**：`apps/ui/public/fonts/*.woff2`、`apps/ui/src/fonts.css`（`font-display: swap`，Latin `unicode-range` 分片，中文继续走现有系统兜底栈）、`apps/ui/src/main.tsx`（在 `./index.css` 之前引入）；`--font-ui` 与 `--font-mono` 变量值与宠物 `PetDisplayRound` 保持零改动。
+
+| 字体文件（`apps/ui/public/fonts/`） | 字体族与字重 | 官方开源出处与协议 | 文件体积 |
+| --- | --- | --- | ---: |
+| `inter-latin-wght-normal.woff2` | `Inter`（Variable `100..900`） | `@fontsource-variable/inter@5.3.1`（上游 rsms/inter，SIL OFL 1.1） | `48,256 bytes`（`47.1 KB`） |
+| `jetbrains-mono-latin-400-normal.woff2` | `JetBrains Mono`（`400..500`） | `@fontsource/jetbrains-mono@5.3.1`（上游 JetBrains/JetBrainsMono，SIL OFL 1.1） | `21,168 bytes`（`20.7 KB`） |
+| `jetbrains-mono-latin-600-normal.woff2` | `JetBrains Mono`（`600..700`） | `@fontsource/jetbrains-mono@5.3.1`（上游 JetBrains/JetBrainsMono，SIL OFL 1.1） | `21,860 bytes`（`21.3 KB`） |
+
+- **实测证据（无头 Chromium `document.fonts`）**：`Inter` (`100 900`)、`JetBrains Mono` (`400 500` & `600 700`)、`PetDisplayRound`、`PetDisplayFallback` 全部 `status: "loaded"`；桌面 `1440×900` 与移动 `390×844` 下指标数字与时间戳一致呈现 JetBrains Mono 字形。
+
+---
+
+## 2. 第 2 项 & 第 3 项：中性灰噪点纹理 + 极低暖光 / 面板高光 / 短页遮罩
+
+- **第 2 项（噪点纹理，仅运维）**：
+  - `apps/ui/src/App.tsx` 在根背景层（`z-0`）仅 `activeTheme === 'ops'` 挂载 `<div aria-hidden="true" data-ops-grain="true" className="ops-canvas-grain" />`。
+  - `apps/ui/src/motion.css`：180×180px 无缝内联 SVG `feTurbulence`（`feColorMatrix saturate=0` 纯中性灰、零色偏），`opacity: 0.026`（2.6%）、`mix-blend-mode: overlay`、`pointer-events: none`、静态零动画，层级位于画布之上、全部 `z-10` 面板之下；宠物侧不挂载。
+- **第 3 项（光与短页遮罩，仅运维）**：
+  - **画布暖光**：恢复 `apps/ui/src/index.css` `[data-theme='ops']` 下 `--canvas-glow`：`radial-gradient(ellipse 58% 52% at 78% 44%, rgba(255, 206, 148, 0.045) 0%, rgba(255, 198, 138, 0.018) 42%, transparent 74%)`（峰值 `0.045 < 0.05`，自右侧台灯方位漫出，未新造发光体系）。
+  - **面板上沿高光**：`--shadow-card` / `--shadow-soft`（`index.css`）与 `.ops-ai-bubble`（`motion.css`）增加暖白 1px 内顶棱 `inset 0 1px 0 rgba(255, 248, 238, 0.045)`（第 7 项落地后在非审批运维卡与回复面上精修为哑金内顶棱，见第 6 节）。
+  - **短页面遮罩**：在 `App.tsx` 仅为 `ops`（主机体检）与 `settings`（设置）两块 `<section>` 添加 `data-ops-short-scrim="true"`，`motion.css` 在 `[data-theme='ops']` 施加 `rgba(12, 11, 10, 0.13–0.16)` 暖黑渐变遮罩，压住穿透半透明卡片的酷酷白身子；对话页（`chat`）未加，保持定版气泡与场景关系。
+
+---
+
+## 3. 第 4 项：动效参数新旧对照表（只慢环境，交互零变慢）
+
+| 动效项 | 类别 | 旧参数 | 新参数 | 约束校验 |
+| --- | --- | --- | --- | --- |
+| `ambient-lamp-breathe`（台灯径向暖光） | 环境 | 周期 `5s`，`opacity 0.25 ↔ 0.40`（摆幅 `0.15`） | 周期 **`16s`**，`opacity 0.27 ↔ 0.345`（摆幅 **`0.075`**，减半） | 落入 12–20s、摆幅减半；reduced-motion 静态 `0.3` |
+| `ambient-scene-breathe`（全场景明暗） | 环境 | 周期 `14s`，`brightness 0.97 ↔ 1.03`（`±3%`） | 周期 **`18s`**，`brightness 0.985 ↔ 1.015`（**`±1.5%`**，减半） | 落入 12–20s、摆幅减半；reduced-motion `none` |
+| `ambient-diagonal-sweep`（斜向光带扫过） | 环境 | 周期 `24s` 连续扫过 | 周期 **`60s`**（`0%–24%` 轻扫，`24%–100%` 静默离屏） | 间隔拉长 2.5×；reduced-motion 隐藏 |
+| `msg-user-enter`（用户消息入场） | 交互 | `200ms`，签名缓动，`translate3d(8px, 0, 0)` | **`200ms`**（不变），签名缓动不变，`translate3d(5px, 0, 0)` | 时长零变慢；位移 `8px → 5px` |
+| `msg-assistant-enter`（回复入场） | 交互 | `220ms`，签名缓动，`translate3d(0, 8px, 0)` | **`220ms`**（不变），签名缓动不变，`translate3d(0, 5px, 0)` | 时长零变慢；位移 `8px → 5px` |
+| `bubble-enter`（`index.css` 气泡入场） | 交互 | `200ms`（移动 `150ms`），`translate3d(0, 7px, 0)` | **`200ms` / `150ms`**（不变），`translate3d(0, 5px, 0)` | 时长零变慢；位移 `7px → 5px` |
+| 连续消息 / 工具卡错开（stagger） | 交互 | `SegmentedBubbles` `55ms`；`OpsReplySurface` 工具卡与正文同帧入场 | `SegmentedBubbles` **`40ms`**；`OpsReplySurface` 工具卡 `0ms` + 正文 `.msg-stagger-1` **`40ms`**（`.msg-stagger-2` `80ms`） | 落入 `30–50ms`；reduced-motion 归零 `0ms !important` |
+| 按钮悬停 / 面板展开 / 发送弹跳 / 抽屉 | 交互 | `150ms` / `240ms` / `280ms` / `240ms` | **原值不变（≤ 0.3s）** | 零交互变慢 |
+
+---
+
+## 4. 第 5 项：三处展示字（严格封顶 3 处）+ `tabular-nums`
+
+- **三处展示字清单（经 Chromium DOM 查询 `data-ops-display-spot` 唯一集合严格为 3 类，无第 4 处）**：
+  1. `(a) brand`：`App.tsx`（桌面侧栏）与 `MobileSidebarDrawer.tsx`（移动侧栏）的「酷酷 `OPS`」字标——中文无衬线 `.ops-display-brand`（字重 700、字距 `0.04em`）+ 英文 `OPS` 走 `.ops-display-kicker`（JetBrains Mono 全大写 + `letter-spacing: 0.12em`）。
+  2. `(b) brief-header`：`OpsLivingPanel.tsx` 右栏底部「要紧事 / `OPS BRIEF`」小节标题——英文 `OPS BRIEF` 走 `.ops-display-kicker`（JetBrains Mono 全大写 + `letter-spacing: 0.12em`）。
+  3. `(c) page-title`：`PageHeader.tsx` 各页大标题 `<h2>`——中文无衬线 `.ops-display-heading`（字重 700、收紧字距 `-0.025em`），未引入任何衬线体。
+- **`tabular-nums` 全覆盖**：`OpsView.tsx`（KPI 百分比、负载、磁盘/内存容量、最后更新时间、备份成功时间、审计耗时与时间戳）、`ApprovalsView.tsx`（创建时间、近 7 天统计、字数）、`VaultPetView.tsx`（文件计数、备份时间与字节数）、`PetView.tsx`（草稿/帖子字数）、`SettingsView.tsx`（设备与 Passkey 时间）、`ChatView.tsx` / `ChatMessageItem.tsx`（会话消息数、消息时间戳）。
+
+---
+
+## 5. 第 6 项：L2 琥珀瘦身（先于第 7 项独立验收通过）
+
+- **落点**：`apps/ui/src/components/ApprovalsView.tsx`（commit `c5f77dd`）。
+- **改动**：
+  1. **顶部线细化**：L2 卡片顶部琥珀色条由 `h-1.5`（6px）收细至 **`h-[2px]`（2px）**；L3 红色卡片 `h-1.5` 保持零改动。
+  2. **去重保留单一标签**：在 L2 `PENDING` 卡上**保留「外发确认（L2）」徽章**、删去右侧重复的琥珀色「待审批」标签。**选留理由**：「外发确认（L2）」同时表达了“待我人工确认”的行动指令与“L2 社媒外发”的风险等级，而本页本身即处于「待审批」默认页签，右侧再挂一条琥珀色「待审批」属于纯语义重复；在非 `PENDING` 历史记录（已通过/已拒绝/已过期）与全部 L3 卡上，右侧状态标签仍照常显示。
+  3. **拆掉双层盒子**：L2 社媒预览区由套框 `rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] p-4` 扁平化为单层分隔 `border-t border-[var(--border)]/70 pt-3.5 space-y-3`，消除外框套内框的视觉噪音。
+- **独立先验结论（无头 Chromium 实屏核验后才启动第 7 项）**：L2 卡仅剩 `2px` 顶线 + 单一「外发确认（L2）」标签，辨识度清晰不降；L3 红色卡（`6px` 红顶条、`高风险（L3）`、`待审批`、命令终端盒、操作按钮）逐像素与改前一致。
+
+---
+
+## 6. 第 7 项：哑金细线（全站克制 5 处，审批卡与审批页内容区零金色）
+
+- **配色变量（仅 `[data-theme='ops']`，`apps/ui/src/motion.css`）**：
+  - `--deco-ops-gold-line: rgba(212, 175, 120, 0.28)`（低饱和哑金细线）
+  - `--deco-ops-gold-bevel: rgba(212, 175, 120, 0.22)`（1px 卡片内顶棱高光线）
+- **全站使用清单（共 5 处，均为 1px 细线或内顶高光线，零色块、零填充、零按钮底色）**：
+  1. **酷酷字标下划线**：`[data-theme='ops'] [data-ops-display-spot='brand']::after`（`App.tsx` 桌面侧栏 + `MobileSidebarDrawer.tsx` 移动侧栏，1px 渐变哑金下划线）。
+  2. **侧栏品牌区分隔线**：`[data-theme='ops'] [data-ops-gold-divider='sidebar-brand']`（`App.tsx` + `MobileSidebarDrawer.tsx` 品牌头底边 1px 哑金线）。
+  3. **简报小节分隔线**：`[data-theme='ops'] [data-ops-gold-divider='ops-brief']`（`OpsLivingPanel.tsx`「要紧事 / OPS BRIEF」底边 1px 哑金线）。
+  4. **运维 AI 回复面 1px 内顶高光线**：`[data-theme='ops'] .ops-ai-bubble`（`inset 0 1px 0 var(--deco-ops-gold-bevel)`）。
+  5. **运维短页非审批卡片 1px 内顶高光线**：`[data-theme='ops'] [data-ops-short-scrim='true'] .muse-card:not([data-approval-card]):not([data-inline-approval])`（仅作用于主机体检 `OpsView` 与设置 `SettingsView` 普通卡片，规则级显式排除所有审批卡与行内审批卡）。
+- **审批页零金色 & 同屏区分实屏验收**：
+  - Chromium DOM + 截图确认：`/approvals` 内容区 `goldDividersInApprovalsPane = 0`，全部 L2/L3 审批卡 `hasGoldInBoxShadow: false`、`hasGoldInBorder: false`；`Ops Chat` 右下简报区 1px 哑金分隔线（`rgba(212,175,120,0.28)`）紧邻下方高饱和琥珀徽标 `抠抠 1`（`#fbbf24`），线与标签形态与饱和度截然分离、完全不混。
+
+---
+
+## 7. 第 8 项：批末杂项逐处落点清单
+
+1. **全站时间格式统一显式中文 24 小时制（`'zh-CN'`, `hour12: false`）**：
+   - 新增纯工具模块 `apps/ui/src/lib/formatDisplay.ts`（139 行 `≤ 250`）提供 `formatDateTime24` / `formatTime24` / `formatDateZh`。
+   - 全仓清扫全部 **6 处**裸 `toLocale*()` 调用（改后全仓 `toLocale(?:String|TimeString|DateString)\(\s*\)` grep 为 0）：
+     - `apps/ui/src/components/ApprovalsView.tsx:427`（审批卡创建时间 → `formatDateTime24` + `tabular-nums`）
+     - `apps/ui/src/components/OpsView.tsx:120`（命令审计行时间 → `formatTime24`）
+     - `apps/ui/src/components/OpsView.tsx:617`（体检页备份摘要最近成功时间 → `formatDateTime24`）
+     - `apps/ui/src/components/VaultPetView.tsx:634`（记忆→备份与恢复最近成功时间 → `formatDateTime24`）
+     - `apps/ui/src/components/SettingsView.tsx:284`（设备最后活跃日期 → `formatDateZh`）
+     - `apps/ui/src/components/SettingsView.tsx:1446`（Passkey 添加日期 → `formatDateZh` + `tabular-nums`）
+2. **原始 ID 收纳为可点击复制等宽标签**：
+   - 新增 `apps/ui/src/components/CopyIdTag.tsx`（103 行 `≤ 350`），复用既有 `apps/ui/src/lib/clipboard.ts`（`copyPlainText` + `COPY_FEEDBACK_MS`）实现点击复制与 `已复制` 反馈；导出 `CopyIdTag` / `CopyIdText` / `CopyIdNodes`（零非组件导出，oxlint 0 警告）。
+   - 落点清单（会话内子任务头部的 `subagentHeader.taskId` 按规矩保持不动）：
+     - `apps/ui/src/components/ApprovalsView.tsx`：审批卡底栏 `item.id`（`apr_…`）改用 `<CopyIdTag id={item.id} />`。
+     - `apps/ui/src/components/PetView.tsx`：草稿审核卡片 `draft.post_id`（`pst_…`）改用 `<CopyIdTag />`；顶部状态条 `statusMsg`（含送审 `apr_…`/`pst_…`）改用 `<CopyIdText />`。
+     - `apps/ui/src/components/OpsView.tsx`：`/etc` 回滚提交成功提示 `notice`（含 `res.approval.id`）改用 `<CopyIdText />`。
+     - `apps/ui/src/components/MarkdownBody.tsx`：`p` / `li` / `td` 正文与精确匹配原始 ID 的行内 `code` 自动将 `apr_…` / `tsk_…` / `pst_…` 渲染为 `<CopyIdTag />`（代码块 `<pre>` 不受影响）。
+3. **侧栏 hover 抬高一档（暖灰体系内，无新色）**：
+   - `apps/ui/src/index.css` `[data-theme='ops']`：`--bg-surface-hover` 由 `#25221e` 抬至 **`#2f2b26`**（桌面侧栏与移动侧栏共用同一变量，明显可感且仍严守暖石墨阶梯）。
+4. **发送按钮禁用态对比度提升（仅运维，光标与禁用语义不变）**：
+   - `apps/ui/src/motion.css`：`[data-theme='ops'] [data-chat-composer='true'] button[type='submit']:disabled` 改用暖炭底 `#2c2824` + 暖灰字 `#a49c92`（对比度 ~5.4:1，WCAG AA）+ `1px solid var(--border-strong)` + `opacity: 0.92` + `cursor: not-allowed`；与启用态暖象牙白 `#f2efe9` 一眼区分且清晰可读，宠物侧不受影响。
+5. **路径按段截断（保住文件名可见）**：
+   - `apps/ui/src/lib/formatDisplay.ts` 实现 `truncatePathBySegments` 与 `formatCommandWithTruncatedPaths`（保留前缀 + `/…/` + 末尾目录与完整文件名，并保留完整 `title` 悬浮提示）。
+   - 落点清单：
+     - `apps/ui/src/components/OpsView.tsx`（`AuditLogRow` 审计命令行：`cat /var/backups/.../postgresql-cluster-manifest.json` → `cat /…/postgresql-cluster-manifest.json`）
+     - `apps/ui/src/components/chat/ToolCallCard.tsx`（步骤行与运行中头部 `targetPath`）
+     - `apps/ui/src/components/VaultPetView.tsx`（备份内容清单表 `f.path` 与源码编辑抽屉头 `drawerPath`）
+
+---
+
+## 8. 全批五项全绿、截图验收与红线自证
+
+- **五项全绿**：
+  - `pnpm check:boundaries`：**PASS**（scanned 147 files, 693 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 allowlisted `12/12` matched）
+  - `pnpm typecheck`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 56 files, 0 warnings, 0 errors）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（`@my-agent/ui` **5/5**、`@my-agent/shared` **3/3**、`@my-agent/brain` **46/46**；测试时按惯例将 `TEMP/TMP` 指向同仓 `.agent-data\tmp` 规避本机 C 盘 85% 保护线并在测后清理）
+- **无头 Chromium 截图验收（9 张全览）**：
+  - 运维对话（`1440×900` + `390×844`）：真字体加载、中性噪点、极低暖光、5 处哑金细线清晰克制、正文内 `apr_…`/`tsk_…` 转为复制标签、发送禁用态清晰可读。
+  - 主机体检（`1440×900` + `390×844`）：短页暖黑遮罩压住背景对比、等宽对齐数字、24h 中文时间、审计长路径按段截断保住文件名。
+  - 设置（`1440×900` + `390×844`）：短页暖黑遮罩与 1px 哑金内顶棱清晰一致，无冷色残留。
+  - 审批（`1440×900` + `390×844`）：L2 瘦身为 `2px` 顶线 + 单标签 + 扁平预览；L3 未动；审批页内容与卡片零金色；创建时间 24h 中文 + ID 可点击复制标签。
+  - 宠物对话（`1440×900`）：`theme = "pet"`、`bodyBg = rgb(250, 246, 240)`、`sendBg = rgb(212, 86, 74)`、`grainPresent = false`、`brandAfterContent = "none"`——零回退。
+- **红线与 `UI_RULES.md` 自证**：
+  - `git diff 156da26 -- apps/brain packages/shared ops-hand` → **空（0 行改动）**。
+  - `apps/ui/src/index.css` 宠物主题块（L1–125）与 `motion.css` `PetDisplayRound` `@font-face` **逐字节零改动**。
+  - 新建模块规模：`formatDisplay.ts` 139 行（`≤ 250`）、`CopyIdTag.tsx` 103 行（`≤ 350`）；两次提交中全部豁免文件净增行数均 `≤ +30`。
+  - 提交序列：`c5f77dd`（第 1–6 项）→ 本提交（第 7–8 项 + `WORKORDER-NOTES.md`）。

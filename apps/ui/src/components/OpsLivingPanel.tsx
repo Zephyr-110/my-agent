@@ -307,7 +307,8 @@ export function OpsLivingPanel({
       >
         <div
           data-ops-display-spot="brief-header"
-          className="flex items-center justify-between px-0.5 text-[10.5px] text-[var(--text-muted)]"
+          data-ops-gold-divider="ops-brief"
+          className="flex items-center justify-between px-0.5 pb-1.5 text-[10.5px] text-[var(--text-muted)]"
         >
           <span className="font-semibold tracking-[0.06em]">要紧事</span>
           <span className="ops-display-kicker">OPS BRIEF</span>

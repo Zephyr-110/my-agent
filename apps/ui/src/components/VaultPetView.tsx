@@ -22,6 +22,7 @@ import {
 import type { BackupStatusDto, SkillMeta, VaultFileEntry } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
+import { formatDateTime24, truncatePathBySegments } from '../lib/formatDisplay';
 import { getPersonaIdentity } from '../lib/persona';
 import type { AppTheme } from '../lib/theme';
 import { describeVaultFile } from '../lib/vaultMeta';
@@ -631,7 +632,7 @@ export function VaultPetView({
                   最后一次成功时间：
                   <span className="font-mono font-semibold text-[var(--text-primary)] ml-1 tabular-nums">
                     {backupStatus?.last_success_at
-                      ? new Date(backupStatus.last_success_at).toLocaleString()
+                      ? formatDateTime24(backupStatus.last_success_at)
                       : '暂无成功记录'}
                   </span>
                   {backupStatus?.remote_label && (
@@ -728,7 +729,9 @@ export function VaultPetView({
                 <div className="max-h-44 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
                   {backupStatus.last_manifest.files.map((f) => (
                     <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
-                      <span className="truncate text-[var(--text-primary)]">{f.path}</span>
+                      <span title={f.path} className="truncate text-[var(--text-primary)]">
+                        {truncatePathBySegments(f.path)}
+                      </span>
                       <span className="text-[var(--text-muted)] shrink-0 tabular-nums">
                         {f.size_bytes} B · {f.sha256.slice(0, 10)}
                       </span>
@@ -768,8 +771,11 @@ export function VaultPetView({
                   )}
                 </div>
                 {drawerMode === 'edit' && (
-                  <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5 truncate">
-                    {drawerPath}
+                  <div
+                    title={drawerPath}
+                    className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5 truncate"
+                  >
+                    {truncatePathBySegments(drawerPath)}
                   </div>
                 )}
               </div>

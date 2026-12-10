@@ -3,8 +3,10 @@ import { ArrowUpRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { highlightCodeToHtml } from '../lib/codeHighlight';
+import { RAW_SYSTEM_ID_EXACT_RE } from '../lib/formatDisplay';
 import { splitMarkdownSegments } from '../lib/markdownSegments';
 import { CopyButton } from './CopyButton';
+import { CopyIdNodes, CopyIdTag } from './CopyIdTag';
 
 interface MarkdownBodyProps {
   content: string;
@@ -134,7 +136,11 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
               {children}
             </h4>
           ),
-          p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
+          p: ({ children }) => (
+            <p className="my-2 first:mt-0 last:mb-0">
+              <CopyIdNodes>{children}</CopyIdNodes>
+            </p>
+          ),
           strong: ({ children }) => (
             <strong className="font-semibold text-[var(--text-primary)]">{children}</strong>
           ),
@@ -149,7 +155,11 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
               {children}
             </ol>
           ),
-          li: ({ children }) => <li className="leading-[1.68]">{children}</li>,
+          li: ({ children }) => (
+            <li className="leading-[1.68]">
+              <CopyIdNodes>{children}</CopyIdNodes>
+            </li>
+          ),
           blockquote: ({ children }) => (
             <blockquote className="my-2.5 rounded-r-[var(--radius-control)] border-l-[3px] border-[var(--primary)] bg-[var(--bg-soft)] px-3.5 py-2 text-[13.5px] text-[var(--text-secondary)]">
               {children}
@@ -195,7 +205,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
           ),
           td: ({ children }) => (
             <td className="px-3 py-2 border-b border-[var(--border)] last:border-b-0">
-              {children}
+              <CopyIdNodes>{children}</CopyIdNodes>
             </td>
           ),
           pre: ({ children }) => {
@@ -208,11 +218,17 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             const rawCode = extractText(children).replace(/\n$/, '');
             return <CodeBlock code={rawCode} language={language} />;
           },
-          code: ({ children }) => (
-            <code className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[var(--neutral-bg)] font-mono text-[12px] text-[var(--text-primary)]">
-              {children}
-            </code>
-          ),
+          code: ({ children }) => {
+            const raw = extractText(children).trim();
+            if (RAW_SYSTEM_ID_EXACT_RE.test(raw)) {
+              return <CopyIdTag id={raw} className="mx-0.5" />;
+            }
+            return (
+              <code className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[var(--neutral-bg)] font-mono text-[12px] text-[var(--text-primary)]">
+                {children}
+              </code>
+            );
+          },
         }}
       >
         {renderedContent}

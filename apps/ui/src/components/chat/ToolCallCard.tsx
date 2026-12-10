@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, Loader2, ShieldAlert } from 'lucide-react';
+import { truncatePathBySegments } from '../../lib/formatDisplay';
 import {
   normalizeToolSteps,
   type NormalizedToolStep,
@@ -95,7 +96,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
           title={step.targetPath}
           className="font-mono text-[11px] text-[var(--text-muted)] truncate flex-1 min-w-0"
         >
-          {step.targetPath}
+          {truncatePathBySegments(step.targetPath)}
         </span>
 
         {step.status === 'started' && (
@@ -194,8 +195,11 @@ export function ToolCallCard({
             {activeRunningStep ? `正在执行 · ${activeRunningStep.opName}` : '执行过程'}
           </span>
           {activeRunningStep ? (
-            <span className="font-mono text-[11px] text-[var(--text-secondary)] truncate max-w-[260px]">
-              {activeRunningStep.targetPath}
+            <span
+              title={activeRunningStep.targetPath}
+              className="font-mono text-[11px] text-[var(--text-secondary)] truncate max-w-[260px]"
+            >
+              {truncatePathBySegments(activeRunningStep.targetPath, 34)}
             </span>
           ) : (
             summary.totalSteps > 0 && (

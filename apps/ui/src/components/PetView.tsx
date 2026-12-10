@@ -26,6 +26,7 @@ import {
 } from '../lib/petBackgrounds';
 import type { PetSubTab } from '../lib/routes';
 import type { WsSubscribeFn } from '../lib/ws';
+import { CopyIdTag, CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
@@ -369,8 +370,8 @@ export function PetView({
           />
 
           {statusMsg && (
-            <div className="rounded-[var(--radius-card)] bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
-              {statusMsg}
+            <div className="rounded-[var(--radius-card)] bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium flex items-center gap-1 flex-wrap">
+              <CopyIdText text={statusMsg} />
             </div>
           )}
 
@@ -698,8 +699,9 @@ export function PetView({
                                 : `客观探针告警：${draft.boundary_flags.join(', ')}`}
                             </span>
                           </div>
-                          <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                            {draft.post_id} · {draft.post_status}
+                          <span className="text-[11px] font-mono text-[var(--text-muted)] inline-flex items-center gap-1.5 flex-wrap">
+                            <CopyIdTag id={draft.post_id} />
+                            <span>· {draft.post_status}</span>
                           </span>
                         </div>
 

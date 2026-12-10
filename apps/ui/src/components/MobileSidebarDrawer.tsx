@@ -120,7 +120,10 @@ export function MobileSidebarDrawer({
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
         {/* Header: Brand + Live Pet Avatar + Close */}
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0">
+        <div
+          data-ops-gold-divider="sidebar-brand"
+          className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0"
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
             <div className="min-w-0">

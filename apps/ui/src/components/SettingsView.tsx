@@ -32,6 +32,7 @@ import type {
 } from '@my-agent/shared';
 import { api, type AuthSessionMeta, type PasskeyCredentialMeta } from '../lib/api';
 import { useAuthenticatedMediaUrl } from '../lib/authMedia';
+import { formatDateZh } from '../lib/formatDisplay';
 import {
   getOpsBackgroundOption,
   OPS_BACKGROUND_OPTIONS,
@@ -281,7 +282,7 @@ function formatRelativeTime(ts: number): string {
   if (diffSec < 60) return '刚刚活跃';
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前活跃`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前活跃`;
-  return `最后活跃 ${new Date(ts).toLocaleDateString()}`;
+  return `最后活跃 ${formatDateZh(ts)}`;
 }
 
 export function SettingsView({
@@ -1442,8 +1443,8 @@ export function SettingsView({
                           <span className="font-semibold text-[var(--text-primary)]">
                             {pk.label}
                           </span>
-                          <span className="ml-2 text-[var(--text-secondary)]">
-                            添加于 {new Date(pk.created_at).toLocaleDateString()}
+                          <span className="ml-2 text-[var(--text-secondary)] tabular-nums">
+                            添加于 {formatDateZh(pk.created_at)}
                           </span>
                         </div>
 

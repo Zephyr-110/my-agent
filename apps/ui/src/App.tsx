@@ -811,7 +811,10 @@ export function App() {
 
       {/* Desktop Flat Sidebar (single component skinned by CSS variables) */}
       <aside className="relative z-10 hidden md:flex w-[224px] shrink-0 flex-col app-sidebar-surface border-r border-[var(--border)]">
-        <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
+        <div
+          data-ops-gold-divider="sidebar-brand"
+          className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]"
+        >
           <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
             <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">

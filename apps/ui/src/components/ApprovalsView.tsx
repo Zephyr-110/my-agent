@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto } from '@my-agent/shared';
 import { api } from '../lib/api';
+import { formatDateTime24 } from '../lib/formatDisplay';
 import type { AppTheme } from '../lib/theme';
+import { CopyIdTag } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
@@ -423,10 +425,10 @@ export function ApprovalsView({
 
                     {/* Prominent Solid Green Approve / Solid Red Reject Buttons */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap">
-                        <span>{new Date(item.created_at).toLocaleString()}</span>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap tabular-nums">
+                        <span>{formatDateTime24(item.created_at)}</span>
                         <span>·</span>
-                        <span>{item.id}</span>
+                        <CopyIdTag id={item.id} />
                       </div>
 
                       {isPending && (

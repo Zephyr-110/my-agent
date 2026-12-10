@@ -23,9 +23,15 @@ import type {
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
+import {
+  formatCommandWithTruncatedPaths,
+  formatDateTime24,
+  formatTime24,
+} from '../lib/formatDisplay';
 import { type OpsMetricKey, resolveOpsProgressTone } from '../lib/opsMetricsTone';
 import type { OpsAnchor } from '../lib/routes';
 import type { WsSubscribeFn } from '../lib/ws';
+import { CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 
 interface OpsViewProps {
@@ -109,15 +115,18 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
           </span>
         )}
 
-        <code className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate">
-          $ {log.command}
+        <code
+          title={log.command}
+          className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate"
+        >
+          $ {formatCommandWithTruncatedPaths(log.command)}
         </code>
 
         <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
           {log.duration_ms ?? 0}ms
         </span>
         <span className="hidden sm:inline text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
-          {new Date(log.created_at).toLocaleTimeString()}
+          {formatTime24(log.created_at)}
         </span>
       </button>
 
@@ -614,7 +623,7 @@ export function OpsView({
             <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
               最近成功：
               {backupStatus?.last_success_at
-                ? new Date(backupStatus.last_success_at).toLocaleString()
+                ? formatDateTime24(backupStatus.last_success_at)
                 : '暂无成功记录'}
             </span>
           </div>
@@ -730,7 +739,7 @@ export function OpsView({
 
           {notice && (
             <div className="rounded-[var(--radius-control)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">
-              <span>{notice}</span>
+              <span className="flex items-center gap-1 flex-wrap"><CopyIdText text={notice} /></span>
               <button
                 type="button"
                 onClick={onJumpApprovals}
