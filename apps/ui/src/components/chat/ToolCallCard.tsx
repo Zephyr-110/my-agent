@@ -69,6 +69,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
     <div className="border-t border-[var(--border)]/60 first:border-t-0">
       <button
         type="button"
+        data-press-surface="row"
         onClick={() => setDetailOpen((v) => !v)}
         aria-expanded={detailOpen}
         data-tool-step-row={step.index}
@@ -184,6 +185,7 @@ export function ToolCallCard({
       {/* Card Header (default collapsed) */}
       <button
         type="button"
+        data-press-surface="row"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         data-tool-card-toggle="true"

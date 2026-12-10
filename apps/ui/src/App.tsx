@@ -36,6 +36,7 @@ import {
   shouldOpenSidebarOnSwipe,
   type SwipePoint,
 } from './lib/mobileSwipe';
+import { usePageNavigationMotion } from './lib/motionOrchestration';
 import {
   getStoredOpsBgMode,
   OPS_STATE_BG_MANIFEST_URL,
@@ -698,6 +699,8 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [navigateTab]);
 
+  const { direction: pageDirection, enteringTab } = usePageNavigationMotion(tab);
+
   if (checkingAuth) {
     return (
       <div
@@ -843,8 +846,14 @@ export function App() {
           <div className="relative space-y-1">
             <span
               aria-hidden="true"
-              className="nav-indicator pointer-events-none absolute left-0 top-2 w-[3px] h-6 rounded-[var(--radius-pill)] bg-[var(--primary)] z-10"
-              style={{ transform: `translateY(${activeNavIndex * 44}px)` }}
+              data-nav-bg-slider="true"
+              className="nav-bg-slider pointer-events-none absolute inset-x-0 top-0 h-10 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-soft)] z-0"
+              style={{ transform: `translate3d(0, ${activeNavIndex * 44}px, 0)` }}
+            />
+            <span
+              aria-hidden="true"
+              className="nav-indicator pointer-events-none absolute left-0 top-2 w-[3px] h-6 rounded-[var(--radius-pill)] bg-[var(--primary)] z-20"
+              style={{ transform: `translate3d(0, ${activeNavIndex * 44}px, 0)` }}
             />
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -853,11 +862,12 @@ export function App() {
                 <button
                   key={item.key}
                   type="button"
+                  data-sidebar-nav-item="true"
                   onClick={() => navigateTab(item.key)}
-                  className={`btn-tactile w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] cursor-pointer ${
+                  className={`btn-tactile relative z-10 w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] cursor-pointer border border-transparent ${
                     active
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-[var(--shadow-soft)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] border border-transparent'
+                      ? 'bg-transparent text-[var(--text-primary)] font-semibold'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -948,6 +958,8 @@ export function App() {
             <section
               aria-hidden={tab !== 'chat'}
               data-surface="chat"
+              data-pane-dir={tab === 'chat' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'chat' ? 'true' : undefined}
               className={`page-pane ${tab === 'chat' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <ChatView
@@ -981,6 +993,8 @@ export function App() {
             <section
               aria-hidden={tab !== 'pet'}
               data-surface="panel"
+              data-pane-dir={tab === 'pet' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'pet' ? 'true' : undefined}
               className={`page-pane ${tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <PetView
@@ -1008,6 +1022,8 @@ export function App() {
             <section
               aria-hidden={tab !== 'approvals'}
               data-surface="panel"
+              data-pane-dir={tab === 'approvals' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'approvals' ? 'true' : undefined}
               className={`page-pane ${tab === 'approvals' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <ApprovalsView
@@ -1023,6 +1039,8 @@ export function App() {
               aria-hidden={tab !== 'ops'}
               data-surface="panel"
               data-ops-short-scrim="true"
+              data-pane-dir={tab === 'ops' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'ops' ? 'true' : undefined}
               className={`page-pane ${tab === 'ops' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <OpsView
@@ -1043,6 +1061,8 @@ export function App() {
             <section
               aria-hidden={tab !== 'vault'}
               data-surface="panel"
+              data-pane-dir={tab === 'vault' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'vault' ? 'true' : undefined}
               className={`page-pane ${tab === 'vault' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <VaultPetView
@@ -1061,6 +1081,8 @@ export function App() {
               aria-hidden={tab !== 'settings'}
               data-surface="panel"
               data-ops-short-scrim="true"
+              data-pane-dir={tab === 'settings' ? pageDirection : undefined}
+              data-pane-entering={enteringTab === 'settings' ? 'true' : undefined}
               className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <SettingsView

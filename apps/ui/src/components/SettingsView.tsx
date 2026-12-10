@@ -662,7 +662,7 @@ export function SettingsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="设置"
           description="配置大模型服务商、角色模型分工、双人格背景外观与设备登录安全"

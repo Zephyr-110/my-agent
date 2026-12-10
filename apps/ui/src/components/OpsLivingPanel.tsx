@@ -318,6 +318,7 @@ export function OpsLivingPanel({
         <button
           type="button"
           onClick={onJumpApprovals}
+          data-press-surface="card"
           data-approval-card-tone={approvalSummary.tone}
           className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
             approvalSummary.tone === 'danger'
@@ -392,6 +393,7 @@ export function OpsLivingPanel({
         <button
           type="button"
           onClick={onJumpOpsHealth}
+          data-press-surface="card"
           className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
             hasHealthAlert
               ? 'border-[var(--danger-border)] hover:border-[var(--danger)]'
@@ -440,6 +442,7 @@ export function OpsLivingPanel({
         <button
           type="button"
           onClick={onJumpPetReviews}
+          data-press-surface="card"
           className="btn-tactile w-full text-left rounded-[var(--radius-card)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',

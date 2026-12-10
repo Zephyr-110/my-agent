@@ -777,8 +777,13 @@
 }
 
 /* Ops warm monochrome selected-state indicators (lifted surface + bold white + 2-3px ivory bar) */
-[data-theme='ops'] [data-active-tab='true'] {
+[data-theme='ops'] [data-active-tab='true']:not([data-segmented-tab='true']) {
   border-color: var(--border-strong);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+[data-theme='ops'] .segmented-tab-slider {
+  border: 1px solid var(--border-strong);
   box-shadow: inset 0 -2px 0 var(--primary);
 }
 
@@ -926,6 +931,223 @@
 }
 
 /* ============================================================================
+ * Feel Batch (2026-12-10) — Item 1: Directional Page Choreography + First-Enter Stagger
+ * - Forward (down/right in sidebar order): +8px -> 0; Backward (up/left): -8px -> 0
+ * - Desktop 260ms, Mobile 200ms, signature curve cubic-bezier(0.16, 1, 0.3, 1)
+ * - Exiting pane fades out in 150ms without translating (zero bidirectional clash)
+ * - Target page pointer-events activates immediately (zero blocked clicks)
+ * - First-level blocks on panel pages stagger 36ms x 5px rise (capped at first 6 blocks),
+ *   strictly gated by `[data-pane-entering='true']` so in-page refreshes never replay
+ * ============================================================================ */
+
+@keyframes page-pane-slide-forward {
+  0% {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes page-pane-slide-backward {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes page-block-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.page-pane-active {
+  animation: none;
+}
+
+.page-pane-active[data-pane-dir='forward'] {
+  animation: page-pane-slide-forward 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.page-pane-active[data-pane-dir='backward'] {
+  animation: page-pane-slide-backward 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  will-change: transform, opacity;
+}
+
+.page-pane-inactive {
+  transition:
+    opacity 150ms ease,
+    visibility 0s linear 150ms;
+  transform: none;
+}
+
+@media (max-width: 767px) {
+  .page-pane-active[data-pane-dir='forward'] {
+    animation-duration: 200ms;
+  }
+  .page-pane-active[data-pane-dir='backward'] {
+    animation-duration: 200ms;
+  }
+}
+
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(-n + 6) {
+  animation: page-block-rise 230ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(1) {
+  animation-delay: 0ms;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(2) {
+  animation-delay: 36ms;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(3) {
+  animation-delay: 72ms;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(4) {
+  animation-delay: 108ms;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(5) {
+  animation-delay: 144ms;
+}
+[data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(6) {
+  animation-delay: 180ms;
+}
+
+/* ============================================================================
+ * Feel Batch — Item 3: Sliding Selection Indicators (260ms signature easing)
+ * - SegmentedTabs & Mobile Mode Switch: GPU translate3d slider pill (zero width/height transition)
+ * - Desktop Sidebar Nav: 3px indicator bar + active surface tile glide together
+ * - Wrapped chips / mobile 2x3 grid fallback: crisp 0.98 -> 1 micro-scale activation
+ * ============================================================================ */
+
+@keyframes chip-activate-settle {
+  0% {
+    opacity: 0.78;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.segmented-tab-slider {
+  transition:
+    transform 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 180ms ease;
+}
+
+.segmented-tab-slider[data-slider-ready='false'] {
+  transition: none !important;
+}
+
+[data-segmented-tab='true'] {
+  transition:
+    color 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color 140ms ease,
+    transform 120ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.nav-indicator,
+.nav-bg-slider {
+  transition:
+    transform 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 180ms ease;
+}
+
+[data-active-tab='true']:not([data-segmented-tab='true']),
+[data-nav-active='true'] {
+  animation: chip-activate-settle 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* Keep segmented tabs & sidebar nav items flush with their sliding indicators on hover */
+  [data-segmented-tab='true']:hover:not(:disabled):not(:active),
+  [data-sidebar-nav-item='true']:hover:not(:disabled):not(:active),
+  [data-press-surface='row']:hover:not(:disabled):not(:active),
+  [data-press-surface='card']:hover:not(:disabled):not(:active) {
+    transform: none;
+  }
+}
+
+/* ============================================================================
+ * Feel Batch — Item 2 & Item 8: Unified Tactile Press Rebound (120ms) + Hover Transitions (140ms)
+ * - Every clickable control shares consistent press physics across BOTH Pet & Ops themes
+ * - Small buttons/chips/tabs/switches: scale(0.97); icon buttons: scale(0.95);
+ *   large cards: scale(0.99); list rows: press surface darkening + scale(0.994)
+ * - Disabled controls strictly blocked from press scale (`transform: none !important`)
+ * - All hoverable surfaces share 140ms smooth color/bg/border/shadow transitions
+ * ============================================================================ */
+
+a,
+button,
+input,
+select,
+textarea,
+[role='button'],
+[role='switch'],
+[role='tab'],
+[data-press-surface],
+.muse-card,
+.muse-card-soft {
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+  transition-duration: 140ms, 140ms, 140ms, 140ms, 140ms, 120ms;
+  transition-timing-function: var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+button:not(:disabled):not([data-no-press]),
+[role='button']:not([aria-disabled='true']):not([data-no-press]),
+[role='switch']:not(:disabled):not([data-no-press]) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):not([data-no-press]):active,
+[role='button']:not([aria-disabled='true']):not([data-no-press]):active,
+[role='switch']:not(:disabled):not([data-no-press]):active,
+[data-theme='ops'] .btn-primary:active:not(:disabled),
+[data-theme='ops'] .btn-secondary:active:not(:disabled),
+[data-theme='ops'] .btn-approve:active:not(:disabled),
+[data-theme='ops'] .btn-danger:active:not(:disabled),
+[data-theme='ops'] .btn-danger-outline:active:not(:disabled),
+[data-theme='ops'] .btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-icon:active:not(:disabled),
+[data-theme='ops'] .btn-icon:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+[data-press-surface='card']:active:not(:disabled),
+[data-theme='ops'] [data-press-surface='card']:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+[data-press-surface='row']:active:not(:disabled),
+[data-theme='ops'] [data-press-surface='row']:active:not(:disabled) {
+  transform: scale(0.994);
+  background-color: var(--bg-surface-hover);
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  transform: none !important;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -1024,5 +1246,40 @@
   .ops-action-bar {
     transition: none !important;
     opacity: 1 !important;
+  }
+
+  .page-pane-active,
+  .page-pane-active[data-pane-dir='forward'],
+  .page-pane-active[data-pane-dir='backward'],
+  [data-pane-entering='true'] [data-page-stagger-root='true'] > *,
+  [data-active-tab='true'],
+  [data-nav-active='true'] {
+    animation: none !important;
+  }
+
+  .page-pane-inactive,
+  .segmented-tab-slider,
+  [data-segmented-tab='true'],
+  .nav-indicator,
+  .nav-bg-slider,
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [role='button'],
+  [role='switch'],
+  [role='tab'],
+  [data-press-surface],
+  .muse-card,
+  .muse-card-soft {
+    transition: none !important;
+  }
+
+  button:active,
+  [role='button']:active,
+  [role='switch']:active,
+  [data-press-surface]:active {
+    transform: none !important;
   }
 }

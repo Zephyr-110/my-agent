@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 interface PageHeaderProps {
   title: string;
@@ -41,9 +41,17 @@ export interface SegmentedTabItem<K extends string> {
   icon?: ReactNode;
 }
 
+interface SliderRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  ready: boolean;
+}
+
 /**
- * Unified high-contrast SegmentedTabs driven purely by theme variables:
- * Pet theme -> warm dark cocoa pill; Ops theme -> sharp square cyan HUD tab.
+ * Unified high-contrast SegmentedTabs with a true GPU-composited sliding indicator
+ * (`transform: translate3d(x, y, 0)`, 260ms Veritas signature easing; zero width/height animation).
  */
 export function SegmentedTabs<K extends string>({
   items,
@@ -56,23 +64,74 @@ export function SegmentedTabs<K extends string>({
   onChange: (key: K) => void;
   size?: 'sm' | 'md';
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [slider, setSlider] = useState<SliderRect>({ x: 0, y: 0, w: 0, h: 0, ready: false });
+
+  const syncSlider = useCallback(() => {
+    const activeBtn = buttonRefs.current[activeKey];
+    if (!activeBtn) return;
+    const x = activeBtn.offsetLeft;
+    const y = activeBtn.offsetTop;
+    const w = activeBtn.offsetWidth;
+    const h = activeBtn.offsetHeight;
+    if (w <= 0 || h <= 0) return;
+    setSlider((prev) => {
+      if (prev.ready && prev.x === x && prev.y === y && prev.w === w && prev.h === h) {
+        return prev;
+      }
+      return { x, y, w, h, ready: true };
+    });
+  }, [activeKey]);
+
+  useLayoutEffect(() => {
+    syncSlider();
+    const container = containerRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver(syncSlider);
+    ro.observe(container);
+    const activeBtn = buttonRefs.current[activeKey];
+    if (activeBtn) ro.observe(activeBtn);
+    return () => ro.disconnect();
+  }, [activeKey, items.length, syncSlider]);
+
   return (
-    <div className="inline-flex flex-wrap items-center rounded-[var(--radius-pill)] bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5 max-w-full">
+    <div
+      ref={containerRef}
+      className="relative inline-flex flex-wrap items-center rounded-[var(--radius-pill)] bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5 max-w-full"
+    >
+      {slider.ready && (
+        <span
+          aria-hidden="true"
+          data-tab-slider="true"
+          data-slider-ready="true"
+          className="segmented-tab-slider pointer-events-none absolute top-0 left-0 z-0 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] shadow-sm"
+          style={{
+            width: `${slider.w}px`,
+            height: `${slider.h}px`,
+            transform: `translate3d(${slider.x}px, ${slider.y}px, 0)`,
+          }}
+        />
+      )}
       {items.map((item) => {
         const active = item.key === activeKey;
         return (
           <button
             key={item.key}
+            ref={(el) => {
+              buttonRefs.current[item.key] = el;
+            }}
             type="button"
+            data-segmented-tab="true"
             data-active-tab={active ? 'true' : undefined}
             onClick={() => onChange(item.key)}
-            className={`btn-tactile btn-touch rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`btn-tactile btn-touch relative z-10 rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
               size === 'sm'
                 ? 'min-h-[40px] md:min-h-[30px] px-3 py-1 text-xs'
                 : 'min-h-[40px] md:min-h-[34px] px-3.5 py-1.5 text-[13px]'
             } ${
               active
-                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold shadow-sm'
+                ? `${slider.ready ? 'bg-transparent' : 'bg-[var(--bg-active-pill)] shadow-sm'} text-[var(--text-active-pill)] font-semibold`
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
             }`}
           >

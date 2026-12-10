@@ -194,10 +194,22 @@ export function MobileSidebarDrawer({
           </div>
         </nav>
 
-        {/* Section 2: Persona Mode Switch (运维 / 营业) */}
+        {/* Section 2: Persona Mode Switch (运维 / 营业) — true sliding indicator */}
         <div className="px-3 py-2.5 border-b border-[var(--border)] shrink-0 space-y-1.5">
           <div className="text-[11px] font-medium text-[var(--text-muted)] px-1">模式切换</div>
-          <div className="grid grid-cols-2 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] border border-[var(--border)] p-1 gap-1">
+          <div className="relative grid grid-cols-2 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] border border-[var(--border)] p-1 gap-1">
+            <span
+              aria-hidden="true"
+              data-tab-slider="true"
+              data-slider-ready="true"
+              className="segmented-tab-slider pointer-events-none absolute top-1 bottom-1 left-1 z-0 w-[calc(50%-6px)] rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] shadow-sm"
+              style={{
+                transform:
+                  chatMode === 'pet'
+                    ? 'translate3d(calc(100% + 4px), 0, 0)'
+                    : 'translate3d(0, 0, 0)',
+              }}
+            />
             {(
               [
                 { key: 'main', label: '运维模式', Icon: Cpu },
@@ -209,14 +221,15 @@ export function MobileSidebarDrawer({
                 <button
                   key={key}
                   type="button"
+                  data-segmented-tab="true"
                   data-active-tab={active ? 'true' : undefined}
                   onClick={() => {
                     onSwitchMode(key);
                     onClose();
                   }}
-                  className={`btn-tactile min-h-[40px] rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 text-xs cursor-pointer ${
+                  className={`btn-tactile relative z-10 min-h-[40px] rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 text-xs cursor-pointer bg-transparent ${
                     active
-                      ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold shadow-sm'
+                      ? 'text-[var(--text-active-pill)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
                   }`}
                 >

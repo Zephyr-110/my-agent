@@ -326,7 +326,7 @@ export function VaultPetView({
   return (
     <div className="relative h-full overflow-hidden">
       <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
-        <div className="max-w-4xl mx-auto space-y-5">
+        <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="记忆"
           description={`查看与编辑${getPersonaIdentity(activeTheme).name}的长期记忆档案、技能指令开关以及记忆与数据库备份恢复`}

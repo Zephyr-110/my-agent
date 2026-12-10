@@ -162,7 +162,7 @@ export function ApprovalsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
         <PageHeader
           title="审批"
           description="高危主机命令与对外社媒文案会先停在这里，经你确认后才会执行"

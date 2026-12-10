@@ -339,7 +339,7 @@ export function PetView({
         ref={scrollContainerRef}
         className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
       >
-        <div className="max-w-4xl mx-auto space-y-5">
+        <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
           <PageHeader
             title="宠物"
             description="管理抠抠的社媒营业动态、草稿审核通道与宠物面外观背景"

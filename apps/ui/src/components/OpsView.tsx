@@ -82,6 +82,7 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
     >
       <button
         type="button"
+        data-press-surface="row"
         onClick={() => log.output_tail && setExpanded((v) => !v)}
         disabled={!log.output_tail}
         className="btn-tactile w-full min-h-[44px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-100 disabled:cursor-default"
@@ -454,7 +455,7 @@ export function OpsView({
       onScroll={handleContainerScroll}
       className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
     >
-      <div className="max-w-4xl mx-auto space-y-4">
+      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-4">
         <PageHeader
           title="主机体检"
           description="实时监测服务器健康状态、/etc 配置快照与命令执行审计（每 30 秒自动刷新）"
