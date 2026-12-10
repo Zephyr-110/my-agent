@@ -1849,3 +1849,83 @@ Scope: **纯前端 UI**，`apps/brain/**`、`packages/shared/**`、`ops-hand/**`
 - **语义色与双主题底色 diff 自证（`05af99e..HEAD`）**：
   - `git diff 05af99e..HEAD --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css` → **空（0 行改动）**——双主题底色、语义色变量、气泡通透度及后端代码均逐字节零改动。
   - `UI_RULES.md` 纪律自查：新建组件全部 `≤ 350` 行（`AmbientSceneOverlay` 72、`SendSparkles` 66、`ToolCallCard` 237），新建 `lib` 模块全部 `≤ 250` 行（`persona` 62、`toolCallMeta` 238），`ChatView.tsx` 净减 **171 行**，组件 diff 零新增字面量 `transition-duration` / `cubic-bezier` / `scrollIntoView`。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（后端工单 · 第二批：etckeeper_log / spawn_task 假成功 / 宠物草稿补齐 / L3 手册修订）
+
+Baseline: `1e100bb`  
+Execution order: `3 → 1 → 2 → 4` + NOTES  
+Scope: **仅改动 `apps/brain/**`、`seeds/skills/ops-l3-etckeeper.md` 与 `WORKORDER-NOTES.md`**；**`apps/ui/**` 零改动、`ops-hand/**` 零改动、`packages/shared/**` 零改动**（`BackupEtckeeperParamsSchema` 已具备 `op: 'log'` 与 `limit` 契约）；L3 规则模式与 HMAC 令牌机制零改动。
+
+---
+
+## 1. 逐项实施、设计决策与提交记录（本地提交，未 push）
+
+### 第 3 项 — Ops 只读工具 `etckeeper_log`（commit `3a79b6b`）
+- **实现位置**：`apps/brain/src/ops/ops-tools.ts`（紧邻 `etckeeper_commit`，`scope: 'ops'`，宠物侧物理不可见；刻意**不暴露** `etckeeper_rollback`，回滚发起维持控制台 / API `POST /api/ops/etckeeper/rollback` 专属并强制 L3）。
+- **参数定值**：
+  - 默认 `limit`：**`15`**（常量 `DEFAULT_ETCKEEPER_LOG_LIMIT = 15`，与现有 `GET /api/ops/etckeeper/log` 及 `ops-hand/src/shell.rs` 默认值一致）；
+  - 最大 `limit`：**`50`**（常量 `MAX_ETCKEEPER_LOG_LIMIT = 50`，对齐 `BackupEtckeeperParamsSchema`），工具执行层同步做 `[1, 50]` 整数夹紧。
+- **返回整形**：调用 `deps.hand.etckeeper({ op: 'log', limit }, { taskId: task.id })`（只读、不触发 L3 审批），整形返回 `{ op: 'log', limit, count, commits: Array<{ hash, date, message }>, exit_code? }`；当 `!resp.ok` 时抛出带错误码的异常供模型感知。
+- **部署后活体验收注意事项（`ops-hand` 零改动红线说明）**：核查 `ops-hand/src/shell.rs:371` 确认 `op == "log"` 已完整实现，其 git 格式化参数为 `--pretty=format:'%h|%ci|%s'`（即 `hash` 字段返回短哈希如 `cb79517`，而回滚提交 `message` 字段包含 `ai: rollback /etc to <完整哈希>`）。本批严守 `ops-hand` 零改动红线未修改 Rust 侧；若后续希望 `hash` 字段直接输出 40 位完整哈希，可在下一批 hand 工单中将 `%h` 调整为 `%H`。
+- **单测**：`apps/brain/src/etckeeper-log.test.ts`（**2 项**）——覆盖默认/自定义 `limit` 透传、返回整形、无 L3 审批、错误透传，以及 `ops` 作用域隔离（`pet_social` 物理缺失且全局无 `etckeeper_rollback`）。
+
+### 第 1 项 — `spawn_task` 子任务 shell 失败假成功修复与文案债对齐（commit `234eb14`）
+- **判定接缝选择：工具记录附加可选 `shell_exit_code` + 收尾判定层 `evaluateSubagentShellFailure`（`apps/brain/src/runtime/engine.ts`）**
+  - **选择理由**：
+    1. 若直接在工具执行层把 `exec_shell` 非零退出码改判为抛出异常或 `RecordedToolCall.status = 'error'`，会连带触发 `SAME_ERROR_CIRCUIT_THRESHOLD` 重复报错熔断、改变 `chat.tool_call` WS 推送与前端 `ToolCallCard` 渲染状态，并破坏主会话中将 `grep`/`ls`/`test` 非零退出码视作正常探测信号的现行语义。
+    2. 改为在 `RecordedToolCall` 上仅附加可选字段 `shell_exit_code?: number`（兼容既有 `messages.tool_calls` JSON 与断点 `TaskCheckpoint`，同时覆盖 L3 审批恢复路径 `resumeAfterApproval`），在收尾层 `executeTask` 仅对 `session.kind === 'subagent'` 调用 `evaluateSubagentShellFailure(recordedToolCalls)`：
+       - 从 `recordedToolCalls` 提取全部 `exec_shell` 调用；若存在 shell 调用且**最后一条 shell 调用为失败**（`status === 'error'` 或 `shell_exit_code !== 0`），即判定为未恢复的 shell 失败（同时覆盖“全部 shell 调用失败”与“前置非 shell/shell 成功后最终 shell 失败且未恢复”），终局写 `status = 'FAILED'` 与稳定签名 `last_error_sig = "exec_shell:exit_<code|error>:<compact_cmd_80>"`（例如 `exec_shell:exit_2:ls /nonexistent-kuku-probe`）。
+       - 若中途某条 shell 失败但后续 shell 调用成功（`exit_code === 0`），最后一条 shell 未失败，维持 `COMPLETED` 且 `last_error_sig = null`（严格遵循保守恢复口径）。
+       - `spawnSubagentTask` 的父任务回调（`engine.ts:348–358`）读取更新后的 `finished.status`，自然切换为 `[后台任务 <id> (FAILED)]` 失败文案并保留子任务真实诊断摘要。
+  - **影响面**：
+    - `session.kind === 'subagent'`：未恢复的 shell 非零退出码正确进入 `tasks.status = 'FAILED'` 与 `tasks.last_error_sig`，并反映到父任务通知。
+    - 主会话（`session.kind !== 'subagent'`）与前端展示：**零行为变更**。
+- **文案债修复**：`apps/brain/src/runtime/engine.ts` 导出 `DEFAULT_SUBAGENT_MAX_STEPS = 50`，`apps/brain/src/runtime/base-tools.ts` 引用该常量将 `spawn_task` 描述由 `"15-step budget"` 更正为 `"50-step budget (configurable via SUBAGENT_MAX_STEPS)"`，避免文档与常量再次漂移。
+- **单测**：`apps/brain/src/subagent-shell-status.test.ts`（**5 项**）——① 子任务 `ls /nonexistent-kuku-probe`（`exit_code=2`）→ `FAILED` + `last_error_sig = 'exec_shell:exit_2:ls /nonexistent-kuku-probe'` + 父会话收到 `(FAILED)` 通知；② 子任务 shell 成功 → `COMPLETED` + `last_error_sig = null`；③ 子任务先失败后成功恢复 → `COMPLETED`；④ 主会话非零退出码保持 `COMPLETED` 回归不变 + 校验 `spawn_task` 描述为 `50-step budget`；⑤ 非 shell 工具成功 + 未恢复 shell 失败混合场景 → 仍正确判 `FAILED`。
+
+### 第 2 项 — 宠物草稿漏入评审队列审计与幂等回填（commit `ab4b274`）
+- **(a) 全仓草稿写入路径审计结论（按事实回报，不猜）**：
+  - 全仓 `INSERT INTO social_posts` 唯一落点为 `AgentDatabase.createSocialPost`（`apps/brain/src/memory/db.ts:885`），唯一非测试调用方为 `PetCapabilityAdapter.createDraftPost`（`apps/brain/src/boundary/pet-capability-adapter.ts:60`），上游仅有 `PetPersonaService` 内 3 条现行路径：
+    1. `draftDailyPost`（`persona/pet.ts:55–126`，入口：`POST /api/pet/trigger-daily`、`pet.daily_draft` 定时任务、`draft_pet_daily` 工具）→ 依次调用 `createDraftPost` → `requestDraftApproval`（L2 `social_reply`）→ `submitDraftToOpsReview`（`pet_draft_reviews`）。**无漏建**。
+    2. `draftPromoRoast`（`persona/pet.ts:133–197`，入口：`draft_pet_promo` 工具、`pet.turn_hook` `beforeTurn`）→ 依次调用 `createDraftPost` → `requestDraftApproval`（L2 `social_promo`）→ `submitDraftToOpsReview`（`pet_draft_reviews`）。**无漏建**。
+    3. `draftExternalReply`（`persona/pet.ts:204–250`，入口：`POST /api/pet/draft-reply`）→ 依次调用 `createDraftPost` → `requestDraftApproval`（L2 `social_reply`）→ `submitDraftToOpsReview`（`pet_draft_reviews`）。**无漏建**。
+  - **2 条老帖来源定位（git 实证）**：`pet_draft_reviews` 表与评审管线引入于 Group 4 提交 `d5c4a19`（`2026-12-09 00:11:44 +0800`）。缺失评审行的 2 条最老草稿 `pst_mxde49em_41a92e0f4b04`（`2026-12-07 22:53`）与 `pst_mxelail0_801e6e2b4cce`（`2026-12-08 19:01`）均早于 `d5c4a19` 上线（对照 `git show d5c4a19~1:apps/brain/src/persona/pet.ts`，当时 3 条路径仅写 `social_posts` + `approvals`，尚无 `pet_draft_reviews` 表），而有评审行的 5 条始于 `2026-12-09 19:00`（恰好吻合 Group 4 上线后的 `PET_DAILY_MIN_HOUR = 19`）。**结论：纯属评审管线上线前的历史存量，并非现行活路径漏建。**
+  - **诚实边界说明**：本地仓库无法直接查询生产盒 SQLite，因此无法直接判定那 2 条老帖当年创建的 `approvals` 行在盒上为何未计入当前 5 条 `PENDING` 审批（例如历史审批已决审/清理或未落库）；回填逻辑据此采取先查后建策略以同时兼容两种现场状态。
+- **(b) 幂等回填机制选型与红线守卫**：
+  - 新增 `apps/brain/src/boundary/pet-draft-backfill.ts`（`backfillMissingPetDraftReviews`），配合 `AgentDatabase.listDraftSocialPostsWithoutReview()`、`findPendingApprovalByPostId()` 与 `runInTransaction()`，在 `bootstrapBrain` 启动阶段自动执行（`apps/brain/src/index.ts`，部署重启即可自动对齐 `7 = 7`，无需手工跑一次性 SQL）。
+  - 执行规则：仅扫描 `social_posts.status = 'DRAFT'` 且 `pet_draft_reviews` 无对应行的记录；每条草稿在单事务内原子执行：① 若 `approvals` 已存在针对该 `post_id` 的 `PENDING` 审批则直接复用（不重复建单）；② 否则静默直插 `db.createApproval` 生成 L2 `PENDING` 审批（不发启动期 `ntfy` 轰炸）；③ 运行客观边界探针 `probePetDraftBoundary` 并插入 `PENDING_OPS_REVIEW` 评审行。
+  - **红线自证**：回填全程不调用 `approvals.decide` / `updateApprovalDecision`、不调用 `social.publish`、不调用 `updateSocialPost` 修改草稿正文一字、不触碰既有 5 条评审行与 5 条 `PENDING` 审批单，重复执行严格零写入。
+- **(c) 单测**：`apps/brain/src/pet-draft-backfill.test.ts`（**3 项**）——① 三条活路径各建 1 草稿 → 恰好 1 评审行 + 1 `PENDING` 审批；② 复现 2 条孤立老 `DRAFT` + 1 条 `PUBLISHED` + 5 条已评审 `DRAFT` 经重启启动回填精确对齐 `7 DRAFT = 7 PENDING_OPS_REVIEW = 7 PENDING approvals`，既有 5 审批状态零改动、2 老帖正文逐字节未改、连跑 3 次严格幂等；③ 已有 `PENDING` 审批的历史草稿直接复用而不重复建审批单。
+
+### 第 4 项 — `seeds/skills/ops-l3-etckeeper.md` 按 2026-12-10 实测修订（commit `65365f5`）
+- 仅修订仓库种子文件 `seeds/skills/ops-l3-etckeeper.md`（不触碰生产盒现行副本），7 条实测点全部落位并通读核对无内部矛盾：
+  1. 关闭 `exec_shell` 改 `/etc` 提权「待补」，明确 `agent-ops` 无 `sudo` 写 `/etc` 实测 `Permission denied` 是设计常态，`/etc` 变更走 `ops-hand` `root` 的 `backup.*` 动作（或主机管理员）。
+  2. 明示 Ops 工具面仅含 `etckeeper_commit` + `etckeeper_log`（默认 `limit=15`，上限 `50`），无回滚工具；回滚发起保持控制台 / API `POST /api/ops/etckeeper/rollback` 专属并强制 L3。
+  3. 明示 `/etc/.git` 为 `root 700`，`agent-ops` shell 内 `git log` 不可用；验收 `/etc` 历史统一走 `etckeeper_log` 或 `ops_audit_logs`，删除不可执行的“主机确认 `/etc` 干净”步骤。
+  4. 补录 2026-12-10 L3 实测结论：`destructive_rm_rf` 对不存在路径照样挂起；审批被拒后命令不执行且任务带拒绝结果续跑；只读 `systemctl status ops-hand` 不挂起。
+  5. 明示 `params_sha256` 双口径（建单按 `params` 本体算；审批决定后执行器经 `extractOpsParams(finalPayload)` 按最终执行载荷重算并与一次性 HMAC 令牌一致），明确两者不同是设计而非篡改异常。
+  6. 写实回滚语义：提交文案 `ai: rollback /etc to <完整哈希>`，在目标提交之上新增一笔提交而非 `git reset`，回滚后 `etckeeper_log` 由新到旧顺序为 `回滚提交 → 变更提交 → 目标提交`。
+  7. 关闭“VPS 首次启用 `etckeeper init`：待补”，记录生产盒已于 `2026-12-10` 完成 `etckeeper init`（初始提交 `c206a9eb0aebc5ed718d659ad199b672a06c1540`）及 `/etc/.git` 700 验收影响。
+- **改后全文仍保留的「待补」清单（经 `Select-String` 全文核验仅剩 1 处）**：
+  - `seeds/skills/ops-l3-etckeeper.md:56`：**L3 规则过敏感（P0 8a）**——具体误拦命令清单与豁免规则：**待补**。
+
+---
+
+## 2. 五项全绿验证与冻结自证
+
+- `pnpm check:boundaries`：**PASS**（scanned 141 files, 658 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 allowlisted legacy exceptions matched: `12/12`）
+- `pnpm typecheck`：**PASS**（`@my-agent/shared` + `@my-agent/brain` + `@my-agent/ui` 全部 0 错误）
+- `pnpm build`：**PASS**（`@my-agent/shared` + `@my-agent/brain` + `@my-agent/ui` 全绿）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 50 files, 0 warnings, 0 errors）
+- `pnpm test`：**PASS**（`@my-agent/shared` **3/3**、`@my-agent/brain` **46/46**，较基线 `36` 净增 **+10** 项单测；测试期临时使用 `D:\project manage\projects\my-agent\.agent-data\tmp` 规避本机 C 盘 85% 磁盘保护线并在测后清理）
+- **冻结路径零改动自证（`1e100bb..HEAD`）**：
+  - `git diff 1e100bb..HEAD --stat -- apps/ui ops-hand` → **空（0 行改动）**。
+- **本地提交序列（未 push，等待用户指令）**：
+  1. `3a79b6b` — `feat(brain): add read-only etckeeper_log tool for ops persona`
+  2. `234eb14` — `fix(brain): mark subagent tasks FAILED on unrecovered shell exit_code and align spawn_task budget copy`
+  3. `ab4b274` — `fix(brain): add idempotent backfill aligning orphaned DRAFT social_posts into review and approval queues`
+  4. `65365f5` — `docs(seeds): revise ops-l3-etckeeper runbook from 2026-12-10 live verification`
+  5. 本条 `WORKORDER-NOTES.md` 记录提交
