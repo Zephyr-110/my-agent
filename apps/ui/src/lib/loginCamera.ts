@@ -67,6 +67,7 @@ export interface DollyCameraFrame {
   scene: SceneTransform;
   kuku: ForegroundSlideTransform;
   screenGlow: GlowTransform;
+  brandLogoOpacity: number;
   terminalQuad: Quad2D;
   terminalMatrix3d: Matrix3d16;
   terminalIsIdentity: boolean;
@@ -235,10 +236,17 @@ export function evaluateDollyFrame(
 
   // fx_screen_glow expands synchronously around screen center during push-in to mask perspective seams
   const glowBloom = Math.sin(Math.PI * easedP);
+  const terminalIsIdentity = easedP >= 0.9995;
   const screenGlow: GlowTransform = {
     scale: 1 + 0.52 * easedP,
-    opacity: Math.min(1, 0.72 + 0.28 * glowBloom + 0.1 * easedP) * (1 - 0.85 * Math.pow(easedP, 5)),
+    opacity: terminalIsIdentity
+      ? 0
+      : Math.min(1, 0.72 + 0.28 * glowBloom + 0.1 * easedP) * (1 - 0.85 * Math.pow(easedP, 5)),
   };
+
+  // Wall brand lockup zooms with `.login-stage-canvas` and fades out smoothly as push-in begins
+  const brandLogoOpacity =
+    easedP <= 0.0005 ? 1 : Math.max(0, 1 - easedP / 0.34);
 
   // Compute where the oblique CRT screen corners sit in viewport space under scene transform
   const projectSceneCorner = (cornerStage: Point2D): Point2D => ({
@@ -268,7 +276,6 @@ export function evaluateDollyFrame(
 
   // Gradual perspective straightening: locked to slanted CRT early, reaching zero perspective at p=1
   const straightenWeight = Math.pow(easedP, 1.4);
-  const terminalIsIdentity = easedP >= 0.9995;
 
   const terminalQuad: Quad2D = terminalIsIdentity
     ? fullRect
@@ -297,6 +304,7 @@ export function evaluateDollyFrame(
     scene: { tx: sceneTx, ty: sceneTy, scale: sceneScale },
     kuku: { tx: kukuTx, ty: kukuTy, scale: kukuScale, opacity: kukuOpacity },
     screenGlow,
+    brandLogoOpacity,
     terminalQuad,
     terminalMatrix3d,
     terminalIsIdentity,

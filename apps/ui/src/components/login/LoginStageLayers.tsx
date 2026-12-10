@@ -1,11 +1,15 @@
-import { type CSSProperties, type RefObject, useEffect, useRef } from 'react';
-import { LOGIN_TIMINGS } from '../../lib/loginCamera';
+import type { CSSProperties, RefObject } from 'react';
 import {
   computeQuadClipPath,
+  computeWallGalleryLayout,
+  FRAMED_PHOTO_CLIP_QUAD,
   LOGIN_ASSET_URLS,
+  LOGIN_BRAND_URLS,
   type LoginScenePhase,
+  PORTRAIT_HIT_QUAD_9X16,
   type StageCameraLayout,
 } from '../../lib/loginScene';
+import { LoginVideoDeck } from './LoginVideoDeck';
 
 interface LoginStageLayersProps {
   layout: StageCameraLayout;
@@ -18,6 +22,7 @@ interface LoginStageLayersProps {
   layersReady: boolean;
   showVideoLayer: boolean;
   showTurnVideo: boolean;
+  skipInstant: boolean;
   screenGlowActive: boolean;
   canClickScreen: boolean;
   onClickScreen: () => void;
@@ -25,6 +30,7 @@ interface LoginStageLayersProps {
   onVideoError: () => void;
   kukuLayerRef: RefObject<HTMLImageElement | null>;
   screenGlowRef: RefObject<HTMLDivElement | null>;
+  brandLogoRef: RefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -32,10 +38,10 @@ interface LoginStageLayersProps {
  * 1. Base poster (`poster_16x9.webp` or `poster_9x16.webp`) for instant first paint & portrait/static modes.
  * 2. Crisp 2560x1440 static layers (`1_room_bg`, `fx_lamp_glow`, `2_midground`, `fx_screen_glow`,
  *    `5_koukou_yarn`, `4_kuku_turn`) revealed via crossfade the instant push-in begins.
- * 3. Landscape video deck: dual `<video>` seamless 0.6s crossfade loop on `ambient_loop.webm` +
- *    `turn_segment.webm` (120ms crossfade on trigger, hands off to dolly push-in at ~4.5s) +
- *    bottom-right corner vignette covering faint watermark without cropping Koukou.
- * 4. Exact slanted quadrilateral click hit-zone (`clip-path: polygon(...)`).
+ * 3. Landscape video deck (`LoginVideoDeck`) with instant pause on Enter-skip.
+ * 4. Left-wall brand gallery (Coco lockup + framed Kuku & Koukou photo) inside the stage canvas
+ *    so both zoom & fade in lockstep with the room scene (never floating separately).
+ * 5. Exact slanted quadrilateral click hotspot on desktop; generous CRT+keyboard touch zone on portrait mobile.
  */
 export function LoginStageLayers({
   layout,
@@ -48,6 +54,7 @@ export function LoginStageLayers({
   layersReady,
   showVideoLayer,
   showTurnVideo,
+  skipInstant,
   screenGlowActive,
   canClickScreen,
   onClickScreen,
@@ -55,169 +62,15 @@ export function LoginStageLayers({
   onVideoError,
   kukuLayerRef,
   screenGlowRef,
+  brandLogoRef,
 }: LoginStageLayersProps) {
-  const ambientARef = useRef<HTMLVideoElement>(null);
-  const ambientBRef = useRef<HTMLVideoElement>(null);
-  const turnVideoRef = useRef<HTMLVideoElement>(null);
-  const activeAmbientIdxRef = useRef<0 | 1>(0);
-  const turnTriggeredRef = useRef(false);
-
   const useDesktopVideo = !isStaticMode && !isPortraitMobile;
-
-  // Dual-video 0.6s seamless crossfade loop for ambient_loop.webm
-  useEffect(() => {
-    if (!useDesktopVideo) return;
-    const vidA = ambientARef.current;
-    const vidB = ambientBRef.current;
-    if (!vidA || !vidB) return;
-
-    const videos: [HTMLVideoElement, HTMLVideoElement] = [vidA, vidB];
-    const shouldPlayAmbient = phase === 'ambient' || phase === 'returning';
-
-    if (!shouldPlayAmbient) {
-      // Delay pausing slightly during turn crossfade so the 120ms handoff stays live
-      const delayMs = phase === 'turn' ? LOGIN_TIMINGS.turnCrossfadeMs + 60 : 280;
-      const pauseTimer = window.setTimeout(() => {
-        vidA.pause();
-        vidB.pause();
-      }, delayMs);
-      return () => window.clearTimeout(pauseTimer);
-    }
-
-    const activeIdx = activeAmbientIdxRef.current;
-    const standbyIdx: 0 | 1 = activeIdx === 0 ? 1 : 0;
-    const active = videos[activeIdx];
-    const standby = videos[standbyIdx];
-
-    active.style.zIndex = '1';
-    active.style.opacity = '1';
-    standby.style.zIndex = '2';
-    standby.style.opacity = '0';
-    standby.pause();
-    if (standby.readyState >= 1) {
-      try {
-        standby.currentTime = 0;
-      } catch {
-        // Ignore seek before metadata ready
-      }
-    }
-
-    void active.play().catch(() => {});
-
-    let rafId = 0;
-    const tick = () => {
-      const curIdx = activeAmbientIdxRef.current;
-      const nextIdx: 0 | 1 = curIdx === 0 ? 1 : 0;
-      const cur = videos[curIdx];
-      const next = videos[nextIdx];
-
-      const dur =
-        Number.isFinite(cur.duration) && cur.duration > 1.2
-          ? cur.duration
-          : LOGIN_TIMINGS.ambientLoopFallbackSec;
-      const fadeSec = LOGIN_TIMINGS.ambientCrossfadeSec;
-      const remaining = dur - cur.currentTime;
-
-      if (remaining <= fadeSec) {
-        if (next.paused) {
-          try {
-            next.currentTime = 0;
-          } catch {
-            // Ignore seek failure
-          }
-          void next.play().catch(() => {});
-        }
-        const alpha = Math.max(0, Math.min(1, 1 - remaining / fadeSec));
-        next.style.zIndex = '2';
-        next.style.opacity = alpha.toFixed(3);
-      } else if (next.style.opacity !== '0') {
-        next.style.opacity = '0';
-      }
-
-      if (cur.ended || remaining <= 0.04) {
-        // Promote incoming video to active underneath; reset outgoing to standby
-        activeAmbientIdxRef.current = nextIdx;
-        next.style.zIndex = '1';
-        next.style.opacity = '1';
-        cur.pause();
-        try {
-          cur.currentTime = 0;
-        } catch {
-          // Ignore seek failure
-        }
-        cur.style.zIndex = '2';
-        cur.style.opacity = '0';
-      }
-
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [phase, useDesktopVideo]);
-
-  // Turn segment video: 120ms fade-in on trigger, hand off to dolly push-in at ~4.5s (after paw touch)
-  useEffect(() => {
-    if (!useDesktopVideo) return;
-    const turnEl = turnVideoRef.current;
-    if (!turnEl) return;
-
-    if (phase !== 'turn') {
-      turnTriggeredRef.current = false;
-      const pauseTimer = window.setTimeout(() => {
-        turnEl.pause();
-        if (turnEl.readyState >= 1) {
-          try {
-            turnEl.currentTime = 0;
-          } catch {
-            // Ignore seek failure
-          }
-        }
-      }, LOGIN_TIMINGS.videoToStaticCrossfadeMs + 80);
-      return () => window.clearTimeout(pauseTimer);
-    }
-
-    turnTriggeredRef.current = false;
-    try {
-      turnEl.currentTime = 0;
-    } catch {
-      // Ignore seek failure before metadata
-    }
-
-    const triggerPushOnce = () => {
-      if (turnTriggeredRef.current) return;
-      turnTriggeredRef.current = true;
-      onTurnPushReady();
-    };
-
-    void turnEl.play().catch(() => {
-      // If turn video cannot play, immediately proceed to crisp layered dolly push-in
-      triggerPushOnce();
-    });
-
-    let rafId = 0;
-    const watchTurnProgress = () => {
-      if (
-        turnEl.ended ||
-        turnEl.currentTime >= LOGIN_TIMINGS.turnPushTriggerSec
-      ) {
-        triggerPushOnce();
-        return;
-      }
-      rafId = window.requestAnimationFrame(watchTurnProgress);
-    };
-    rafId = window.requestAnimationFrame(watchTurnProgress);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [onTurnPushReady, phase, useDesktopVideo]);
-
   const originStyle: CSSProperties = {
     transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
   };
+  const wallGallery = computeWallGalleryLayout(layout);
+  const framedPhotoClipPath = computeQuadClipPath(FRAMED_PHOTO_CLIP_QUAD);
+  const hitQuad = isPortraitMobile ? PORTRAIT_HIT_QUAD_9X16 : layout.quadPct;
 
   return (
     <>
@@ -239,6 +92,7 @@ export function LoginStageLayers({
         <div
           aria-hidden="true"
           data-layers-ready={layersReady ? 'true' : 'false'}
+          data-skip-instant={skipInstant ? 'true' : undefined}
           className="login-static-layers"
         >
           <img src={LOGIN_ASSET_URLS.roomBg} alt="" className="login-layer login-z-room" />
@@ -282,52 +136,70 @@ export function LoginStageLayers({
         />
       )}
 
-      {/* Desktop landscape video deck: crossfades out over 240ms as soon as dolly push-in begins */}
+      {/* Desktop landscape video deck */}
       {useDesktopVideo && (
+        <LoginVideoDeck
+          phase={phase}
+          showVideoLayer={showVideoLayer}
+          showTurnVideo={showTurnVideo}
+          skipInstant={skipInstant}
+          onTurnPushReady={onTurnPushReady}
+          onVideoError={onVideoError}
+        />
+      )}
+
+      {/* Ambient left-wall gallery (Coco lockup + framed Kuku & Koukou photo): inside stage canvas so both scale & fade together */}
+      {!isStaticMode && (
         <div
+          ref={brandLogoRef}
+          data-login-wall-gallery="true"
+          data-gallery-arrangement={wallGallery.arrangement}
           aria-hidden="true"
-          data-video-active={showVideoLayer ? 'true' : 'false'}
-          className="login-video-deck"
+          className="login-wall-gallery"
         >
-          <video
-            ref={ambientARef}
-            src={LOGIN_ASSET_URLS.ambientLoopVideo}
-            muted
-            playsInline
-            preload="auto"
-            data-login-video="ambient-a"
-            onError={onVideoError}
-            className="login-layer login-video-ambient"
-          />
-          <video
-            ref={ambientBRef}
-            src={LOGIN_ASSET_URLS.ambientLoopVideo}
-            muted
-            playsInline
-            preload="auto"
-            data-login-video="ambient-b"
-            onError={onVideoError}
-            className="login-layer login-video-ambient"
-          />
-          <video
-            ref={turnVideoRef}
-            src={LOGIN_ASSET_URLS.turnSegmentVideo}
-            muted
-            playsInline
-            preload="auto"
-            data-login-video="turn"
-            data-turn-visible={showTurnVideo ? 'true' : 'false'}
-            onError={() => {
-              if (phase === 'turn') onTurnPushReady();
+          <div
+            data-login-wall-brand="true"
+            className="login-wall-brand"
+            style={{
+              left: `${wallGallery.logo.left.toFixed(1)}px`,
+              top: `${wallGallery.logo.top.toFixed(1)}px`,
+              width: `${wallGallery.logo.width.toFixed(1)}px`,
             }}
-            className="login-layer login-video-turn"
-          />
-          {/* Targeted bottom-right vignette masks faint video watermark without cropping Koukou */}
-          <div className="login-watermark-vignette" />
+          >
+            <div className="login-wall-brand-halo" />
+            <img
+              src={LOGIN_BRAND_URLS.lockup}
+              alt="Coco"
+              decoding="async"
+              fetchPriority="high"
+              className="login-wall-brand-img"
+            />
+          </div>
+
+          {wallGallery.photo.visible && (
+            <div
+              data-login-wall-photo="true"
+              className="login-wall-photo"
+              style={{
+                left: `${wallGallery.photo.left.toFixed(1)}px`,
+                top: `${wallGallery.photo.top.toFixed(1)}px`,
+                width: `${wallGallery.photo.width.toFixed(1)}px`,
+                transform: `rotate(${wallGallery.photo.rotateDeg.toFixed(2)}deg)`,
+              }}
+            >
+              <img
+                src={LOGIN_BRAND_URLS.framedPhoto}
+                alt=""
+                decoding="async"
+                className="login-wall-photo-img"
+                style={{ clipPath: framedPhotoClipPath }}
+              />
+            </div>
+          )}
         </div>
       )}
 
-      {/* Exact slanted screen quadrilateral click hotspot */}
+      {/* Click/tap hotspot: exact slanted CRT quad on desktop, generous monitor+keyboard zone on portrait mobile */}
       {canClickScreen && (
         <button
           type="button"
@@ -339,7 +211,7 @@ export function LoginStageLayers({
             onClickScreen();
           }}
           className="login-crt-hit-zone"
-          style={{ clipPath: computeQuadClipPath(layout.quadPct) }}
+          style={{ clipPath: computeQuadClipPath(hitQuad) }}
         />
       )}
     </>

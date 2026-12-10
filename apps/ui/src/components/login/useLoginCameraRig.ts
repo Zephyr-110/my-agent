@@ -28,6 +28,7 @@ export function useLoginCameraRig({
   const stageRef = useRef<HTMLDivElement>(null);
   const kukuLayerRef = useRef<HTMLImageElement>(null);
   const screenGlowRef = useRef<HTMLDivElement>(null);
+  const brandLogoRef = useRef<HTMLDivElement>(null);
   const terminalPlaneRef = useRef<HTMLDivElement>(null);
   const vignetteRef = useRef<HTMLDivElement>(null);
 
@@ -57,6 +58,9 @@ export function useLoginCameraRig({
           screenGlowRef.current.style.transform = 'none';
           screenGlowRef.current.style.opacity = '';
         }
+        if (brandLogoRef.current) {
+          brandLogoRef.current.style.opacity = '0';
+        }
         if (terminalPlaneRef.current) {
           terminalPlaneRef.current.style.transform = 'none';
           terminalPlaneRef.current.style.opacity = '1';
@@ -84,6 +88,10 @@ export function useLoginCameraRig({
         screenGlowRef.current.style.transform =
           clamped <= 0.0005 ? 'scale(1)' : `scale(${frame.screenGlow.scale.toFixed(5)})`;
         screenGlowRef.current.style.opacity = frame.screenGlow.opacity.toFixed(3);
+      }
+
+      if (brandLogoRef.current) {
+        brandLogoRef.current.style.opacity = frame.brandLogoOpacity.toFixed(3);
       }
 
       if (terminalPlaneRef.current) {
@@ -179,6 +187,7 @@ export function useLoginCameraRig({
     stageRef,
     kukuLayerRef,
     screenGlowRef,
+    brandLogoRef,
     terminalPlaneRef,
     vignetteRef,
     progressRef,

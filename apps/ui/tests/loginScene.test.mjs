@@ -11,17 +11,23 @@ import {
   LOGIN_TIMINGS,
 } from '../src/lib/loginCamera.ts';
 import {
+  computeBrandLogoLayout,
   computeLandscapeStageLayout,
   computePortraitStageLayout,
   computeQuadClipPath,
+  computeWallGalleryLayout,
   deriveLoginStageFlags,
+  FRAMED_PHOTO_CLIP_QUAD,
   isPortraitMobileViewport,
   LOGIN_ASSET_URLS,
+  LOGIN_BRAND_URLS,
   LOGIN_SCREEN_BG,
+  PORTRAIT_HIT_QUAD_9X16,
   SCREEN_CENTER_16X9,
   SCREEN_CENTER_9X16,
   SCREEN_QUAD_16X9,
   SCREEN_QUAD_9X16,
+  shouldEnterSkipLoginAnimation,
   toHumanLoginError,
 } from '../src/lib/loginScene.ts';
 
@@ -200,4 +206,121 @@ test('toHumanLoginError preserves human auth semantics', () => {
   assert.equal(toHumanLoginError(new Error('UNAUTHORIZED: Invalid Master Token')), '口令不对，请再试一次');
   assert.match(toHumanLoginError(new Error('Failed to fetch')), /无法连接到服务端/);
   assert.match(toHumanLoginError(new Error('HTTP 503')), /服务正在启动/);
+});
+
+test('brand assets exist and left-wall logo + framed photo gallery stay clear of sofa, lamp, and characters', () => {
+  for (const [key, url] of Object.entries(LOGIN_BRAND_URLS)) {
+    assert.ok(url.startsWith('/brand/'), `${key} must reference /brand/: ${url}`);
+    const diskPath = path.join(PUBLIC_DIR, url.replace(/^\//, ''));
+    assert.ok(fs.existsSync(diskPath), `missing brand asset on disk for ${key}: ${diskPath}`);
+  }
+  for (const extra of ['favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png']) {
+    assert.ok(
+      fs.existsSync(path.join(PUBLIC_DIR, 'brand', extra)),
+      `missing derived favicon asset: ${extra}`
+    );
+  }
+  assert.match(computeQuadClipPath(FRAMED_PHOTO_CLIP_QUAD), /^polygon\(/);
+
+  // Standard desktop landscape viewports: stacked gallery on the left wall above sofa & left of lamp
+  for (const [vw, vh] of [
+    [1920, 1080],
+    [1440, 900],
+    [1280, 720],
+    [2560, 1080],
+  ]) {
+    const layout = computeLandscapeStageLayout(vw, vh);
+    const gallery = computeWallGalleryLayout(layout);
+    const logo = computeBrandLogoLayout(layout);
+    assert.deepEqual(logo, gallery.logo);
+    assert.equal(gallery.arrangement, 'left-wall-stack');
+    assert.equal(gallery.photo.visible, true);
+
+    // Strictly on the left wall (NOT centered in viewport), clear of desk lamp (25.9%) & sofa top (53.2%)
+    assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.35, `${vw}x${vh} logo must stay on left wall`);
+    assert.ok(gallery.logo.left >= Math.max(0, -layout.stageLeft));
+    assert.ok(gallery.logo.left + gallery.logo.width <= layout.stageWidth * 0.255);
+    assert.ok(gallery.logo.top >= Math.max(0, -layout.stageTop));
+
+    // Framed photo hangs below logo, above sofa top, and left of lamp
+    assert.ok(gallery.photo.top > gallery.logo.top + gallery.logo.height);
+    assert.ok(gallery.photo.left + gallery.photo.width <= layout.stageWidth * 0.255);
+    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.52);
+  }
+
+  // Narrow/short landscape fallbacks: upper-left row above lamp & CRT
+  for (const [vw, vh] of [
+    [1024, 768],
+    [844, 390],
+  ]) {
+    const layout = computeLandscapeStageLayout(vw, vh);
+    const gallery = computeWallGalleryLayout(layout);
+    assert.equal(gallery.arrangement, 'upper-left-row');
+    assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.35);
+    assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.365 + 0.5);
+    if (gallery.photo.visible) {
+      assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width);
+      assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.365 + 0.5);
+    }
+  }
+
+  // Portrait mobile (375x667 / 390x844 / 430x932): top-left lockup + paired framed photo above lamp/characters
+  for (const [vw, vh] of [
+    [375, 667],
+    [390, 844],
+    [430, 932],
+  ]) {
+    const layout = computePortraitStageLayout(vw, vh);
+    const gallery = computeWallGalleryLayout(layout);
+    assert.equal(gallery.arrangement, 'portrait-pair');
+    // Logo anchored to upper-left empty wall (not centered)
+    assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.42);
+    assert.ok(gallery.logo.left + layout.stageLeft >= 14);
+    assert.ok(gallery.logo.top >= Math.max(0, -layout.stageTop));
+    assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.37);
+
+    // Framed photo visible and strictly inside upper empty wall, well clear of lamp (39.4%) & characters
+    assert.equal(gallery.photo.visible, true);
+    assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width);
+    assert.ok(gallery.photo.left + gallery.photo.width + layout.stageLeft <= vw - 14);
+    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.37);
+  }
+});
+
+test('portrait cover crop preserves Kuku, CRT screen, and Koukou across 375x667, 390x844, 430x932', () => {
+  for (const [vw, vh] of [
+    [375, 667],
+    [390, 844],
+    [430, 932],
+  ]) {
+    const layout = computePortraitStageLayout(vw, vh);
+    const visLeftPct = (-layout.stageLeft / layout.stageWidth) * 100;
+    const visRightPct = ((vw - layout.stageLeft) / layout.stageWidth) * 100;
+    const visTopPct = (-layout.stageTop / layout.stageHeight) * 100;
+    const visBottomPct = ((vh - layout.stageTop) / layout.stageHeight) * 100;
+
+    // CRT front bezel & screen (27%-60%), Kuku (53%-93.8%), Koukou + tail (55%-96.0%)
+    assert.ok(visLeftPct <= 27, `${vw}x${vh} left crop ${visLeftPct.toFixed(2)}% clips CRT bezel`);
+    assert.ok(visRightPct >= 96.0, `${vw}x${vh} right crop ${visRightPct.toFixed(2)}% clips Koukou/Kuku`);
+    assert.ok(visTopPct <= 1, `${vw}x${vh} top crop ${visTopPct.toFixed(2)}% unexpected`);
+    assert.ok(visBottomPct >= 99.5, `${vw}x${vh} bottom crop ${visBottomPct.toFixed(2)}% clips Koukou`);
+  }
+
+  assert.match(computeQuadClipPath(PORTRAIT_HIT_QUAD_9X16), /^polygon\(/);
+});
+
+test('Enter skips login animation cleanly from every non-ready phase and preserves submit in ready', () => {
+  for (const phase of ['ambient', 'returning', 'turn', 'zoom', 'boot']) {
+    assert.equal(shouldEnterSkipLoginAnimation(phase, false), true, `${phase} must skip on Enter`);
+    assert.equal(shouldEnterSkipLoginAnimation(phase, true), false, `static mode never skips`);
+  }
+  assert.equal(shouldEnterSkipLoginAnimation('ready', false), false);
+  assert.equal(shouldEnterSkipLoginAnimation('success', false), false);
+
+  const layout = computeLandscapeStageLayout(1440, 900);
+  const start = evaluateDollyFrame(0, layout, 'push');
+  const end = evaluateDollyFrame(1, layout, 'push');
+  assert.equal(start.brandLogoOpacity, 1);
+  assert.equal(end.brandLogoOpacity, 0);
+  assert.equal(end.screenGlow.opacity, 0);
 });

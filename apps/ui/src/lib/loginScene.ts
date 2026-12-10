@@ -34,6 +34,44 @@ export const SCREEN_QUAD_9X16: Quad2D = {
   bl: { x: 42.37, y: 62.04 },
 };
 
+/** Generous touch hotspot over CRT monitor + keyboard on portrait mobile (all >= 48px touch target). */
+export const PORTRAIT_HIT_QUAD_9X16: Quad2D = {
+  tl: { x: 24, y: 40 },
+  tr: { x: 64, y: 39 },
+  br: { x: 66, y: 70 },
+  bl: { x: 22, y: 70 },
+};
+
+/**
+ * Portrait 9:16 cover crop anchor bias:
+ * - X bias 0.80 crops excess left sofa/lamp edge so Kuku (right headphone/tail ~93.8%)
+ *   and Koukou (curled tail ~96.0%) stay completely inside frame on narrow 390x844 & 430x932 screens.
+ * - Y bias 0.92 crops excess top empty wall when viewport is shorter than 9:16 so Koukou at the floor stays intact.
+ */
+export const PORTRAIT_CROP_BIAS_X = 0.8;
+export const PORTRAIT_CROP_BIAS_Y = 0.92;
+
+export const BRAND_LOCKUP_ASPECT = 1503 / 571;
+export const FRAMED_PHOTO_ASPECT = 1740 / 1380;
+
+/**
+ * Exact inset quadrilateral of the wooden picture frame inside `framed-photo.png`
+ * (clips out the light-grey wall cutout border without altering the original PNG).
+ */
+export const FRAMED_PHOTO_CLIP_QUAD: Quad2D = {
+  tl: { x: 2.5, y: 11.1 },
+  tr: { x: 93.3, y: 4.9 },
+  br: { x: 97.2, y: 92.9 },
+  bl: { x: 6.1, y: 98.3 },
+};
+
+export const LOGIN_BRAND_URLS = {
+  lockup: '/brand/coco-logo-lockup.png',
+  icon: '/brand/coco-logo-icon.png',
+  favicon64: '/brand/favicon-64.png',
+  framedPhoto: '/brand/framed-photo.png',
+} as const;
+
 export function computeQuadCenter(quad: Quad2D): Point2D {
   return {
     x: (quad.tl.x + quad.tr.x + quad.br.x + quad.bl.x) / 4,
@@ -129,10 +167,14 @@ export function computeStageLayout(
   const quadPct = isPortrait ? SCREEN_QUAD_9X16 : SCREEN_QUAD_16X9;
   const originPct = isPortrait ? SCREEN_CENTER_9X16 : SCREEN_CENTER_16X9;
 
-  const stageWidth = isPortrait ? Math.max(vw, vh * ratio) : Math.max(vw, vh * ratio);
+  const stageWidth = Math.max(vw, vh * ratio);
   const stageHeight = stageWidth / ratio;
-  const stageLeft = (vw - stageWidth) / 2;
-  const stageTop = (vh - stageHeight) / 2;
+  const stageLeft = isPortrait
+    ? (vw - stageWidth) * PORTRAIT_CROP_BIAS_X
+    : (vw - stageWidth) / 2;
+  const stageTop = isPortrait
+    ? (vh - stageHeight) * PORTRAIT_CROP_BIAS_Y
+    : (vh - stageHeight) / 2;
 
   const originStagePx: Point2D = {
     x: (originPct.x / 100) * stageWidth,
@@ -202,6 +244,207 @@ export function computePortraitStageLayout(
   viewportHeight: number
 ): StageCameraLayout {
   return computeStageLayout(viewportWidth, viewportHeight, true);
+}
+
+export interface BrandLogoLayout {
+  left: number;
+  centerX: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface WallPhotoLayout {
+  left: number;
+  centerX: number;
+  top: number;
+  width: number;
+  height: number;
+  rotateDeg: number;
+  visible: boolean;
+}
+
+export type WallGalleryArrangement = 'left-wall-stack' | 'upper-left-row' | 'portrait-pair';
+
+export interface WallGalleryLayout {
+  arrangement: WallGalleryArrangement;
+  logo: BrandLogoLayout;
+  photo: WallPhotoLayout;
+}
+
+/**
+ * Places the Coco brand lockup and the framed Kuku+Koukou photo together on the left wall
+ * inside `.login-stage-canvas` so both zoom & fade in lockstep with the room scene:
+ * - Standard desktop landscape: stacked gallery on the left wall directly above the sofa
+ *   and cleanly left of the desk lamp (never centered, never overlapping sofa/lamp/CRT).
+ * - Narrow/short landscape (e.g. 4:3 or landscape mobile): upper-left lockup with framed photo
+ *   beside it on the upper empty wall above the lamp & monitor.
+ * - Portrait mobile (375x667 / 390x844 / 430x932): lockup anchored to upper-left empty wall,
+ *   paired with a scaled framed photo to its right/lower-right above the lamp & characters.
+ */
+export function computeWallGalleryLayout(layout: StageCameraLayout): WallGalleryLayout {
+  const vw = layout.viewportWidth;
+  const vh = layout.viewportHeight;
+  const sw = layout.stageWidth;
+  const sh = layout.stageHeight;
+  const visLeft = Math.max(0, -layout.stageLeft);
+  const visRight = Math.min(sw, vw - layout.stageLeft);
+  const visTop = Math.max(0, -layout.stageTop);
+
+  if (layout.isPortrait) {
+    const upperWallSafeBottom = sh * 0.37;
+    const availWallH = Math.max(60, upperWallSafeBottom - visTop);
+    const padX = Math.max(16, vw * 0.048);
+
+    const logoW = Math.max(132, Math.min(vw * 0.44, 184));
+    const logoH = logoW / BRAND_LOCKUP_ASPECT;
+    const logoLeft = visLeft + padX;
+    const logoTop = visTop + Math.max(30, Math.min(68, availWallH * 0.22));
+
+    const gap = Math.max(14, vw * 0.04);
+    const maxPhotoW = visRight - padX - (logoLeft + logoW + gap);
+    const photoW = Math.max(0, Math.min(maxPhotoW, vw * 0.34, 146));
+    const photoH = photoW / FRAMED_PHOTO_ASPECT;
+    const photoTop = Math.min(logoTop + logoH * 0.32, upperWallSafeBottom - photoH - 12);
+    const photoLeft = visRight - padX - photoW;
+    const photoVisible =
+      photoW >= 88 && photoTop >= visTop + 8 && photoTop + photoH <= upperWallSafeBottom;
+
+    return {
+      arrangement: 'portrait-pair',
+      logo: {
+        left: logoLeft,
+        centerX: logoLeft + logoW / 2,
+        top: logoTop,
+        width: logoW,
+        height: logoH,
+      },
+      photo: {
+        left: photoLeft,
+        centerX: photoLeft + photoW / 2,
+        top: photoTop,
+        width: photoW,
+        height: photoH,
+        rotateDeg: 1.5,
+        visible: photoVisible,
+      },
+    };
+  }
+
+  const marginX = Math.max(18, Math.min(48, vw * 0.032));
+  const lampSafeRight = sw * 0.252;
+  const sofaSafeBottom = sh * 0.515;
+  const upperWallSafeBottom = sh * 0.365;
+
+  const leftWallMinX = visLeft + marginX;
+  const leftWallMaxX = lampSafeRight - Math.max(12, sw * 0.01);
+  const leftWallW = leftWallMaxX - leftWallMinX;
+  const leftWallTopMin = visTop + Math.max(18, Math.min(48, vh * 0.055));
+  const leftWallH = sofaSafeBottom - leftWallTopMin;
+
+  if (leftWallW >= 185 && leftWallH >= 200) {
+    const centerX = leftWallMinX + leftWallW * 0.5;
+    const logoW = Math.max(150, Math.min(leftWallW * 0.96, vw * 0.22, 340));
+    const logoH = logoW / BRAND_LOCKUP_ASPECT;
+    const gap = Math.max(14, Math.min(26, leftWallH * 0.065));
+    const availPhotoH = Math.max(0, leftWallH - logoH - gap);
+
+    const photoW = Math.max(
+      0,
+      Math.min(leftWallW * 0.84, availPhotoH * FRAMED_PHOTO_ASPECT, vw * 0.175, 290)
+    );
+    const photoH = photoW / FRAMED_PHOTO_ASPECT;
+    const groupH = logoH + gap + photoH;
+
+    const logoTop = leftWallTopMin + Math.max(0, (leftWallH - groupH) * 0.42);
+    const logoLeft = centerX - logoW / 2;
+    const photoTop = logoTop + logoH + gap;
+    const photoLeft = centerX - photoW / 2;
+    const photoVisible = photoW >= 100 && photoTop + photoH <= sofaSafeBottom;
+
+    return {
+      arrangement: 'left-wall-stack',
+      logo: {
+        left: logoLeft,
+        centerX,
+        top: logoTop,
+        width: logoW,
+        height: logoH,
+      },
+      photo: {
+        left: photoLeft,
+        centerX,
+        top: photoTop,
+        width: photoW,
+        height: photoH,
+        rotateDeg: 1.2,
+        visible: photoVisible,
+      },
+    };
+  }
+
+  // Narrow or short landscape: keep logo in upper-left wall, pair framed photo to its right above lamp/CRT
+  const availUpperH = Math.max(56, upperWallSafeBottom - visTop);
+  const topPad = Math.max(14, Math.min(28, availUpperH * 0.16));
+  const maxLogoH = Math.max(42, (availUpperH - topPad - 10) * 0.72);
+  const logoW = Math.max(128, Math.min(vw * 0.26, 260, maxLogoH * BRAND_LOCKUP_ASPECT));
+  const logoH = logoW / BRAND_LOCKUP_ASPECT;
+  const logoLeft = visLeft + marginX;
+  const logoTop = visTop + topPad;
+
+  const gap = Math.max(16, vw * 0.025);
+  const maxPhotoH = Math.max(0, availUpperH - topPad - 10);
+  const photoW = Math.max(0, Math.min(vw * 0.16, 190, maxPhotoH * FRAMED_PHOTO_ASPECT));
+  const photoH = photoW / FRAMED_PHOTO_ASPECT;
+  const photoLeft = logoLeft + logoW + gap;
+  const photoTop = Math.min(logoTop + 4, upperWallSafeBottom - photoH - 8);
+  const photoVisible =
+    photoW >= 84 &&
+    photoLeft + photoW <= visLeft + vw * 0.62 &&
+    photoTop >= visTop + 6 &&
+    photoTop + photoH <= upperWallSafeBottom;
+
+  return {
+    arrangement: 'upper-left-row',
+    logo: {
+      left: logoLeft,
+      centerX: logoLeft + logoW / 2,
+      top: logoTop,
+      width: logoW,
+      height: logoH,
+    },
+    photo: {
+      left: photoLeft,
+      centerX: photoLeft + photoW / 2,
+      top: photoTop,
+      width: photoW,
+      height: photoH,
+      rotateDeg: 1.4,
+      visible: photoVisible,
+    },
+  };
+}
+
+export function computeBrandLogoLayout(layout: StageCameraLayout): BrandLogoLayout {
+  return computeWallGalleryLayout(layout).logo;
+}
+
+/**
+ * Returns true when pressing Enter should immediately skip all remaining login animations
+ * and snap cleanly into the focused terminal ready state (without submitting the form).
+ */
+export function shouldEnterSkipLoginAnimation(
+  phase: LoginScenePhase,
+  isStaticMode: boolean
+): boolean {
+  if (isStaticMode) return false;
+  return (
+    phase === 'ambient' ||
+    phase === 'returning' ||
+    phase === 'turn' ||
+    phase === 'zoom' ||
+    phase === 'boot'
+  );
 }
 
 export function deriveLoginStageFlags(phase: LoginScenePhase, isStaticMode: boolean) {

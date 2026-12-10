@@ -1,6 +1,6 @@
 import type { FormEvent, RefObject } from 'react';
 import { Fingerprint, Loader2 } from 'lucide-react';
-import type { LoginScenePhase } from '../../lib/loginScene';
+import { LOGIN_BRAND_URLS, type LoginScenePhase } from '../../lib/loginScene';
 
 interface LoginTerminalScreenProps {
   phase: LoginScenePhase;
@@ -91,7 +91,17 @@ export function LoginTerminalScreen({
             data-boot-instant={instant || promptReady ? 'true' : undefined}
             className="login-terminal-header login-boot-line"
           >
-            <span className="login-terminal-title">酷酷 OPS · 身份验证</span>
+            <div className="login-terminal-brand">
+              <img
+                src={LOGIN_BRAND_URLS.lockup}
+                alt="Coco"
+                className="login-terminal-logo"
+              />
+              <span aria-hidden="true" className="login-terminal-sep">
+                /
+              </span>
+              <span className="login-terminal-title">OPS · 身份验证</span>
+            </div>
             <span aria-hidden="true" className="login-terminal-dot" />
           </div>
 

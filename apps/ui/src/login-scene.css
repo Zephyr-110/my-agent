@@ -8,6 +8,7 @@
 .login-cinema-root {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 60;
   background-color: #141210;
   color: #e8e2d6;
@@ -29,16 +30,12 @@
 .login-stage-viewport {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: hidden;
   background-color: #141210;
 }
 
 .login-stage-canvas {
-  position: relative;
-  flex-shrink: 0;
+  position: absolute;
   transform: translate3d(0, 0, 0) scale(1);
 }
 
@@ -73,6 +70,10 @@
 
 .login-static-layers[data-layers-ready='true'] {
   opacity: 1;
+}
+
+.login-static-layers[data-skip-instant='true'] {
+  transition: none !important;
 }
 
 .login-z-room {
@@ -139,6 +140,11 @@
   opacity: 1;
 }
 
+.login-video-deck[data-skip-instant='true'],
+.login-video-deck[data-skip-instant='true'] .login-video-turn {
+  transition: none !important;
+}
+
 .login-video-ambient {
   z-index: 1;
   opacity: 0;
@@ -173,6 +179,62 @@
       rgba(0, 0, 0, 0) 68%,
       rgba(10, 8, 6, 0.34) 100%
     );
+}
+
+/* Ambient left-wall gallery (Coco lockup + framed photo) inside stage canvas: scales & fades with dolly */
+.login-wall-gallery {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.login-wall-brand {
+  position: absolute;
+  pointer-events: none;
+}
+
+.login-wall-brand-halo {
+  position: absolute;
+  inset: -38% -24%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 64% 58% at 50% 50%,
+    rgba(255, 224, 178, 0.16) 0%,
+    rgba(255, 204, 142, 0.065) 48%,
+    rgba(255, 190, 120, 0) 78%
+  );
+  animation: login-brand-breathe 8.2s ease-in-out infinite;
+}
+
+.login-wall-brand-img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Framed Kuku & Koukou wall photo hanging with soft ambient wall shadow & slight natural tilt */
+.login-wall-photo {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: 50% 10%;
+  filter: drop-shadow(-3px 10px 18px rgba(10, 7, 5, 0.56))
+    drop-shadow(-1px 3px 6px rgba(12, 8, 6, 0.42));
+}
+
+.login-wall-photo-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: brightness(0.86) contrast(0.98) sepia(0.08);
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 /* Slanted screen quadrilateral click hotspot (exact clip-path polygon) */
@@ -231,6 +293,11 @@
   will-change: transform, opacity;
 }
 
+.login-terminal-plane[data-terminal-landed='true'] {
+  top: var(--login-vvt, 0px);
+  height: var(--login-vvh, 100dvh);
+}
+
 .login-terminal-plane[data-static-mode='true'] {
   transform: none !important;
   opacity: 1 !important;
@@ -241,12 +308,13 @@
   width: 100%;
   height: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   padding: clamp(16px, 4vw, 48px);
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   background-color: #221f1d;
   background-image: radial-gradient(
     ellipse 84% 76% at 50% 44%,
@@ -287,6 +355,7 @@
 .login-crt-card {
   position: relative;
   z-index: 2;
+  margin: auto 0;
   width: min(520px, 100%);
   box-sizing: border-box;
   padding: clamp(22px, 3.6vw, 36px);
@@ -351,10 +420,36 @@
   border-bottom: 1px solid rgba(235, 224, 206, 0.16);
 }
 
+.login-terminal-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65em;
+  min-width: 0;
+}
+
+.login-terminal-logo {
+  height: 28px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.login-terminal-sep {
+  color: rgba(235, 224, 206, 0.28);
+  font-weight: 400;
+  flex-shrink: 0;
+}
+
 .login-terminal-title {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: #f3ede2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .login-terminal-dot {
@@ -614,6 +709,16 @@
   }
 }
 
+@keyframes login-brand-breathe {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.94;
+  }
+}
+
 @keyframes login-boot-reveal {
   0% {
     opacity: 0;
@@ -700,6 +805,79 @@
   }
 }
 
+@media (max-width: 767px) {
+  .login-crt-slot {
+    padding:
+      max(16px, env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 0px))
+      max(16px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  .login-crt-card {
+    width: 100%;
+    max-width: 100%;
+    padding: 20px 18px;
+    font-size: 14px;
+    gap: 1rem;
+  }
+
+  .login-terminal-logo {
+    height: 26px;
+  }
+
+  .login-prompt-row {
+    min-height: 48px;
+    padding: 6px 8px 6px 12px;
+    gap: 8px;
+  }
+
+  .login-prompt-input {
+    font-size: 16px;
+    min-height: 36px;
+  }
+
+  .login-submit-btn {
+    min-height: 44px;
+    min-width: 68px;
+    padding: 0 14px;
+    font-size: 14px;
+    justify-content: center;
+  }
+
+  .login-flag-btn {
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .login-options-input {
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-height: 520px) {
+  .login-crt-slot {
+    padding:
+      max(12px, env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 0px))
+      max(12px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  .login-crt-card {
+    padding: 16px 20px;
+    gap: 0.75rem;
+  }
+
+  .login-terminal-header {
+    padding-bottom: 0.5em;
+    margin-bottom: 0.5em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-stage-canvas,
   .login-static-layers,
@@ -713,6 +891,7 @@
   }
 
   .login-z-lamp,
+  .login-wall-brand-halo,
   .login-boot-line,
   .login-cursor-block,
   .login-crt-shake,

@@ -1,13 +1,10 @@
 import { Home, LogOut, Monitor, Sparkles } from 'lucide-react';
 import { getPersonaIdentity } from '../../lib/persona';
-import type { PetAvatarState } from '../../lib/petState';
 import type { TabKey } from '../../lib/routes';
 import type { AppTheme } from '../../lib/theme';
-import { PetAvatar } from '../PetAvatar';
 
 interface DesktopSidebarProps {
   activeTheme: AppTheme;
-  petState: PetAvatarState;
   connected: boolean;
   tab: TabKey;
   onNavigateTab: (next: TabKey) => void;
@@ -30,7 +27,6 @@ const PRIMARY_ITEMS: Array<{
  */
 export function DesktopSidebar({
   activeTheme,
-  petState,
   connected,
   tab,
   onNavigateTab,
@@ -46,17 +42,21 @@ export function DesktopSidebar({
         data-persona-handover="true"
         className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]"
       >
-        <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
+        <img
+          src="/brand/coco-logo-icon.png"
+          alt="Coco"
+          className="h-9 w-9 shrink-0 rounded-full object-contain select-none"
+        />
         <div className="min-w-0">
           <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
             <span
               data-persona-brand-name="desktop"
               className="pet-display-title ops-display-brand text-[16px] font-bold text-[var(--text-primary)] leading-tight"
             >
-              {activePersona.name}
+              Coco
             </span>
             <span className="ops-display-kicker text-[11px] font-mono text-[var(--text-muted)]">
-              {activePersona.badgeTag}
+              {activePersona.name}
             </span>
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-[var(--text-secondary)]">

@@ -14,7 +14,6 @@ import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
 import { MemoryProseView } from './components/memory/MemoryProseView';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
-import { PetAvatar } from './components/PetAvatar';
 import { PetView } from './components/PetView';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
@@ -867,7 +866,6 @@ export function App() {
       {/* Desktop Sidebar (strictly 3 top-level entries: 家 / 抠抠 + corner 后台) */}
       <DesktopSidebar
         activeTheme={activeTheme}
-        petState={petState}
         connected={connected}
         tab={tab}
         onNavigateTab={(next) => navigateTab(next)}
@@ -876,7 +874,7 @@ export function App() {
 
       {/* Main Column */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Clean Status Bar: Mobile drawer trigger + status pill on left; Memory Prose + Command Palette on right */}
+        {/* Clean Status Bar: Mobile brand + drawer trigger & status pill on left; Memory Prose + Command Palette on right */}
         <header className="h-14 md:h-13 shrink-0 px-3 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
@@ -885,9 +883,17 @@ export function App() {
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="打开导航边栏"
               title="打开导航与会话边栏"
-              className="md:hidden btn-tactile h-10 px-2 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              className="md:hidden btn-tactile h-10 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <PetAvatar persona={activeTheme} variant="badge" size="xs" state={petState} />
+              <img
+                src="/brand/coco-logo-icon.png"
+                alt=""
+                aria-hidden="true"
+                className="h-6 w-6 shrink-0 rounded-full object-contain select-none"
+              />
+              <span className="pet-display-title text-[13.5px] font-bold text-[var(--text-primary)] leading-none">
+                Coco
+              </span>
               <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             </button>
 
@@ -1109,7 +1115,6 @@ export function App() {
         activeSessionId={activeChatSessionId}
         onSelectSession={handleSidebarSelectSession}
         onCreateSession={(kind) => void handleSidebarCreateSession(kind)}
-        petState={petState}
         activeTheme={activeTheme}
         connected={connected}
         onLogout={() => void handleLogout()}

@@ -1,6 +1,10 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { LOGIN_TIMINGS } from '../../lib/loginCamera';
-import type { LoginScenePhase, LoginSceneVariant } from '../../lib/loginScene';
+import {
+  type LoginScenePhase,
+  type LoginSceneVariant,
+  shouldEnterSkipLoginAnimation,
+} from '../../lib/loginScene';
 
 const IGNORED_TRIGGER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'CapsLock']);
 
@@ -60,6 +64,7 @@ export function useLoginChoreography({
   const [timelinePhase, setTimelinePhase] = useState<LoginScenePhase>(() =>
     seenInSession ? 'zoom' : 'ambient'
   );
+  const [skippedToReady, setSkippedToReady] = useState(false);
   const [idleResetSeq, setIdleResetSeq] = useState(0);
 
   const tokenRef = useRef(token);
@@ -157,11 +162,23 @@ export function useLoginChoreography({
     startDollyPush,
   ]);
 
+  const skipToTerminalReady = useCallback(() => {
+    if (exiting || authSucceeded || isStaticMode) return;
+    clearTimers();
+    pushStartedForTurnRef.current = true;
+    setSkippedToReady(true);
+    snapTo(1);
+    phaseRef.current = 'ready';
+    setTimelinePhase('ready');
+    focusTokenInput();
+  }, [authSucceeded, clearTimers, exiting, focusTokenInput, isStaticMode, snapTo]);
+
   const triggerReturnToRoom = useCallback(() => {
     if (exiting || authSucceeded || isStaticMode || loading || phaseRef.current === 'returning') {
       return;
     }
     clearTimers();
+    setSkippedToReady(false);
     pushStartedForTurnRef.current = false;
     phaseRef.current = 'returning';
     setTimelinePhase('returning');
@@ -171,6 +188,13 @@ export function useLoginChoreography({
       focusTokenInput();
     });
   }, [animateTo, authSucceeded, clearTimers, exiting, focusTokenInput, isStaticMode, loading]);
+
+  // If device rotates into portrait mid-turn (where desktop turn video unmounts), proceed smoothly to dolly push
+  useEffect(() => {
+    if (isPortraitMobile && phaseRef.current === 'turn') {
+      startDollyPush();
+    }
+  }, [isPortraitMobile, startDollyPush]);
 
   // Mount choreography: short revisit glides <= 1s straight into ready; full visit stays alive in ambient
   useEffect(() => {
@@ -208,14 +232,21 @@ export function useLoginChoreography({
     return () => window.clearTimeout(timer);
   }, [authSucceeded, effectivePhase, exiting, idleResetSeq, isStaticMode, loading, triggerReturnToRoom]);
 
-  // Global keyboard handler: Esc returns once landed; typing triggers entry with zero dropped keys
+  // Global keyboard handler:
+  // - Esc returns once landed
+  // - Enter during ambient/returning/turn/zoom/boot immediately skips cleanly to focused terminal ready state
+  //   (without submitting or inserting Enter into the password input, preserving all prior keystrokes)
+  // - Enter during ready preserves native form submit behavior
+  // - All other printable keys trigger entry with zero dropped keys
   useEffect(() => {
     if (exiting || authSucceeded) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
+      const curPhase = phaseRef.current;
+
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (effectivePhase === 'ready' && !isStaticMode && !loading) {
+        if (curPhase === 'ready' && !isStaticMode && !loading) {
           triggerReturnToRoom();
         }
         return;
@@ -224,18 +255,14 @@ export function useLoginChoreography({
 
       bumpIdleActivity();
 
-      if (effectivePhase === 'ambient' || effectivePhase === 'returning') {
+      if (e.key === 'Enter' && shouldEnterSkipLoginAnimation(curPhase, isStaticMode)) {
+        e.preventDefault();
+        skipToTerminalReady();
+        return;
+      }
+
+      if (curPhase === 'ambient' || curPhase === 'returning') {
         triggerEnterLogin();
-      } else if (
-        e.key === 'Enter' &&
-        tokenRef.current.trim().length > 0 &&
-        (effectivePhase === 'turn' || effectivePhase === 'zoom' || effectivePhase === 'boot')
-      ) {
-        clearTimers();
-        pushStartedForTurnRef.current = true;
-        snapTo(1);
-        phaseRef.current = 'ready';
-        setTimelinePhase('ready');
       }
 
       const active = document.activeElement;
@@ -256,8 +283,6 @@ export function useLoginChoreography({
   }, [
     authSucceeded,
     bumpIdleActivity,
-    clearTimers,
-    effectivePhase,
     error,
     exiting,
     isStaticMode,
@@ -265,7 +290,7 @@ export function useLoginChoreography({
     nodeUrlInputRef,
     onAppendTokenChar,
     onBackspaceToken,
-    snapTo,
+    skipToTerminalReady,
     tokenInputRef,
     triggerEnterLogin,
     triggerReturnToRoom,
@@ -273,10 +298,12 @@ export function useLoginChoreography({
 
   return {
     effectivePhase,
+    skippedToReady,
     bumpIdleActivity,
     clearTimers,
     triggerEnterLogin,
     triggerReturnToRoom,
+    skipToTerminalReady,
     notifyTurnPushReady,
   };
 }

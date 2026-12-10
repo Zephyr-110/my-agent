@@ -5,7 +5,6 @@ import {
   deriveLoginStageFlags,
   DESKTOP_STAGE_LAYER_URLS,
   hasSeenLoginIntroInSession,
-  isPortraitMobileViewport,
   LOGIN_ASSET_URLS,
   type LoginSceneVariant,
   markLoginIntroSeenInSession,
@@ -19,6 +18,7 @@ import { LoginStageLayers } from './login/LoginStageLayers';
 import { LoginTerminalScreen } from './login/LoginTerminalScreen';
 import { useLoginCameraRig } from './login/useLoginCameraRig';
 import { useLoginChoreography } from './login/useLoginChoreography';
+import { useLoginVisualViewport } from './login/useLoginVisualViewport';
 
 interface LoginGateProps {
   onAuthenticated: () => void;
@@ -37,14 +37,11 @@ interface LoginGateProps {
  */
 export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [viewport, setViewport] = useState(() => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
-    height: typeof window !== 'undefined' ? window.innerHeight : 900,
-  }));
+  const viewport = useLoginVisualViewport();
   const [seenInSession] = useState(() => hasSeenLoginIntroInSession());
   const [webmSupported] = useState(() => supportsWebmVideo());
   const [layersReady, setLayersReady] = useState(false);
-  const [posterFailed, setPosterFailed] = useState(false);
+  const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
   const [authSucceeded, setAuthSucceeded] = useState(exiting);
 
@@ -61,12 +58,12 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
   const nodeUrlInputRef = useRef<HTMLInputElement>(null);
   const successTimerRef = useRef<number | null>(null);
 
-  const isPortraitMobile = isPortraitMobileViewport(viewport.width, viewport.height);
+  const isPortraitMobile = viewport.isPortraitMobile;
   const isStaticMode = prefersReducedMotion || !webmSupported || videoFailed;
   const variant: LoginSceneVariant = isStaticMode ? 'static' : seenInSession ? 'short' : 'full';
   const isInstant = isStaticMode || exiting;
 
-  const layout = computeStageLayout(viewport.width, viewport.height, isPortraitMobile);
+  const layout = computeStageLayout(viewport.layoutWidth, viewport.layoutHeight, isPortraitMobile);
 
   const focusTokenInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -87,6 +84,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
 
   const {
     effectivePhase,
+    skippedToReady,
     bumpIdleActivity,
     clearTimers,
     triggerEnterLogin,
@@ -112,13 +110,8 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     snapTo: rig.snapTo,
   });
 
-  useEffect(() => {
-    const onResize = () => {
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+  const posterUrl = isPortraitMobile ? LOGIN_ASSET_URLS.poster9x16 : LOGIN_ASSET_URLS.poster16x9;
+  const posterFailed = failedPosterUrl === posterUrl;
 
   useEffect(() => {
     markLoginIntroSeenInSession();
@@ -171,7 +164,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token.trim() || loading || authSucceeded || exiting) return;
+    if (effectivePhase !== 'ready' || !token.trim() || loading || authSucceeded || exiting) return;
     bumpIdleActivity();
     setError('');
     setLoading(true);
@@ -212,15 +205,27 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   const stageStyle: CSSProperties = {
+    left: `${layout.stageLeft.toFixed(2)}px`,
+    top: `${layout.stageTop.toFixed(2)}px`,
     width: `${layout.stageWidth}px`,
     height: `${layout.stageHeight}px`,
     transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
   };
 
+  const rootViewportStyle = {
+    '--login-vvh': `${viewport.visualHeight}px`,
+    '--login-vvt': `${viewport.visualOffsetTop}px`,
+  } as CSSProperties;
+
   const { showTurnVideo, showVideoLayer, isZoomed, screenGlowActive, canClickScreen } =
     deriveLoginStageFlags(effectivePhase, isStaticMode);
 
-  const posterUrl = isPortraitMobile ? LOGIN_ASSET_URLS.poster9x16 : LOGIN_ASSET_URLS.poster16x9;
+  const terminalInstant = isInstant || skippedToReady;
+  const terminalLanded =
+    isStaticMode ||
+    effectivePhase === 'boot' ||
+    effectivePhase === 'ready' ||
+    effectivePhase === 'success';
 
   return (
     <div
@@ -230,7 +235,9 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
       data-login-orientation={isPortraitMobile ? 'portrait' : 'landscape'}
       data-login-static-mode={isStaticMode ? 'true' : 'false'}
       data-login-webm={webmSupported ? 'supported' : 'unsupported'}
+      data-login-skipped={skippedToReady ? 'true' : undefined}
       data-handover={exiting ? 'exiting' : undefined}
+      style={rootViewportStyle}
       onClick={() => {
         if (effectivePhase === 'ready' && !isStaticMode && !loading && !authSucceeded) {
           triggerReturnToRoom();
@@ -246,7 +253,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
           data-variant={variant}
           data-orientation={isPortraitMobile ? 'portrait' : 'landscape'}
           data-camera-moving={rig.cameraMoving ? 'true' : undefined}
-          data-instant={isInstant ? 'true' : undefined}
+          data-instant={terminalInstant ? 'true' : undefined}
           className="login-stage-canvas"
           style={stageStyle}
         >
@@ -255,12 +262,13 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
             phase={effectivePhase}
             posterUrl={posterUrl}
             posterFailed={posterFailed}
-            onPosterError={() => setPosterFailed(true)}
+            onPosterError={() => setFailedPosterUrl(posterUrl)}
             isStaticMode={isStaticMode}
             isPortraitMobile={isPortraitMobile}
             layersReady={layersReady}
             showVideoLayer={showVideoLayer}
             showTurnVideo={showTurnVideo}
+            skipInstant={skippedToReady}
             screenGlowActive={screenGlowActive}
             canClickScreen={canClickScreen}
             onClickScreen={triggerEnterLogin}
@@ -268,6 +276,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
             onVideoError={() => setVideoFailed(true)}
             kukuLayerRef={rig.kukuLayerRef}
             screenGlowRef={rig.screenGlowRef}
+            brandLogoRef={rig.brandLogoRef}
           />
         </div>
       </div>
@@ -277,12 +286,13 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
         ref={rig.terminalPlaneRef}
         data-login-terminal-plane="true"
         data-static-mode={isStaticMode ? 'true' : undefined}
+        data-terminal-landed={terminalLanded ? 'true' : undefined}
         data-camera-moving={rig.cameraMoving ? 'true' : undefined}
         className="login-terminal-plane"
       >
         <LoginTerminalScreen
           phase={effectivePhase}
-          instant={isInstant}
+          instant={terminalInstant}
           isStaticMode={isStaticMode}
           token={token}
           onTokenChange={(next) => {
