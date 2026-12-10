@@ -1,0 +1,221 @@
+import type { FormEvent, RefObject } from 'react';
+import { Fingerprint, Loader2 } from 'lucide-react';
+import type { LoginScenePhase, PercentRect } from '../../lib/loginScene';
+
+interface LoginTerminalScreenProps {
+  rect: PercentRect;
+  phase: LoginScenePhase;
+  instant: boolean;
+  token: string;
+  onTokenChange: (next: string) => void;
+  baseUrl: string;
+  onBaseUrlChange: (next: string) => void;
+  showAdvanced: boolean;
+  onToggleAdvanced: () => void;
+  loading: boolean;
+  error: string;
+  errorSeq: number;
+  passkeyEnabled: boolean;
+  isLocalDev: boolean;
+  tokenInputRef: RefObject<HTMLInputElement | null>;
+  nodeUrlInputRef: RefObject<HTMLInputElement | null>;
+  onSubmit: (e: FormEvent) => void;
+  onPasskey: () => void;
+}
+
+const BOOT_LINES = [
+  '> 桌面终端通道已唤醒',
+  '> 身份校验就绪，请输入主口令',
+] as const;
+
+/**
+ * Embedded CRT terminal form locked inside the login stage at frozen percentage coordinates:
+ * - Mounted & focusable from t=0 so keystrokes typed during the intro are never dropped.
+ * - Preserves 100% of existing auth semantics (Master Token, Passkey, --options server URL).
+ */
+export function LoginTerminalScreen({
+  rect,
+  phase,
+  instant,
+  token,
+  onTokenChange,
+  baseUrl,
+  onBaseUrlChange,
+  showAdvanced,
+  onToggleAdvanced,
+  loading,
+  error,
+  errorSeq,
+  passkeyEnabled,
+  isLocalDev,
+  tokenInputRef,
+  nodeUrlInputRef,
+  onSubmit,
+  onPasskey,
+}: LoginTerminalScreenProps) {
+  const screenVisible = phase === 'boot' || phase === 'ready' || phase === 'success';
+  const promptReady = phase === 'ready' || phase === 'success';
+  const isSuccess = phase === 'success';
+
+  return (
+    <div
+      data-login-crt="true"
+      data-screen-visible={screenVisible ? 'true' : 'false'}
+      data-instant={instant ? 'true' : undefined}
+      className="login-crt-slot"
+      style={{
+        left: `${rect.x}%`,
+        top: `${rect.y}%`,
+        width: `${rect.w}%`,
+        height: `${rect.h}%`,
+      }}
+      onClick={(e) => {
+        if (promptReady) {
+          e.stopPropagation();
+        }
+      }}
+    >
+      <div aria-hidden="true" className="login-crt-scanlines" />
+
+      <div
+        key={errorSeq > 0 ? `shake-${errorSeq}` : 'steady'}
+        className={`login-crt-body ${errorSeq > 0 && error ? 'login-crt-shake' : ''}`}
+      >
+        <div>
+          <div
+            data-boot-idx="0"
+            data-boot-instant={instant || promptReady ? 'true' : undefined}
+            className="login-terminal-header login-boot-line"
+          >
+            <span className="login-terminal-title">酷酷 OPS · 身份验证</span>
+            <span aria-hidden="true" className="login-terminal-dot" />
+          </div>
+
+          <div className="space-y-0.5">
+            {BOOT_LINES.map((line, idx) => (
+              <div
+                key={line}
+                data-boot-idx={String(idx + 1)}
+                data-boot-instant={instant || promptReady ? 'true' : undefined}
+                className="login-boot-line login-terminal-muted"
+              >
+                {line}
+              </div>
+            ))}
+          </div>
+
+          <form
+            onSubmit={onSubmit}
+            data-prompt-ready={promptReady ? 'true' : 'false'}
+            data-instant={instant ? 'true' : undefined}
+            className="login-prompt-wrap"
+          >
+            <label htmlFor="coco-master-token" className="sr-only">
+              主口令
+            </label>
+            <div className="login-prompt-row" data-invalid={error ? 'true' : undefined}>
+              <span aria-hidden="true" className="login-prompt-caret">
+                &gt;
+              </span>
+              <input
+                id="coco-master-token"
+                ref={tokenInputRef}
+                type="password"
+                autoComplete="current-password"
+                value={token}
+                onChange={(e) => onTokenChange(e.target.value)}
+                placeholder="输入 Master Token"
+                autoFocus
+                required
+                aria-invalid={Boolean(error)}
+                disabled={isSuccess}
+                className="login-prompt-input"
+              />
+              {!loading && !isSuccess && (
+                <span aria-hidden="true" className="login-cursor-block" />
+              )}
+              <button
+                type="submit"
+                disabled={loading || isSuccess || !token.trim()}
+                data-loading={loading ? 'true' : undefined}
+                className="login-submit-btn"
+              >
+                {loading && <Loader2 className="h-3 w-3 animate-spin" />}
+                <span>{loading ? '校验中' : '进入'}</span>
+              </button>
+            </div>
+
+            {error && (
+              <p role="alert" data-login-error="true" className="login-error-line">
+                ! {error}
+              </p>
+            )}
+
+            {isSuccess && (
+              <p role="status" data-login-success="true" className="login-success-line">
+                ✓ 身份已确认，正在展开控制台…
+              </p>
+            )}
+
+            <div className="login-action-row">
+              <button
+                type="button"
+                data-login-options-toggle="true"
+                aria-expanded={showAdvanced}
+                disabled={isSuccess}
+                onClick={onToggleAdvanced}
+                className="login-flag-btn"
+              >
+                <span>--options</span>
+                <span className="login-terminal-dim">{showAdvanced ? '[收起]' : '[节点]'}</span>
+              </button>
+
+              {passkeyEnabled && (
+                <button
+                  type="button"
+                  data-login-passkey="true"
+                  disabled={loading || isSuccess}
+                  onClick={onPasskey}
+                  className="login-flag-btn"
+                >
+                  <Fingerprint className="h-3 w-3" />
+                  <span>--passkey 一键解锁</span>
+                </button>
+              )}
+            </div>
+
+            {showAdvanced && (
+              <div data-login-options-panel="true" className="login-options-panel">
+                <label htmlFor="coco-node-url" className="login-terminal-muted">
+                  自定义节点地址
+                </label>
+                <input
+                  id="coco-node-url"
+                  ref={nodeUrlInputRef}
+                  type="text"
+                  value={baseUrl}
+                  onChange={(e) => onBaseUrlChange(e.target.value)}
+                  placeholder="https://coco.example.com"
+                  className="login-options-input"
+                />
+                <span className="login-terminal-dim">
+                  留空即连接本站点（仅跨站访问或安卓端需要填写）
+                </span>
+              </div>
+            )}
+          </form>
+        </div>
+
+        {isLocalDev && (
+          <div className="login-footer-hint">
+            <span>
+              本地默认口令：<code>dev-master-token</code>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {isSuccess && <div aria-hidden="true" data-login-sweep="true" className="login-success-sweep" />}
+    </div>
+  );
+}

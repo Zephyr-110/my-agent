@@ -78,7 +78,9 @@ export type { AppTheme, TabKey };
 export function App() {
   const initialRoute = parseDeepLink();
   const [authed, setAuthed] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [checkingAuth, setCheckingAuth] = useState(() => Boolean(getStoredToken()));
+  const [loginHandover, setLoginHandover] = useState(false);
+  const loginHandoverTimerRef = useRef<number | null>(null);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
   const [visitedTabs, setVisitedTabs] = useState<TabKey[]>(() =>
     initialRoute.tab === 'chat' ? ['chat'] : ['chat', initialRoute.tab]
@@ -402,9 +404,6 @@ export function App() {
     let cancelled = false;
     const token = getStoredToken();
     if (!token) {
-      Promise.resolve().then(() => {
-        if (!cancelled) setCheckingAuth(false);
-      });
       return () => {
         cancelled = true;
       };
@@ -426,6 +425,14 @@ export function App() {
       });
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (loginHandoverTimerRef.current !== null) {
+        window.clearTimeout(loginHandoverTimerRef.current);
+      }
     };
   }, []);
 
@@ -702,15 +709,7 @@ export function App() {
   const personaSwitch = usePersonaSwitchMotion(activeTheme, 300);
 
   if (checkingAuth) {
-    return (
-      <div
-        data-theme="pet"
-        className="min-h-screen muse-login-bg flex flex-col items-center justify-center gap-4 text-sm text-[var(--text-secondary)]"
-      >
-        <PetAvatar variant="hero" size="lg" state="working" />
-        <span>正在唤醒抠抠…</span>
-      </div>
-    );
+    return <div className="login-cinema-root" aria-busy="true" />;
   }
 
   if (!authed) {
@@ -718,8 +717,15 @@ export function App() {
       <LoginGate
         onAuthenticated={() => {
           setAuthed(true);
+          setLoginHandover(true);
           setLastActivityAt(Date.now());
           setIsSleeping(false);
+          if (loginHandoverTimerRef.current !== null) {
+            window.clearTimeout(loginHandoverTimerRef.current);
+          }
+          loginHandoverTimerRef.current = window.setTimeout(() => {
+            setLoginHandover(false);
+          }, 360);
         }}
       />
     );
@@ -755,7 +761,9 @@ export function App() {
     <div
       data-theme={activeTheme}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
-      className="app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
+      className={`app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden ${
+        loginHandover ? 'app-login-handover-in' : ''
+      }`}
     >
       {/* Unified Root Full-Screen Background Stage (300ms crossfade on Ops <-> Pet switch) */}
       <RootSceneStage
@@ -1116,6 +1124,9 @@ export function App() {
         onSelectPath={handleInternalPath}
         onSessionsLoaded={setSessions}
       />
+
+      {/* Seamless 340ms post-login CRT handover overlay (crossfades out over live App) */}
+      {loginHandover && <LoginGate onAuthenticated={() => {}} exiting />}
     </div>
   );
 }

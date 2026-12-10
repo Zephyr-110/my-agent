@@ -2671,3 +2671,73 @@ Scope & Red Lines: **仅改动 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/bra
 - `pnpm build`：**PASS**（shared / brain / ui 全绿）
 - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **14/14**、shared **3/3**、brain **46/46**；测试临时目录 `.agent-data\tmp` 已清理）
 - **红线自证**：`git diff --stat f138037..HEAD -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**；各笔提交中所有豁免文件净增行数均严格 `≤ +30`。
+
+---
+
+# 前端工单 · 登录页方案 A 施工（2026-12-10）：一镜到底，屏幕即界面
+
+- **仓库基线**：`a7b6e37`
+- **资产落位**：`apps/ui/public/login-scene/` 原名完整落盘 10 张 v1 WebP（总量 `518,904 B ≈ 0.50 MB`，零修改、零裁切）：
+  `L1_room.webp`、`L2_lamp_glow.webp`、`L3_screen_glow.webp`、`L4_kuku_typing.webp`、`L5_kuku_turn.webp`、`L6_koukou_play.webp`、`L6b_yarn.webp`、`L7_koukou_look.webp`、`poster_16x9.webp`、`poster_9x16.webp`。
+- **代码架构（严格遵守 `UI_RULES.md` 模块上限，零改动后端/shared/ops-hand/index.css）**：
+  - `apps/ui/src/lib/loginScene.ts`（225 行）：冻结坐标（16:9 `35.83% / 9.44% / 28.54% / 42.96%`、推镜中心 `(50.10%, 30.92%)`、倍率上限 `2.33×`；9:16 `18.29% / 19.01% / 63.43% / 30.21%`）、全比例 16:9/9:16 cover 相机变换计算、会话重访记录、图片预加载与错误文案映射。
+  - `apps/ui/src/login-scene.css`（引入自 `apps/ui/src/main.tsx`）：全套 `transform`/`opacity` 演出动效、CRT 扫描线/光晕/错误摇头/成功扫光衔接与 `prefers-reduced-motion` 静止降级。
+  - `apps/ui/src/components/login/LoginStageLayers.tsx`（116 行）：海报先行 + 8 层活舞台叠放（`L1 → L2 → L3 → L4/L5 → L6+L6b/L7`）+ 0–1s 点灯黑幕与台灯初亮脉冲。
+  - `apps/ui/src/components/login/LoginTerminalScreen.tsx`（219 行）：按冻结百分比锁入舞台同一坐标系内的 CRT 终端表单（`酷酷 OPS · 身份验证` + 2 行从简开机氛围字、口令输入行 `>` + 闪烁块光标、红字报错与整屏摇头、`--options` 自定义节点地址、`--passkey` 一键解锁、本地开发口令提示与成功扫光层）。
+  - `apps/ui/src/components/LoginGate.tsx`（346 行）：**整组件原位替换旧版奶油卡片**，旧登录卡片已彻底删除、不存在两套并存路径。
+  - `apps/ui/src/App.tsx`（净增 `+11` 行）：无本地 token 时 `checkingAuth` 首帧直接为 `false` 进入黑底 `LoginGate`（验证期也改黑底 `login-cinema-root`，零奶油底闪现）；认证成功后叠加 340ms `LoginGate exiting` 交叉淡出 + 主壳微缩放承接，无白屏与硬跳变。
+  - `apps/ui/tests/loginScene.test.mjs`：新增 3 项几何居中/防裁切与错误语义单测。
+
+---
+
+## 1. L2 / L3 混合模式实测对比（`screen` vs `normal`）
+
+- **对比截图（同帧 `1440×900` 大画面）**：`login-s2-ambient-screen.png` vs `login-s2-ambient-normal.png`
+- **结论**：选用 **`mix-blend-mode: screen`**。
+  - `screen` 模式下，台灯灯罩与暖光光晕呈自然的加色发光感，柔光过渡到绒布沙发与 CRT 左侧毛毡边框，暗墙仍保持通透温暖；
+  - `normal` 模式下，光晕在暗墙区域显得略灰闷、灯罩自身缺少发光通透感。因此全站默认锁定 `mix-blend-mode: screen`。
+
+---
+
+## 2. 移动端竖屏可读性实测（`390×844`）
+
+- **实测截图**：`login-s8-mobile-portrait.png`（常规态）与 `login-s8b-mobile-options.png`（展开 `--options`）
+- **结论**：采用 **冻结屏幕内区方案（无需退回底部实心卡）**。
+  - `poster_9x16` 覆盖 `390×844` 后，冻结屏幕内区（`18.29%, 19.01%, 63.43%, 30.21%`）实际渲染尺寸为 **`301.1 × 255.0 px`**（位于 `y = 160..415px`，左右各留 44px 毛毡 CRT 边框，下方完整露出抠抠与酷酷）；
+  - 常规态与展开 `--options` 后全部元素（标题、开机字、口令框、进入钮、`--options` 节点地址输入与说明、`--passkey`、本地提示）均在 `255px` 屏幕内完整可读，`scrollHeight === clientHeight === 255`，`overflowsY: false`、`docOverflowX: false`。
+
+---
+
+## 3. 九态无头截图与实测记录
+
+| 序号 | 状态 | 截图文件（scratch 存证） | 关键实测指标 |
+| --- | --- | --- | --- |
+| 1 | 点灯中（`0–1s`） | `login-s1-lighting.png` | `phase: "light"`，`L2` 暖光在暗幕中先点亮并带亮毛毡房间，叠 `2.2%` 中性颗粒 |
+| 2 | 大画面（`1–3s`） | `login-s2-ambient-screen.png`（附 `normal` 对照） | `phase: "ambient"`，`L4` 酷酷仅呼吸微动（无假打字）、`L6` 抠抠摇摆 + `L6b` 线团微滚、`L3` 屏幕微闪、`L2` 沿用 16s 慢呼吸 |
+| 3 | 回头帧（`~3.0s`） | `login-s3-turn.png` | `phase: "turn"`，`L4→L5` & `L6+L6b→L7` 同步 200ms 交叉淡化，舞台预推 `scale ≈ 1.06`（`matrix(1.05586, ...)`） |
+| 4 | 推镜中帧（`~4.1s`） | `login-s4-zoom-mid.png` | `phase: "zoom"`，围绕 `(50.10%, 30.92%)` 平滑推进中（实测 `scale = 2.164×`，四角压暗角） |
+| 5 | 终端落位 | `login-s5-ready.png` | `phase: "ready"`，CRT 实测 `1047 × 886px` 居中铺满高度、两侧毛毡边框成画框，`酷酷 OPS · 身份验证` + `>` 输入框 + 闪烁块光标 + `--options` + `--passkey` |
+| 6 | 报错态 | `login-s6-error.png` | 输错口令提交 → 红字 `! 口令不对，请再试一次` + 整屏一次水平摇头（`login-crt-shake`）+ 输入框已清空（`inputValue: ""`）且保持聚焦（`inputFocused: true`） |
+| 7 | 成功衔接前帧 | `login-s7-success-prehandover.png` | `phase: "success"`，绿字 `✓ 身份已确认，正在展开控制台…` + 自上而下暖光扫描线（`hasSweep: true`）；650ms 后平滑交叉淡出挂载主壳（`authedShellVisible: true, present: false`） |
+| 8 | 移动竖屏态（`390×844`） | `login-s8-mobile-portrait.png` & `login-s8b-mobile-options.png` | `poster_9x16` 打底，终端居中锁入 `301 × 255px` 屏幕内区，即开即用，展开 `--options` 零溢出 |
+| 9 | 静态形态 | `login-s9-static-reduced.png` & `login-s9b-static-404.png` | `prefers-reduced-motion: reduce` 与图层 404 均直接进入静态 `ready` 态（`poster_16x9` 打底，零动画、功能完整） |
+
+---
+
+## 4. 体验底线实测（全部通过）
+
+1. **演出中途打字零丢键 + Esc 不关门**：在 `phase: "light"`（`t = 360ms`）先按 `Escape`（登录门保持打开 `escKeptGateOpen: true`），随后经 CDP 真实按键输入 `dev-master-token` → 瞬间跳至落位 `ready` 态、`#coco-master-token` 保持聚焦、框内值精确为 `"dev-master-token"`（**16/16 字符零丢失**）。
+2. **同会话二次进入短版 `≤ 1s`**：保留同会话 `sessionStorage` 刷新登录页 → `variant: "short"`，从导航到 `phase === "ready"` 总耗时 **`980ms`（≤ 1s）**。
+3. **断网 / 图层 404 降级静态可登录**：服务端对 `/login-scene/L*.webp` 返回 404 → `assetStatus: "failed"`、`variant: "static"`、`phase: "ready"`，未卡死半成品演出，输入口令成功登录进入主界面（`loginSucceededIntoApp: true`）。
+4. **高级选项 `--options` 自定义服务器地址实测**：开启第二套独立测试服务端 `altServer`（`http://127.0.0.1:<altPort>`），通过 `--options` 填入该地址并提交 `alt-server-token` → 登录 POST 请求精确命中 `altServer`（`altServerReceivedLogin: true`）、`localStorage.my_agent_base_url` 正确持久化且成功进入主界面（`enteredLiveApp: true`）。
+
+---
+
+## 5. 五项全绿与红线自证
+
+- `pnpm check:boundaries`：**PASS**（scanned 155 files, 735 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 `12/12` matched）
+- `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 67 files, 0 warnings, 0 errors）
+- `pnpm build`：**PASS**（shared / brain / ui 全绿）
+- `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **17/17**、shared **3/3**、brain **46/46**；临时目录 `.agent-data\tmp` 已清理）
+- **红线自证**：`apps/brain`、`packages/shared`、`ops-hand`、`apps/ui/src/index.css`、`apps/ui/src/fonts.css` 均零改动；旧登录卡片彻底替换删除（无双路径并存）。
