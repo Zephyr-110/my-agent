@@ -172,7 +172,7 @@ export function App() {
     document.title = getPersonaIdentity(resolved).pageTitle;
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.content = resolved === 'ops' ? '#000000' : '#FAF6F0';
+      metaTheme.content = resolved === 'ops' ? '#0C0B0A' : '#FAF6F0';
     }
   }, [authed, activeTheme]);
 

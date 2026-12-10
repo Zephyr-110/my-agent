@@ -200,7 +200,7 @@ const SCENE_VERTICAL_MASK =
 const SCENE_SPLIT_FOUR_WAY_MASK =
   'linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%), linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)';
 const PURE_BLACK_STATIC_GLOW =
-  'radial-gradient(ellipse 56% 48% at 50% 52%, rgba(34, 211, 238, 0.065) 0%, rgba(255, 214, 165, 0.028) 38%, rgba(0, 0, 0, 0) 74%)';
+  'radial-gradient(ellipse 56% 48% at 50% 52%, rgba(242, 239, 233, 0.045) 0%, rgba(255, 214, 165, 0.032) 38%, rgba(12, 11, 10, 0) 74%)';
 
 /**
  * Personality-agnostic 3-layer dual-<video> state background player:
@@ -419,12 +419,12 @@ export function StateBackgroundPlayer({
     surfaceContext === 'chat-desktop-split' && stageBounds && stageBounds.width > 0
   );
 
-  // Localized pure-black readability gradient over text regions only (replaces uniform 0.54 scrim)
+  // Localized warm-black readability gradient over text regions only (matches #0c0b0a Ops canvas)
   const localReadabilityGradient = isSplitStage
-    ? 'linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 32%), linear-gradient(to right, #000000 0%, rgba(0, 0, 0, 0.42) 4%, rgba(0, 0, 0, 0) 12%)'
+    ? 'linear-gradient(to top, rgba(12, 11, 10, 0.76) 0%, rgba(12, 11, 10, 0) 32%), linear-gradient(to right, var(--bg-canvas) 0%, rgba(12, 11, 10, 0.44) 4%, rgba(12, 11, 10, 0) 12%)'
     : surfaceContext === 'chat-full'
-      ? 'linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.62) 28%, rgba(0, 0, 0, 0.24) 58%, rgba(0, 0, 0, 0.46) 100%)'
-      : 'radial-gradient(ellipse 68% 82% at 50% 50%, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.26) 66%, rgba(0, 0, 0, 0.14) 100%)';
+      ? 'linear-gradient(to top, rgba(12, 11, 10, 0.92) 0%, rgba(12, 11, 10, 0.64) 28%, rgba(12, 11, 10, 0.24) 58%, rgba(12, 11, 10, 0.46) 100%)'
+      : 'radial-gradient(ellipse 68% 82% at 50% 50%, rgba(12, 11, 10, 0.52) 0%, rgba(12, 11, 10, 0.28) 66%, rgba(12, 11, 10, 0.14) 100%)';
 
   const stageStyle: React.CSSProperties = isSplitStage && stageBounds
     ? {

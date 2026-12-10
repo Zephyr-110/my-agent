@@ -776,6 +776,7 @@ export function SettingsView({
                       <button
                         key={preset.id}
                         type="button"
+                        data-active-tab={provId === preset.id ? 'true' : undefined}
                         onClick={() => applyPreset(preset)}
                         className={`btn-tactile min-h-[40px] md:min-h-[30px] px-3 py-1 rounded-[var(--radius-pill)] text-xs border cursor-pointer ${
                           provId === preset.id
@@ -1335,8 +1336,11 @@ export function SettingsView({
                           : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
                       }`}
                     >
-                      {/* Miniature Ops Backdrop Swatch */}
-                      <div className="relative h-20 w-full rounded-[var(--radius-control)] border border-[#1f2b38] overflow-hidden bg-black">
+                      {/* Miniature Ops Backdrop Swatch (scoped to live Ops theme variables) */}
+                      <div
+                        data-theme="ops"
+                        className="relative h-20 w-full rounded-[var(--radius-control)] border border-[var(--border)] overflow-hidden bg-[var(--bg-canvas)]"
+                      >
                         {opt.id === 'nook' && (
                           <>
                             <img
@@ -1348,7 +1352,7 @@ export function SettingsView({
                               className="absolute inset-0 pointer-events-none"
                               style={{
                                 background:
-                                  'linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.12) 60%, rgba(0,0,0,0.3) 100%)',
+                                  'linear-gradient(to top, rgba(12,11,10,0.75) 0%, rgba(12,11,10,0.12) 60%, rgba(12,11,10,0.3) 100%)',
                               }}
                             />
                           </>
@@ -1358,16 +1362,16 @@ export function SettingsView({
                             className="absolute inset-0 pointer-events-none"
                             style={{
                               background:
-                                'radial-gradient(ellipse 68% 60% at 52% 54%, rgba(34, 211, 238, 0.14) 0%, rgba(255, 214, 165, 0.06) 42%, transparent 76%)',
+                                'radial-gradient(ellipse 68% 60% at 52% 54%, rgba(242, 239, 233, 0.08) 0%, rgba(255, 214, 165, 0.06) 42%, transparent 76%)',
                             }}
                           />
                         )}
                         <div className="relative z-10 h-full p-2 flex flex-col justify-between pointer-events-none">
-                          <div className="self-end h-3 w-14 rounded-[2px] bg-[#0e2630]/90 border border-[#1e4f61]" />
-                          <div className="self-start h-4 w-20 rounded-[2px] bg-[#0e1014]/90 border border-[#1f2b38]" />
+                          <div className="self-end h-3 w-14 rounded-full bg-[var(--bg-user-bubble)]/90 border border-[var(--border-user-bubble)]" />
+                          <div className="self-start h-4 w-20 rounded-md bg-[var(--bg-card)]/90 border border-[var(--border)]" />
                         </div>
                         {active && (
-                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#22d3ee] text-[#051318] flex items-center justify-center shadow-sm">
+                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center shadow-sm">
                             <Check className="h-3 w-3" />
                           </span>
                         )}

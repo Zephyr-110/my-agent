@@ -61,6 +61,7 @@ export function SegmentedTabs<K extends string>({
           <button
             key={item.key}
             type="button"
+            data-active-tab={active ? 'true' : undefined}
             onClick={() => onChange(item.key)}
             className={`btn-tactile btn-touch rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
               size === 'sm'

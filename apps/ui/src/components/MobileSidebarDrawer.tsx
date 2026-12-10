@@ -166,6 +166,7 @@ export function MobileSidebarDrawer({
                 <button
                   key={item.key}
                   type="button"
+                  data-nav-active={active ? 'true' : undefined}
                   onClick={() => {
                     onNavigateTab(item.key);
                     onClose();
@@ -205,6 +206,7 @@ export function MobileSidebarDrawer({
                 <button
                   key={key}
                   type="button"
+                  data-active-tab={active ? 'true' : undefined}
                   onClick={() => {
                     onSwitchMode(key);
                     onClose();

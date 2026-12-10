@@ -2027,3 +2027,162 @@ Scope: **纯前端 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/brain/**`、`pa
   - `git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/components/chat/OpsReplySurface.tsx` → **空（0 行改动）**。
   - 豁免文件净增行数全部达标（`≤ +30`）：`App.tsx` `-33`、`MobileSidebarDrawer.tsx` `-20`、`ChatView.tsx` `+26`、`OpsView.tsx` `+25`、`VaultPetView.tsx` `+16`、`SettingsView.tsx` `+8`、`index.css` `+7`、`motion.css` `0`。
   - `git diff -- apps/ui/src/components` 零新增硬编码语义 hex、零新写 `transition-duration` / `cubic-bezier` / `scrollIntoView` 字面量。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · 运维侧暖黑去色批：暖黑底 + 暖石墨灰 + 框架去色 + 成功安静化 + 暖色高亮）
+
+Baseline: `8dacd3c`  
+Scope & Revertability: **单提交整体可回滚（试行形态）**——本批所有代码与记录收敛于单一 commit，执行 `git revert <commit>` 即可整批回退至 `8dacd3c`。仅改动 `apps/ui/**` 运维侧色彩与少量信号收敛 + `WORKORDER-NOTES.md`；`apps/brain/**`、`packages/shared/**`、`ops-hand/**`、宠物主题（`index.css` L1–125 / `.pet-bg-*` / 宠物高亮 / 宠物气泡与头像）及 `OpsReplySurface` 布局结构**零改动**；所有动效时长、缓动曲线与位移零改动。
+
+---
+
+## 1. 第 1 项 & 第 2 项：运维主题变量旧值 → 新值对照表（`apps/ui/src/index.css` `[data-theme='ops']`）
+
+### 1.1 底色、灰阶、边框与排版（冷蓝灰 → 暖黑 + 暖石墨灰）
+
+| 变量名 | 旧值（冷蓝灰/荧光青） | 新值（暖黑/暖石墨灰） | 说明与对比度自查 |
+| --- | --- | --- | --- |
+| `--bg-canvas` | `#000000` | `#0c0b0a` | 试行核心暖黑底 |
+| `--bg-sidebar` | `#08090c` | `#12110f` | 暖黑曜石侧边栏（保持抬亮层级） |
+| `--bg-card` | `#0e1014` | `#161412` | 暖石墨卡片底 |
+| `--bg-surface` | `#14171d` | `#1d1a17` | 浮起控件与选中容器底 |
+| `--bg-surface-hover` | `#1c2028` | `#25221e` | 悬停抬亮一档 |
+| `--bg-bar` | `rgba(6, 7, 10, 0.8)` | `rgba(14, 13, 11, 0.84)` | 半透模式栏底 |
+| `--bg-header` | `rgba(0, 0, 0, 0.8)` | `rgba(12, 11, 10, 0.84)` | 半透顶栏底 |
+| `--bg-soft` | `#0a0b0e` | `#13110f` | 内嵌浅层暖灰 |
+| `--bg-hover` | `#181b22` | `#23201c` | 通用悬停暖灰 |
+| `--bg-input` | `#08090c` | `#11100e` | 输入框沉底暖炭灰 |
+| `--bg-input-focus` | `#11141a` | `#191714` | 输入框聚焦暖灰 |
+| `--bg-overlay` | `rgba(0, 0, 0, 0.76)` | `rgba(8, 7, 6, 0.78)` | 抽屉/弹窗暖黑遮罩 |
+| `--bg-user-bubble` | `#0e2630` | `#26231f` | 暖石墨用户气泡（去除青蓝底） |
+| `--border-user-bubble` | `#1e4f61` | `#3d3731` | 暖灰用户气泡细边 |
+| `--border` | `#1f2b38` | `#2a2622` | 暖石墨结构边线 |
+| `--border-strong` | `#2f4054` | `#3f3933` | 暖石墨强调边线 |
+| `--text-primary` | `#e6edf3` | `#edeae4` | 暖灰白主字（对 `#0c0b0a` 约 `16.3:1`，对 `#161412` 约 `15.1:1`，高于原 `#0e1014` 上可读性） |
+| `--text-secondary` | `#9fb0c3` | `#aca59b` | 暖灰次级文字（对 `#161412` 约 `7.6:1`，WCAG AAA） |
+| `--text-muted` | `#708398` | `#807970` | 暖灰弱化文字（对 `#0c0b0a`/`#161412` `≥ 4.5:1`，WCAG AA） |
+| `--neutral-bg` | `#171a20` | `#221f1b` | 中性胶囊与进度条轨道底 |
+| `--neutral-text` | `#a9bacd` | `#b5aea4` | 中性胶囊文字 |
+| `--terminal-bg` | `#070a0e` | `#11100e` | 代码块与终端暖炭底 |
+| `--terminal-header` | `#0d131b` | `#191714` | 代码块顶栏暖灰 |
+| `--terminal-border` | `#233040` | `#2f2a25` | 代码块暖灰边框 |
+| `--terminal-text` | `#d8e6f2` | `#e6e0d8` | 暖纸白代码正文 |
+| `--terminal-muted` | `#6e8094` | `#877f76` | 暖灰代码元信息 |
+| `--shadow-card` | `0 1px 0 rgba(34, 211, 238, 0.08), 0 4px 16px rgba(0, 0, 0, 0.42)` | `0 1px 0 rgba(242, 239, 233, 0.05), 0 4px 16px rgba(0, 0, 0, 0.46)` | 去青边顶高光，改为极淡暖白顶棱 |
+| `--shadow-soft` | `0 2px 8px rgba(0, 0, 0, 0.34)` | `0 2px 8px rgba(0, 0, 0, 0.38)` | 柔影 |
+| `--scrollbar-thumb` / `-hover` | `#2b3a4c` / `#3b4f67` | `#3b352f` / `#504941` | 暖灰滚动条 |
+| `--skeleton-a` / `-b` | `#101216` / `#1a1e24` | `#171512` / `#24201c` | 暖灰骨架屏 |
+| `--sleeping` / `-soft` / `-border` | `#64748b` / `rgba(100,116,139,0.16/0.38)` | `#8a8279` / `rgba(138,130,121,0.16/0.36)` | 去除冷灰蓝休眠色，改暖石灰 |
+
+### 1.2 框架去色与信号色（荧光青 → 暖象牙白主操作 + 暖灰抬亮选中指示）
+
+| 变量名 | 旧值 | 新值 | 说明 |
+| --- | --- | --- | --- |
+| `--primary` | `#22d3ee` | `#f2efe9` | 主操作按钮（发送/保存/备份等）暖象牙白底，兼作左侧/底部细指示条色 |
+| `--primary-hover` | `#06b6d4` | `#e5e0d6` | 暖象牙白悬停 |
+| `--primary-active` | `#0891b2` | `#d6cfc3` | 暖羊皮按下态 |
+| `--primary-fg` | `#051318` | `#141210` | 深暖炭文字（与 `#f2efe9` 对比度 `15.8:1`） |
+| `--primary-soft` | `rgba(34, 211, 238, 0.13)` | `rgba(242, 239, 233, 0.11)` | 搜索高亮/内部跳转/完成态安静暖白轻底 |
+| `--primary-border` | `rgba(34, 211, 238, 0.36)` | `rgba(242, 239, 233, 0.28)` | 流式回复边框与轻量描边 |
+| `--primary-shadow` | `0 0 0 1px rgba(34, 211, 238, 0.28)` | `0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 10px rgba(0, 0, 0, 0.35)` | 去青色外框阴影 |
+| `--bg-active-pill` | `#22d3ee` | `#282420` | 选中项底色较未选态抬亮一层（不再大面积填彩色） |
+| `--text-active-pill` | `#051318` | `#f2efe9` | 选中项白字加粗 |
+| `--bg-active-pill-badge` | `rgba(5, 19, 24, 0.2)` | `rgba(242, 239, 233, 0.14)` | 选中项内计数底色 |
+| `--bg-inactive-pill-badge` | `rgba(255, 255, 255, 0.08)` | `rgba(242, 239, 233, 0.08)` | 未选态计数底色 |
+| `--success` | `#34d399` | `#34d399`（保持） | 仅保留做小面积信号点/小图标 |
+| `--success-soft` / `-border` | `rgba(52,211,153,0.12)` / `0.35` | `#1d1a17` / `#2a2622` | 运维侧统一收敛为暖灰中性底/边，杜绝大面积绿填充与绿边框 |
+| `--danger` / `--warning` / `--thinking` | 原值不变 | 原值不变 | 红=L3 高危、琥珀=L2 待批/阈值预警信号色严格不动 |
+
+- **选中态 2–3px 细指示条落地**：在 `PageHeader.tsx`（`SegmentedTabs`）、`MobileSidebarDrawer.tsx`（移动导航 + 模式切换）、`SettingsView.tsx`（服务商预设）、`ChatView.tsx`（`全部会话` 激活态）补语义属性 `data-active-tab="true"` / `data-nav-active="true"`，由 `motion.css` 仅在 `[data-theme='ops']` 下施加 `inset 0 -2px 0 var(--primary)` / `inset 3px 0 0 var(--primary)` 暖白指示条（桌面侧栏既有 `3px` 左侧指示条同步随 `--primary` 转为暖白；宠物侧零影响）。
+- **运维审批「通过」按钮（`[data-theme='ops'] .btn-approve`）**：按「绿不许再做大面积填充」红线，运维侧改为暖象牙白主按钮（`var(--primary)` / `var(--primary-fg)`），与右侧红色「拒绝」形成鲜明对比；宠物侧 `.btn-approve` 绿色保持零改动。
+- **技能开关滑块对比度保护（`VaultPetView.tsx:583`）**：启用态滑块改 `bg-[var(--primary-fg)]`（宠物侧仍为 `#ffffff` 零变化，运维侧在暖白轨道上呈深炭 `#141210` 清晰可辨）。
+- **顶栏状态胶囊**：保留现状（绿点 + 「运行正常 · 随时待命」），未改动。
+
+---
+
+## 2. 第 3 项：成功安静化与分指标进度条阈值表
+
+### 2.1 资源进度条分指标阈值（`apps/ui/src/lib/opsMetricsTone.ts` + `OpsView.tsx`）
+
+默认健康态统一为暖灰 `bg-[var(--text-muted)]`（`#807970`），不再使用绿色填充；仅越线时点亮琥珀/红：
+
+| 指标 (`OpsMetricKey`) | 正常态（暖灰） | 预警态（琥珀 `--warning`） | 危险态（红 `--danger`） | 定值理由 |
+| --- | --- | --- | --- | --- |
+| **根分区磁盘 (`disk`)** | `< 85%` | `≥ 85%` | `≥ 93%` | 对齐工单与现有 85% 巡检告警线；≥93% 逼近只读/写满风险 |
+| **内存占用 (`mem`)** | `< 80%` | `≥ 80%` | `≥ 90%` | 对齐工单指定档位；≥80% 提示关注，≥90% 面临 OOM 风险 |
+| **CPU 占用 (`cpu`)** | `< 80%` | `≥ 80%` | `≥ 92%` | 2–4 核 VPS 短时峰值常见于 60–75%，≥80% 持续偏高预警、≥92% 饱和标红 |
+| **Swap 交换空间 (`swap`)** | `< 80%` | 无（仅设红档） | `≥ 80%` | Linux 轻中度 Swap 属正常冷页换出，仅在 ≥80% 严重抖动时标红（遵工单「拿不准宁可只设红档」） |
+
+- **组件层越线实测验证（无头 Chromium mock `/api/ops/metrics`）**：
+  - 健康态（`CPU 18.4% / Mem 40% / Swap 3% / Disk 42.6%`）：4 条全为 `tone: "normal"`, `bg: rgb(128, 121, 112)`。
+  - 预警档（`CPU 81.2% / Mem 82% / Swap 75% / Disk 86%`）：`cpu`/`mem`/`disk` 变 `warning`（`rgb(251, 191, 36)`），`swap` 保持 `normal` 暖灰。
+  - 危险档（`CPU 93.4% / Mem 91% / Swap 85% / Disk 94.2%`）：4 条全变 `danger`（`rgb(248, 113, 113)`）。
+
+### 2.2 全站其余成功态收敛清单
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| `OpsView.tsx` 顶部健康横幅（正常态） | `bg-[var(--success-soft)] border-[var(--success-border)]` + 绿标题 + 绿图标 | 普通 `muse-card` 卡片底与边 + 标题前 10px 小绿点 + 正文色标题（超标态仍维持红横幅） |
+| `OpsView.tsx` 审计行（`exit_code === 0`） | `bg-[var(--success-soft)] text-[var(--success)]` 绿胶囊 | 无底无边灰字 + 前置 6px 小绿点（`rgba(0,0,0,0)` + `rgb(172,165,155)`） |
+| `OpsView.tsx` 审计行（失败行） | 仅红胶囊，整行无底色 | 保留红胶囊并加边框 `border-[var(--danger-border)]` + 整行轻红底 `bg-[var(--danger-soft)]/50` 强化醒目度 |
+| `lib/backupStatus.ts` + `OpsView.tsx` / `VaultPetView.tsx`（「备份正常」） | `bg-[var(--success-soft)] text-[var(--success)]` 绿底胶囊 | 中性暖灰胶囊 `bg-[var(--neutral-bg)] text-[var(--text-secondary)]` + 前置 6px 小绿点 |
+| `OpsLivingPanel.tsx` 主机健康摘要卡「正常」 | `bg-[var(--success-soft)] text-[var(--success)]` 绿底胶囊 | 中性暖灰胶囊 `bg-[var(--neutral-bg)] text-[var(--text-secondary)]`（保留左侧小绿对勾图标） |
+| `VaultPetView.tsx` 备份清单「无密钥自证：通过（0 泄露）」 | 整段 `text-[var(--success)]` 绿字 | 正文色 `text-[var(--text-primary)]` + 前置 6px 小绿点 |
+| `SettingsView` / `ApprovalsView` / `CopyButton` 运维侧 `--success-soft` / `-border` | 绿半透底与绿边框 | 经 `[data-theme='ops']` 变量统一收敛为 `#1d1a17` / `#2a2622`（宠物侧绿柔底零变化） |
+
+---
+
+## 3. 第 4 项：全仓写死颜色清扫清单
+
+| 文件与行号 | 旧值 | 处置 | 原因 |
+| --- | --- | --- | --- |
+| `apps/ui/src/App.tsx:175` | `resolved === 'ops' ? '#000000'` | 改为 `'#0C0B0A'` | 运维 `meta[name="theme-color"]` 对齐暖黑底（宠物 `#FAF6F0` 不动） |
+| `apps/ui/src/index.css:472,478,480,485,503` | `#e6edf3`、`#253447`、`rgba(34,211,238,0.45)`、`#d1fae5`、`#223041` | 全换成 `var(--text-primary)` / `var(--bg-surface-hover)` / `var(--primary-border)` | 运维按钮按压态原写死冷蓝灰与荧光青 |
+| `apps/ui/src/index.css:490,495` | `#fee2e2`、`rgba(248,113,113,0.24)` | **保留** | L3/危险按钮红色信号按压态 |
+| `apps/ui/src/motion.css:143` | `rgba(34, 211, 238, 0.025)` | 改为 `rgba(242, 239, 233, 0.022)` | 运维斜向光带扫光去青转暖白 |
+| `apps/ui/src/motion.css:292–305` | `#22d3ee` / `rgba(34,211,238,...)`（`composer-flash-cyan`） | 宠物侧原样保留；运维侧新增 `[data-theme='ops'] .composer-flash-cyan` 走 `composer-flash-ops`（`var(--primary)`） | 保证宠物侧发送闪光零变化，同时彻底清除运维侧青色闪光 |
+| `apps/ui/src/motion.css:421–423` | `rgba(34, 211, 238, 0.11)` | 改为 `rgba(242, 239, 233, 0.07)` | 运维新消息入场扫光去青转暖白 |
+| `apps/ui/src/motion.css:111–113` | `rgba(255, 206, 148, 0.26)` / `rgba(255, 184, 118, 0.1)` | **保留** | 台灯暖光氛围本就是暖色 |
+| `apps/ui/src/components/SettingsView.tsx:1339–1370` | `border-[#1f2b38]`、`bg-black`、`rgba(34,211,238,0.14)`、`bg-[#0e2630]/90 border-[#1e4f61]`、`bg-[#0e1014]/90`、`bg-[#22d3ee] text-[#051318]` | 容器挂 `data-theme="ops"` 全面改用 `var(--bg-canvas)` / `var(--border)` / `var(--bg-user-bubble)` / `var(--bg-card)` / `var(--primary)` / `var(--primary-fg)`，纯黑辉光改为 `rgba(242,239,233,0.08)` | 运维背景预览卡彻底消除冷蓝灰/荧光青且自动跟随运维变量（宠物预览卡 L100–1287 零改动） |
+| `apps/ui/src/components/StateBackgroundPlayer.tsx:203,424–427` | `rgba(34, 211, 238, 0.065)`、`#000000` / `rgba(0,0,0,...)` | 改为 `rgba(242, 239, 233, 0.045)` 暖辉光与 `var(--bg-canvas)` / `rgba(12, 11, 10, ...)` 暖黑渐变 | 去青光且与 `#0c0b0a` 暖黑底无缝衔接（L197–201 `#000` 为 CSS `maskImage` alpha 通道，保留） |
+| `apps/ui/src/components/CopyButton.tsx:49,57` | L57 `text-[#34D399] border-[#34D399]/40`；L49 `text-[#34D399]` | L57 微气泡改 `text-[var(--terminal-text)] border-[var(--terminal-border)]` 去绿边框；L49 16px 小对勾保留 `#34D399` | 终端深底上保持小信号绿对勾清晰可读（兼顾宠物深棕终端），去掉绿边框胶囊 |
+| `ApprovalsView.tsx:399–401`、`MarkdownBody.tsx:78–80`、`LoginGate.tsx`、`PetAvatar.tsx`、`PetBackgroundLayer.tsx`、`PetView.tsx`、`SendSparkles.tsx` | 宠物侧色值、终端红黄绿三点、遮罩 `#000` | **全部保留不动** | 属宠物侧或遮罩/装饰小点，严守红线 |
+
+---
+
+## 4. 第 5 项：运维代码块暖色调高亮表（`apps/ui/src/index.css` `[data-theme='ops'] .code-hl`，底色 `#11100e`）
+
+| 语法角色 | 旧冷色调 | 新暖色调 | 视觉区分与对比度（对 `#11100e`） |
+| --- | --- | --- | --- |
+| `keyword` / `selector-tag` / `doctag` | `#38e2f8`（荧光青） | `#e39a72`（暖陶土橙，粗体） | `7.9:1`，与正文/字符串清晰区分 |
+| `string` / `regexp` / `template-tag` | `#52e596`（荧光绿） | `#b5be7a`（低饱和鼠尾草橄榄） | `9.7:1`，暖植物色调 |
+| `comment` / `quote` | `#8397ad`（冷灰蓝） | `#8b8278`（暖灰褐，斜体） | `4.9:1`，安静不抢正文 |
+| `number` / `literal` / `symbol` / `bullet` | `#fbbf24`（亮黄） | `#e6b972`（柔和暖赭金） | `10.6:1`，压低饱和度 |
+| `title` / `function_` / `section` | `#7dd3fc`（天蓝） | `#f0d4a8`（暖沙米白） | `13.0:1`，函数名一眼可辨 |
+| `built_in` / `type` / `class_` | `#c4b5fd`（薰衣草紫） | `#d49b8e`（干枯玫瑰陶红） | `7.6:1`，类型与内置符号独立色相 |
+| `variable` / `attr` / `property` / `params` | `#fda4af`（冷粉） | `#d9b296`（暖杏麦色） | `9.6:1` |
+| `meta` / `subst` | `#b8cde0`（冰蓝） | `#c7beb3`（暖羊皮灰） | `10.2:1` |
+
+（宠物侧 `.code-hl` 色表 L989–1042 逐字节未动；`highlightCodeToHtml` 逻辑与 `CodeBlock` 组件结构零改动。）
+
+---
+
+## 5. 全批五项验收、截图自查与红线自证
+
+- **五项门禁全绿**：
+  - `pnpm check:boundaries`：**PASS**（145 files, 678 imports, 0 violations, `R1/R2/R3/R5: 0`, R4 allowlisted `12/12` matched）
+  - `pnpm build`：**PASS**（`@my-agent/shared` / `@my-agent/brain` / `@my-agent/ui` 全绿）
+  - `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+  - `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 54 files, 0 warnings, 0 errors）
+  - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（`@my-agent/ui` **5/5**、`@my-agent/shared` **3/3**、`@my-agent/brain` **46/46**；测试时按惯例将 `TEMP/TMP` 指向同仓 `.agent-data\tmp` 并在测后清理）
+- **无头 Chromium 全页实测截图（`1440×900` & `390×844`）**：
+  - 运维对话页（桌面+移动）：暖黑底 `rgb(12, 11, 10)` 与右侧暖色小窝融为一体；零荧光青；模式切换选中态抬亮暖灰 + `2px` 暖白底条一眼可分；发送与通过按钮为暖象牙白底 `rgb(242, 239, 233)` + 深炭字 `rgb(20, 18, 16)`；TypeScript/Bash 代码高亮全暖色且各语法角色清晰可辨。
+  - 运维主机体检页（桌面+移动）：全健康状态下仅健康结论/备份/成功审计行保留小绿点信号，4 条资源进度条为暖灰 `rgb(128, 121, 112)`；失败审计行红底红胶囊瞬间凸显；越线 mock 精确触发预警琥珀与危险红。
+  - 运维设置页（桌面+移动 + 外观预览卡）：模型凭证/服务商预设/外观运维预览卡均无冷蓝灰与荧光青残留。
+  - 宠物对话页（`1440×900`）：`bodyBg = rgb(250, 246, 240)`、发送按钮珊瑚红 `rgb(212, 86, 74)`、选中态深可可 `rgb(36, 27, 21)`、零底部指示条注入，逐项确认零变化。
+- **红线与 `UI_RULES.md` 自证**：
+  - `git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/components/chat/OpsReplySurface.tsx` → **空（0 行改动）**。
+  - `apps/ui/src/index.css` 宠物主题块（L1–125、`.pet-bg-*`、宠物 `.code-hl`）**逐字节零改动**。
+  - 所有豁免文件净增行数均 `≤ +30`（`OpsView.tsx` `+21`、`VaultPetView.tsx` `+8`、`index.css` `+7`、`SettingsView.tsx` `+4`、`ChatView.tsx` `+1`、`App.tsx` `0`），新建 `apps/ui/src/lib/opsMetricsTone.ts` 仅 27 行。

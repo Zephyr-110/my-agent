@@ -3,6 +3,7 @@ import type { BackupStatusDto } from '@my-agent/shared';
 export interface BackupStatusBadgeMeta {
   text: string;
   toneClass: string;
+  dotClass?: string;
   isAlert: boolean;
 }
 
@@ -31,7 +32,8 @@ export function describeBackupStatus(backupStatus: BackupStatusDto | null): Back
     }
     return {
       text: '备份正常',
-      toneClass: 'bg-[var(--success-soft)] text-[var(--success)]',
+      toneClass: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]',
+      dotClass: 'bg-[var(--success)]',
       isAlert: false,
     };
   }

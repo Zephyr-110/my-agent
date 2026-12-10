@@ -414,9 +414,7 @@ export function OpsLivingPanel({
                   className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
                     hasHealthAlert
                       ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                      : metrics
-                        ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                        : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'
+                      : 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {hasHealthAlert ? '超标' : metrics ? '正常' : '…'}

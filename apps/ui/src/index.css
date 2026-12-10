@@ -124,33 +124,33 @@
 }
 
 [data-theme='ops'] {
-  /* Surfaces — Pure-Black Terminal / HUD Base (B5) */
-  --bg-canvas: #000000;
-  --bg-sidebar: #08090c;
-  --bg-card: #0e1014;
-  --bg-surface: #14171d;
-  --bg-surface-hover: #1c2028;
-  --bg-bar: rgba(6, 7, 10, 0.8);
-  --bg-header: rgba(0, 0, 0, 0.8);
-  --bg-soft: #0a0b0e;
-  --bg-hover: #181b22;
-  --bg-input: #08090c;
-  --bg-input-focus: #11141a;
-  --bg-overlay: rgba(0, 0, 0, 0.76);
-  --bg-user-bubble: #0e2630;
-  --border-user-bubble: #1e4f61;
-  --bg-active-pill: #22d3ee;
-  --text-active-pill: #051318;
-  --bg-active-pill-badge: rgba(5, 19, 24, 0.2);
-  --bg-inactive-pill-badge: rgba(255, 255, 255, 0.08);
+  /* Surfaces — Warm-Black & Warm Graphite Monochrome Base (Trial Scheme A) */
+  --bg-canvas: #0c0b0a;
+  --bg-sidebar: #12110f;
+  --bg-card: #161412;
+  --bg-surface: #1d1a17;
+  --bg-surface-hover: #25221e;
+  --bg-bar: rgba(14, 13, 11, 0.84);
+  --bg-header: rgba(12, 11, 10, 0.84);
+  --bg-soft: #13110f;
+  --bg-hover: #23201c;
+  --bg-input: #11100e;
+  --bg-input-focus: #191714;
+  --bg-overlay: rgba(8, 7, 6, 0.78);
+  --bg-user-bubble: #26231f;
+  --border-user-bubble: #3d3731;
+  --bg-active-pill: #282420;
+  --text-active-pill: #f2efe9;
+  --bg-active-pill-badge: rgba(242, 239, 233, 0.14);
+  --bg-inactive-pill-badge: rgba(242, 239, 233, 0.08);
 
-  --border: #1f2b38;
-  --border-strong: #2f4054;
+  --border: #2a2622;
+  --border-strong: #3f3933;
 
-  /* Typography — Crisp high-contrast HUD */
-  --text-primary: #e6edf3;
-  --text-secondary: #9fb0c3;
-  --text-muted: #708398;
+  /* Typography — High-contrast warm off-white & graphite hierarchy */
+  --text-primary: #edeae4;
+  --text-secondary: #aca59b;
+  --text-muted: #807970;
 
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
@@ -176,22 +176,22 @@
   --density-page-y: 1.125rem;
   --density-card-pad: 1rem;
 
-  /* Cool Cyan Primary Accent (clearly distinct from Pet Coral Red) */
-  --primary: #22d3ee;
-  --primary-hover: #06b6d4;
-  --primary-active: #0891b2;
-  --primary-fg: #051318;
-  --primary-soft: rgba(34, 211, 238, 0.13);
-  --primary-border: rgba(34, 211, 238, 0.36);
-  --primary-shadow: 0 0 0 1px rgba(34, 211, 238, 0.28);
+  /* Warm Ivory Monochrome Primary Action (de-colored framework chrome) */
+  --primary: #f2efe9;
+  --primary-hover: #e5e0d6;
+  --primary-active: #d6cfc3;
+  --primary-fg: #141210;
+  --primary-soft: rgba(242, 239, 233, 0.11);
+  --primary-border: rgba(242, 239, 233, 0.28);
+  --primary-shadow: 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 10px rgba(0, 0, 0, 0.35);
 
-  /* Semantic Colors tuned for dark surfaces */
+  /* Semantic Signal Colors: Red=L3 danger, Amber=L2 warning, Green=small signal dot/icon only */
   --success: #34d399;
   --success-hover: #10b981;
   --success-active: #059669;
   --success-fg: #041b11;
-  --success-soft: rgba(52, 211, 153, 0.12);
-  --success-border: rgba(52, 211, 153, 0.35);
+  --success-soft: #1d1a17;
+  --success-border: #2a2622;
 
   --danger: #f87171;
   --danger-hover: #ef4444;
@@ -208,28 +208,28 @@
   --thinking: #818cf8;
   --thinking-soft: rgba(129, 140, 248, 0.14);
   --thinking-border: rgba(129, 140, 248, 0.36);
-  --sleeping: #64748b;
-  --sleeping-soft: rgba(100, 116, 139, 0.16);
-  --sleeping-border: rgba(100, 116, 139, 0.38);
+  --sleeping: #8a8279;
+  --sleeping-soft: rgba(138, 130, 121, 0.16);
+  --sleeping-border: rgba(138, 130, 121, 0.36);
 
   /* Neutral Pill Tokens */
-  --neutral-bg: #171a20;
-  --neutral-text: #a9bacd;
+  --neutral-bg: #221f1b;
+  --neutral-text: #b5aea4;
 
-  /* Embedded Mini-Terminal */
-  --terminal-bg: #070a0e;
-  --terminal-header: #0d131b;
-  --terminal-border: #233040;
-  --terminal-text: #d8e6f2;
-  --terminal-muted: #6e8094;
+  /* Embedded Mini-Terminal (warm dark charcoal) */
+  --terminal-bg: #11100e;
+  --terminal-header: #191714;
+  --terminal-border: #2f2a25;
+  --terminal-text: #e6e0d8;
+  --terminal-muted: #877f76;
 
-  /* Crisp HUD Elevation — solid pure dark canvas (no background glow/image) */
-  --shadow-card: 0 1px 0 rgba(34, 211, 238, 0.08), 0 4px 16px rgba(0, 0, 0, 0.42);
-  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.34);
-  --scrollbar-thumb: #2b3a4c;
-  --scrollbar-thumb-hover: #3b4f67;
-  --skeleton-a: #101216;
-  --skeleton-b: #1a1e24;
+  /* Crisp Warm Elevation — solid warm dark canvas (no cyan rim) */
+  --shadow-card: 0 1px 0 rgba(242, 239, 233, 0.05), 0 4px 16px rgba(0, 0, 0, 0.46);
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.38);
+  --scrollbar-thumb: #3b352f;
+  --scrollbar-thumb-hover: #504941;
+  --skeleton-a: #171512;
+  --skeleton-b: #24201c;
   --canvas-glow: none;
   color-scheme: dark;
 }
@@ -464,25 +464,32 @@
   filter: brightness(0.96);
 }
 
-/* Ops HUD theme press feedback: crisp square color + border/ring highlight, no bouncy scale */
+/* Ops warm monochrome press feedback: crisp warm tone + border highlight, no bouncy scale */
+[data-theme='ops'] .btn-approve {
+  background-color: var(--primary);
+  color: var(--primary-fg);
+}
+[data-theme='ops'] .btn-approve:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+}
 [data-theme='ops'] .btn-primary:active:not(:disabled) {
   transform: none;
   background-color: var(--primary-active);
   box-shadow:
-    inset 0 0 0 1px #e6edf3,
+    inset 0 0 0 1px var(--text-primary),
     0 0 0 1px var(--primary);
 }
 [data-theme='ops'] .btn-secondary:active:not(:disabled) {
   transform: none;
   filter: none;
-  background-color: #253447;
+  background-color: var(--bg-surface-hover);
   border-color: var(--primary);
-  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.45);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
 }
 [data-theme='ops'] .btn-approve:active:not(:disabled) {
   transform: none;
-  background-color: var(--success-active);
-  box-shadow: inset 0 0 0 1px #d1fae5;
+  background-color: var(--primary-active);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
 }
 [data-theme='ops'] .btn-danger:active:not(:disabled) {
   transform: none;
@@ -500,7 +507,7 @@
 [data-theme='ops'] .btn-tactile:active:not(:disabled) {
   transform: none;
   filter: none;
-  background-color: #223041;
+  background-color: var(--bg-surface-hover);
   box-shadow: inset 0 0 0 1px var(--primary-border);
 }
 
@@ -982,7 +989,7 @@
 /* ============================================================================
  * UI7-5: Dual-Theme CodeBlock Syntax Highlighting (WCAG AA+ on dark code bubbles)
  * - Pet theme dark code surface: #231d1a (warm espresso)
- * - Ops theme dark code surface: #070a0e (deep obsidian HUD)
+ * - Ops theme dark code surface: #11100e (warm dark charcoal)
  * - Scoped strictly to `.code-hl .hljs-*` tokens; no line numbers, no diff coloring
  * ============================================================================ */
 
@@ -1041,24 +1048,24 @@
   color: #e6d5c8;
 }
 
-/* Ops theme palette (deep HUD obsidian #070a0e) */
+/* Ops theme palette (warm dark charcoal #11100e — desaturated warm tones, WCAG AA+) */
 [data-theme='ops'] .code-hl .hljs-keyword,
 [data-theme='ops'] .code-hl .hljs-selector-tag,
 [data-theme='ops'] .code-hl .hljs-doctag,
 [data-theme='ops'] .code-hl .hljs-meta .hljs-keyword {
-  color: #38e2f8;
+  color: #e39a72;
   font-weight: 600;
 }
 
 [data-theme='ops'] .code-hl .hljs-string,
 [data-theme='ops'] .code-hl .hljs-regexp,
 [data-theme='ops'] .code-hl .hljs-template-tag {
-  color: #52e596;
+  color: #b5be7a;
 }
 
 [data-theme='ops'] .code-hl .hljs-comment,
 [data-theme='ops'] .code-hl .hljs-quote {
-  color: #8397ad;
+  color: #8b8278;
   font-style: italic;
 }
 
@@ -1066,19 +1073,19 @@
 [data-theme='ops'] .code-hl .hljs-literal,
 [data-theme='ops'] .code-hl .hljs-symbol,
 [data-theme='ops'] .code-hl .hljs-bullet {
-  color: #fbbf24;
+  color: #e6b972;
 }
 
 [data-theme='ops'] .code-hl .hljs-title,
 [data-theme='ops'] .code-hl .hljs-title.function_,
 [data-theme='ops'] .code-hl .hljs-section {
-  color: #7dd3fc;
+  color: #f0d4a8;
 }
 
 [data-theme='ops'] .code-hl .hljs-built_in,
 [data-theme='ops'] .code-hl .hljs-type,
 [data-theme='ops'] .code-hl .hljs-title.class_ {
-  color: #c4b5fd;
+  color: #d49b8e;
 }
 
 [data-theme='ops'] .code-hl .hljs-variable,
@@ -1088,10 +1095,10 @@
 [data-theme='ops'] .code-hl .hljs-property,
 [data-theme='ops'] .code-hl .hljs-name,
 [data-theme='ops'] .code-hl .hljs-params {
-  color: #fda4af;
+  color: #d9b296;
 }
 
 [data-theme='ops'] .code-hl .hljs-meta,
 [data-theme='ops'] .code-hl .hljs-subst {
-  color: #b8cde0;
+  color: #c7beb3;
 }

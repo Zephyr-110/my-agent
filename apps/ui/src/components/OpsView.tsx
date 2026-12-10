@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -24,6 +23,7 @@ import type {
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
+import { type OpsMetricKey, resolveOpsProgressTone } from '../lib/opsMetricsTone';
 import type { OpsAnchor } from '../lib/routes';
 import type { WsSubscribeFn } from '../lib/ws';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -42,12 +42,6 @@ interface OpsViewProps {
 }
 
 const THRESHOLD_PCT = 85;
-
-function progressTone(pct: number): string {
-  if (pct >= THRESHOLD_PCT) return 'bg-[var(--danger)]';
-  if (pct >= 70) return 'bg-[var(--warning)]';
-  return 'bg-[var(--success)]';
-}
 
 function formatUptime(sec: number): string {
   const days = Math.floor(sec / 86400);
@@ -75,7 +69,11 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
   const ok = log.exit_code === 0;
 
   return (
-    <div className="border-b border-[var(--border)] last:border-b-0">
+    <div
+      className={`border-b border-[var(--border)] last:border-b-0 ${
+        ok ? '' : 'bg-[var(--danger-soft)]/50'
+      }`}
+    >
       <button
         type="button"
         onClick={() => log.output_tail && setExpanded((v) => !v)}
@@ -94,15 +92,22 @@ function AuditLogRow({ log }: { log: OpsAuditLogDto }) {
           )}
         </span>
 
-        <span
-          className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-semibold shrink-0 ${
-            ok
-              ? 'bg-[var(--success-soft)] text-[var(--success)]'
-              : 'bg-[var(--danger-soft)] text-[var(--danger)]'
-          }`}
-        >
-          {ok ? '成功' : `退出 ${log.exit_code ?? '?'}`}
-        </span>
+        {ok ? (
+          <span
+            data-audit-status="ok"
+            className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-secondary)] shrink-0"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)] shrink-0" aria-hidden="true" />
+            成功
+          </span>
+        ) : (
+          <span
+            data-audit-status="failed"
+            className="px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-semibold shrink-0 bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]"
+          >
+            退出 {log.exit_code ?? '?'}
+          </span>
+        )}
 
         <code className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate">
           $ {log.command}
@@ -327,8 +332,9 @@ export function OpsView({
         ? `根分区已用 ${metrics.disk_root_used_pct.toFixed(1)}%`
         : '—';
 
-  const kpiCards = [
+  const kpiCards: Array<{ key: OpsMetricKey; label: string; value: string; sub: string; pct: number; alert: boolean }> = [
     {
+      key: 'cpu',
       label: 'CPU 占用',
       value: metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '…',
       sub: metrics
@@ -338,6 +344,7 @@ export function OpsView({
       alert: cpuPct >= THRESHOLD_PCT,
     },
     {
+      key: 'mem',
       label: '内存占用',
       value: metrics ? `${memPct}%` : '…',
       sub: metrics ? formatMbPair(metrics.mem_used_mb, metrics.mem_total_mb) : '正在采集…',
@@ -345,6 +352,7 @@ export function OpsView({
       alert: memPct >= THRESHOLD_PCT,
     },
     {
+      key: 'swap',
       label: 'Swap 交换空间',
       value: metrics ? `${swapPct}%` : '…',
       sub:
@@ -357,6 +365,7 @@ export function OpsView({
       alert: false,
     },
     {
+      key: 'disk',
       label: '根分区磁盘',
       value: metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '…',
       sub: diskSub,
@@ -494,22 +503,26 @@ export function OpsView({
           <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
         ) : metrics ? (
           <div
-            className={`rounded-[var(--radius-card)] border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            data-ops-health-banner={hasAlert ? 'alert' : 'healthy'}
+            className={
               hasAlert
-                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
-                : 'bg-[var(--success-soft)] border-[var(--success-border)]'
-            }`}
+                ? 'rounded-[var(--radius-card)] border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[var(--danger-soft)] border-[var(--danger-border)]'
+                : 'muse-card px-4 py-3.5 flex flex-wrap items-center justify-between gap-3'
+            }
           >
             <div className="flex items-center gap-3 min-w-0">
               {hasAlert ? (
                 <AlertTriangle className="h-5 w-5 text-[var(--danger)] shrink-0" />
               ) : (
-                <CheckCircle2 className="h-5 w-5 text-[var(--success)] shrink-0" />
+                <span
+                  className="h-2.5 w-2.5 rounded-full bg-[var(--success)] shrink-0"
+                  aria-hidden="true"
+                />
               )}
               <div className="min-w-0">
                 <div
                   className={`text-[15px] font-bold ${
-                    hasAlert ? 'text-[var(--danger)]' : 'text-[var(--success)]'
+                    hasAlert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
                   }`}
                 >
                   {hasAlert
@@ -540,34 +553,39 @@ export function OpsView({
           </div>
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {kpiCards.map((k) => (
-              <div
-                key={k.label}
-                className={`muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0 ${
-                  k.alert ? 'border-[var(--danger)]' : ''
-                }`}
-              >
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">
-                  {k.label}
-                </div>
+            {kpiCards.map((k) => {
+              const bar = resolveOpsProgressTone(k.key, k.pct);
+              return (
                 <div
-                  className={`text-2xl font-mono font-bold tabular-nums ${
-                    k.alert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                  key={k.label}
+                  className={`muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0 ${
+                    k.alert ? 'border-[var(--danger)]' : ''
                   }`}
                 >
-                  {k.value}
-                </div>
-                <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
+                  <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                    {k.label}
+                  </div>
                   <div
-                    className={`h-full rounded-[var(--radius-pill)] transition-all duration-300 ${progressTone(k.pct)}`}
-                    style={{ width: `${k.pct}%` }}
-                  />
+                    className={`text-2xl font-mono font-bold tabular-nums ${
+                      k.alert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {k.value}
+                  </div>
+                  <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
+                    <div
+                      data-kpi-metric={k.key}
+                      data-kpi-tone={bar.tone}
+                      className={`h-full rounded-[var(--radius-pill)] transition-all duration-300 ${bar.className}`}
+                      style={{ width: `${k.pct}%` }}
+                    />
+                  </div>
+                  <div className="text-xs font-mono text-[var(--text-secondary)] truncate tabular-nums">
+                    {k.sub}
+                  </div>
                 </div>
-                <div className="text-xs font-mono text-[var(--text-secondary)] truncate tabular-nums">
-                  {k.sub}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
         </section>
@@ -586,8 +604,11 @@ export function OpsView({
               记忆与数据库备份
             </span>
             <span
-              className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
             >
+              {backupBadge.dotClass && (
+                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
+              )}
               {backupBadge.text}
             </span>
             <span className="text-[11px] font-mono text-[var(--text-secondary)]">

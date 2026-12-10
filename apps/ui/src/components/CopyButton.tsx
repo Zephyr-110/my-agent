@@ -54,7 +54,7 @@ export function CopyButton({
 
   const badgeTone =
     variant === 'terminal'
-      ? 'bg-[var(--terminal-header)] text-[#34D399] border border-[#34D399]/40'
+      ? 'bg-[var(--terminal-header)] text-[var(--terminal-text)] border border-[var(--terminal-border)]'
       : 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]';
 
   const resolvedTitle = copied ? copiedLabel : (ariaLabel ?? label);

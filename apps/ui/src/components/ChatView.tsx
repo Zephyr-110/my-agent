@@ -1125,6 +1125,7 @@ export function ChatView({
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <button
               type="button"
+              data-active-tab={showSessionsDrawer ? 'true' : undefined}
               onClick={() => setShowSessionsDrawer((v) => !v)}
               className={`btn-tactile h-10 md:h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
                 showSessionsDrawer

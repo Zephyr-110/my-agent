@@ -135,12 +135,12 @@
 }
 
 [data-ambient-theme='ops'] .ambient-light-sweep {
-  /* Whisper-faint band capped below 4.5% so Ops pure-black floor remains intact */
+  /* Whisper-faint warm sheen capped below 4.5% so Ops warm-black floor remains intact */
   background: linear-gradient(
     90deg,
     rgba(0, 0, 0, 0) 0%,
-    rgba(255, 224, 184, 0.042) 48%,
-    rgba(34, 211, 238, 0.025) 56%,
+    rgba(255, 224, 184, 0.04) 48%,
+    rgba(242, 239, 233, 0.022) 56%,
     rgba(0, 0, 0, 0) 100%
   );
 }
@@ -229,25 +229,20 @@
       0 4px 15px color-mix(in srgb, var(--warning) 26%, transparent);
   }
 
-  /* Ops theme: crisp sharper cyan / semantic HUD glow */
-  [data-theme='ops'] .btn-primary:hover:not(:disabled):not(:active) {
+  /* Ops theme: quiet warm-ivory monochrome hover glow (signals keep semantic red/amber) */
+  [data-theme='ops'] .btn-primary:hover:not(:disabled):not(:active),
+  [data-theme='ops'] .btn-approve:hover:not(:disabled):not(:active) {
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary) 52%, transparent),
-      0 4px 16px color-mix(in srgb, var(--primary) 34%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent),
+      0 4px 16px color-mix(in srgb, var(--primary) 18%, transparent);
   }
 
   [data-theme='ops'] .btn-secondary:hover:not(:disabled):not(:active),
   [data-theme='ops'] .btn-icon:hover:not(:disabled):not(:active),
   [data-theme='ops'] .btn-tactile:hover:not(:disabled):not(:active) {
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary) 36%, transparent),
-      0 4px 14px color-mix(in srgb, var(--primary) 22%, transparent);
-  }
-
-  [data-theme='ops'] .btn-approve:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--success) 48%, transparent),
-      0 4px 16px color-mix(in srgb, var(--success) 30%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--primary) 24%, transparent),
+      0 4px 14px color-mix(in srgb, var(--primary) 12%, transparent);
   }
 
   [data-theme='ops'] .btn-danger:hover:not(:disabled):not(:active),
@@ -324,8 +319,28 @@
   animation: send-btn-bounce 280ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
+@keyframes composer-flash-ops {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+  28% {
+    border-color: var(--primary);
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent),
+      0 0 14px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+}
+
 .composer-flash-cyan {
   animation: composer-flash-cyan 320ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+
+[data-theme='ops'] .composer-flash-cyan {
+  animation: composer-flash-ops 320ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
     both;
 }
 
@@ -418,9 +433,9 @@
 [data-theme='ops'] .msg-assistant-enter::before {
   background: linear-gradient(
     90deg,
-    rgba(34, 211, 238, 0) 0%,
-    rgba(34, 211, 238, 0.11) 50%,
-    rgba(34, 211, 238, 0) 100%
+    rgba(242, 239, 233, 0) 0%,
+    rgba(242, 239, 233, 0.07) 50%,
+    rgba(242, 239, 233, 0) 100%
   );
 }
 
@@ -737,6 +752,21 @@
 
 [data-theme='ops'] [data-surface='chat'] .ops-chat-pill {
   border-radius: 9999px;
+}
+
+/* Ops warm monochrome selected-state indicators (lifted surface + bold white + 2-3px ivory bar) */
+[data-theme='ops'] [data-active-tab='true'] {
+  border-color: var(--border-strong);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+[data-theme='ops'] [data-nav-active='true'] {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+[data-theme='ops'] [data-global-toast='true'],
+[data-theme='ops'] [data-mode-toast='true'] {
+  border: 1px solid var(--border-strong);
 }
 
 .ops-action-bar {
