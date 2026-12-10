@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  advanceHorizontalSwipe,
+  createSwipeTracker,
+  isLeftEdgeSwipeStart,
+} from '../src/lib/mobileSwipe.ts';
+
+function runSequence(points, direction) {
+  let tracker = createSwipeTracker(points[0]);
+  for (let i = 1; i < points.length; i += 1) {
+    const step = advanceHorizontalSwipe(tracker, points[i], direction);
+    tracker = step.state;
+    if (step.action !== 'none') {
+      return { action: step.action, lock: tracker.lock, stepIndex: i };
+    }
+  }
+  return { action: 'none', lock: tracker.lock, stepIndex: points.length - 1 };
+}
+
+test('pure left swipe closes drawer', () => {
+  const result = runSequence(
+    [
+      { x: 220, y: 300 },
+      { x: 200, y: 300 },
+      { x: 180, y: 300 },
+      { x: 165, y: 300 },
+    ],
+    'close'
+  );
+  assert.equal(result.action, 'trigger');
+  assert.equal(result.lock, 'horizontal');
+});
+
+test('30-degree diagonal left swipe locks horizontal and closes drawer', () => {
+  // tan(30deg) ~= 0.577 => for dx=-60, dy=+34.6
+  const result = runSequence(
+    [
+      { x: 240, y: 300 },
+      { x: 222, y: 310 },
+      { x: 202, y: 322 },
+      { x: 180, y: 335 },
+    ],
+    'close'
+  );
+  assert.equal(result.action, 'trigger');
+  assert.equal(result.lock, 'horizontal');
+});
+
+test('horizontal lock ignores subsequent vertical thumb curve', () => {
+  const result = runSequence(
+    [
+      { x: 240, y: 300 },
+      { x: 220, y: 304 }, // locks horizontal (dx=20, dy=4)
+      { x: 204, y: 344 }, // heavy vertical drift after lock must NOT cancel
+      { x: 188, y: 380 }, // reaches 52px horizontal -> still closes
+    ],
+    'close'
+  );
+  assert.equal(result.action, 'trigger');
+  assert.equal(result.lock, 'horizontal');
+});
+
+test('vertical list scroll cancels horizontal swipe and never triggers close', () => {
+  const result = runSequence(
+    [
+      { x: 140, y: 500 },
+      { x: 136, y: 478 }, // vertical dominates -> cancel
+      { x: 110, y: 410 },
+      { x: 75, y: 340 },
+    ],
+    'close'
+  );
+  assert.equal(result.action, 'cancel');
+  assert.equal(result.lock, 'vertical');
+});
+
+test('left-edge right swipe opens drawer cleanly', () => {
+  assert.equal(isLeftEdgeSwipeStart(12), true);
+  assert.equal(isLeftEdgeSwipeStart(40), false);
+  const result = runSequence(
+    [
+      { x: 12, y: 320 },
+      { x: 30, y: 328 },
+      { x: 64, y: 345 },
+    ],
+    'open'
+  );
+  assert.equal(result.action, 'trigger');
+  assert.equal(result.lock, 'horizontal');
+});

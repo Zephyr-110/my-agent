@@ -27,10 +27,10 @@ import { api, getStoredToken } from './lib/api';
 import { summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
+  advanceHorizontalSwipe,
+  createSwipeTracker,
   isLeftEdgeSwipeStart,
-  shouldCancelHorizontalSwipe,
-  shouldOpenSidebarOnSwipe,
-  type SwipePoint,
+  type SwipeTrackerState,
 } from './lib/mobileSwipe';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
 import {
@@ -237,30 +237,33 @@ export function App() {
   // Mobile (<768px) left-edge right-swipe gesture to open sidebar drawer
   useEffect(() => {
     if (!authed || searchOpen || mobileSidebarOpen) return;
-    let start: SwipePoint | null = null;
+    let tracker: SwipeTrackerState | null = null;
 
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || e.touches.length !== 1) return;
       const t = e.touches[0]!;
-      start = isLeftEdgeSwipeStart(t.clientX) ? { x: t.clientX, y: t.clientY } : null;
+      tracker = isLeftEdgeSwipeStart(t.clientX)
+        ? createSwipeTracker({ x: t.clientX, y: t.clientY })
+        : null;
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!start || e.touches.length !== 1) return;
+      if (!tracker || e.touches.length !== 1) return;
       const t = e.touches[0]!;
-      const pt = { x: t.clientX, y: t.clientY };
-      if (shouldCancelHorizontalSwipe(start, pt)) {
-        start = null;
+      const step = advanceHorizontalSwipe(tracker, { x: t.clientX, y: t.clientY }, 'open');
+      tracker = step.state;
+      if (step.action === 'cancel') {
+        tracker = null;
         return;
       }
-      if (shouldOpenSidebarOnSwipe(start, pt)) {
-        start = null;
+      if (step.action === 'trigger') {
+        tracker = null;
         setMobileSidebarOpen(true);
       }
     };
 
     const clear = () => {
-      start = null;
+      tracker = null;
     };
 
     window.addEventListener('touchstart', onTouchStart, { passive: true });

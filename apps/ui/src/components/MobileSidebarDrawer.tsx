@@ -3,9 +3,9 @@ import { Cpu, LogOut, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
 import type { AppTheme } from '../lib/theme';
 import {
-  shouldCancelHorizontalSwipe,
-  shouldCloseSidebarOnSwipe,
-  type SwipePoint,
+  advanceHorizontalSwipe,
+  createSwipeTracker,
+  type SwipeTrackerState,
 } from '../lib/mobileSwipe';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
@@ -65,7 +65,33 @@ export function MobileSidebarDrawer({
   connected,
   onLogout,
 }: MobileSidebarDrawerProps) {
-  const swipeStartRef = useRef<SwipePoint | null>(null);
+  const swipeTrackerRef = useRef<SwipeTrackerState | null>(null);
+
+  const handleSwipeTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0]!;
+    swipeTrackerRef.current = createSwipeTracker({ x: t.clientX, y: t.clientY });
+  };
+
+  const handleSwipeTouchMove = (e: React.TouchEvent) => {
+    const tracker = swipeTrackerRef.current;
+    if (!tracker || e.touches.length !== 1) return;
+    const t = e.touches[0]!;
+    const step = advanceHorizontalSwipe(tracker, { x: t.clientX, y: t.clientY }, 'close');
+    swipeTrackerRef.current = step.state;
+    if (step.action === 'cancel') {
+      swipeTrackerRef.current = null;
+      return;
+    }
+    if (step.action === 'trigger') {
+      swipeTrackerRef.current = null;
+      onClose();
+    }
+  };
+
+  const handleSwipeTouchReset = () => {
+    swipeTrackerRef.current = null;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -93,7 +119,12 @@ export function MobileSidebarDrawer({
       <div
         aria-hidden="true"
         data-overlay-stage={drawer.stage}
+        data-mobile-drawer-backdrop="true"
         onClick={onClose}
+        onTouchStart={handleSwipeTouchStart}
+        onTouchMove={handleSwipeTouchMove}
+        onTouchEnd={handleSwipeTouchReset}
+        onTouchCancel={handleSwipeTouchReset}
         className={`overlay-backdrop-${drawer.stage} md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)] ${
           drawer.stage === 'exit' ? 'pointer-events-none' : ''
         }`}
@@ -103,31 +134,10 @@ export function MobileSidebarDrawer({
         aria-modal="true"
         aria-label="主导航与会话边栏"
         data-overlay-stage={drawer.stage}
-        onTouchStart={(e) => {
-          if (e.touches.length !== 1) return;
-          const t = e.touches[0]!;
-          swipeStartRef.current = { x: t.clientX, y: t.clientY };
-        }}
-        onTouchMove={(e) => {
-          const start = swipeStartRef.current;
-          if (!start || e.touches.length !== 1) return;
-          const t = e.touches[0]!;
-          const pt = { x: t.clientX, y: t.clientY };
-          if (shouldCancelHorizontalSwipe(start, pt)) {
-            swipeStartRef.current = null;
-            return;
-          }
-          if (shouldCloseSidebarOnSwipe(start, pt)) {
-            swipeStartRef.current = null;
-            onClose();
-          }
-        }}
-        onTouchEnd={() => {
-          swipeStartRef.current = null;
-        }}
-        onTouchCancel={() => {
-          swipeStartRef.current = null;
-        }}
+        onTouchStart={handleSwipeTouchStart}
+        onTouchMove={handleSwipeTouchMove}
+        onTouchEnd={handleSwipeTouchReset}
+        onTouchCancel={handleSwipeTouchReset}
         className={`drawer-left-${drawer.stage} md:hidden fixed inset-y-0 left-0 z-50 w-[292px] max-w-[85vw] bg-[var(--bg-sidebar)] border-r border-[var(--border)] flex flex-col shadow-2xl ${
           drawer.stage === 'exit' ? 'pointer-events-none' : ''
         }`}
