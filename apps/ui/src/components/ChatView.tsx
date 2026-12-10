@@ -46,9 +46,11 @@ import {
 } from '../lib/uploadValidation';
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
+import { ChatEmptyState } from './chat/ChatEmptyState';
+import { ChatMessageItem } from './chat/ChatMessageItem';
+import { OpsReplySurface, OpsThinkingPill } from './chat/OpsReplySurface';
 import { SendSparkles } from './chat/SendSparkles';
 import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
-import { CopyButton } from './CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
 import { SegmentedTabs } from './PageHeader';
@@ -1001,6 +1003,17 @@ export function ChatView({
     textareaRef.current?.focus();
   };
 
+  const handleQuoteReply = useCallback((replyText: string) => {
+    const firstLine = replyText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean);
+    const snippet = firstLine ? firstLine.slice(0, 72) : replyText.trim().slice(0, 72);
+    if (!snippet) return;
+    setInput((prev) => (prev.trim() ? `${prev}\n> ${snippet}\n` : `> ${snippet}\n\n`));
+    textareaRef.current?.focus();
+  }, []);
+
   // Auto-grow compact composer textarea from 1 line on mobile (capped cleanly at 136px)
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -1010,6 +1023,7 @@ export function ChatView({
   }, [input]);
 
   const chatPersona: AppTheme = currentMode === 'pet' ? 'pet' : 'ops';
+  const isOpsChat = chatPersona === 'ops';
   const chatIdentity = getPersonaIdentity(chatPersona);
 
   return (
@@ -1216,267 +1230,47 @@ export function ChatView({
                   !liveShell &&
                   sessionTurnAvatarState !== 'awake' &&
                   sessionTurnAvatarState !== 'thinking' && (
-                  <div
-                    className="my-auto py-8 px-4 rounded-[var(--radius-card-lg)] flex flex-col items-center text-center"
-                    style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
-                  >
-                    <PetAvatar
+                    <ChatEmptyState
                       persona={chatPersona}
-                      variant="hero"
-                      size="lg"
-                      interactive
-                      state={petState}
+                      petState={petState}
+                      onQuickSend={(text) => void handleSend(text)}
                     />
-                    <h2 className="pet-display-title mt-4 text-[18px] font-bold text-[var(--text-primary)]">
-                      {chatIdentity.readyHeadline}
-                    </h2>
-                    <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
-                      {currentMode === 'pet'
-                        ? '当前处于隔离营业模式，只读人设与接单名片，绝不碰主机配置。'
-                        : '可以直接聊天排障，或点击下面快捷示例快速体验。'}
-                    </p>
-                    <div className="flex flex-wrap justify-center gap-2 mt-5">
-                      <button
-                        type="button"
-                        onClick={() => void handleSend('/shell echo ok')}
-                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
-                      >
-                        试试本机终端
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleSend(
-                            '/shell echo "/etc/ssh/sshd_config" | Out-Null; echo "L3_APPROVED"'
-                          )
-                        }
-                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
-                      >
-                        触发 L3 审批卡片
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSend('帮我去发个广子吐槽我一下')}
-                        className="btn-secondary px-4 py-2 text-xs cursor-pointer"
-                      >
-                        写一条吐槽软广
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  )}
 
                 {!isLoading &&
                   messages.map((m, msgIndex) => {
-                    const isUser = m.role === 'user';
-                    const isNewlyAnimated = animatedMsgIds.has(m.id);
-                    const isLatestAssistant = msgIndex === messages.length - 1 && !isUser;
+                    const isLatestAssistant = msgIndex === messages.length - 1 && m.role !== 'user';
                     const msgAvatarState: PetAvatarState =
                       isLatestAssistant &&
                       (sessionTurnAvatarState === 'alert' ||
                         sessionTurnAvatarState === 'waiting_approval')
                         ? sessionTurnAvatarState
                         : 'idle';
-                    const subagentMatch =
-                      !isUser &&
-                      m.content.match(/^\[后台任务\s+([^\s]+)\s+\(([^)]+)\)\]\s*([\s\S]*)$/);
-                    const persistedTools = Array.isArray(m.tool_calls)
-                      ? (m.tool_calls as ToolCallRecord[])
-                      : [];
-
-                    if (subagentMatch) {
-                      const [, taskId, status, body] = subagentMatch;
-                      return (
-                        <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                          <PetAvatar
-                            persona={chatPersona}
-                            variant="badge"
-                            size="xs"
-                            state={msgAvatarState}
-                            className="mt-1"
-                          />
-                          <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
-                            <div
-                              className={`w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2 ${
-                                isNewlyAnimated ? 'msg-assistant-enter' : ''
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  后台分身回报
-                                </span>
-                                <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                                  {status} · {taskId}
-                                </span>
-                              </div>
-                              <SegmentedMarkdown
-                                content={body ?? ''}
-                                onNavigate={onNavigatePath}
-                                className="text-[13.5px]"
-                              />
-                            </div>
-                            <div className="flex items-center gap-1 px-1">
-                              <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                {formatTime(m.created_at)}
-                              </span>
-                              <CopyButton
-                                text={m.content}
-                                label="复制"
-                                copiedLabel="已复制"
-                                ariaLabel="复制后台任务回报原文"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
+                    let retryPrompt: string | null = null;
+                    if (isOpsChat && isLatestAssistant) {
+                      for (let i = msgIndex - 1; i >= 0; i -= 1) {
+                        if (messages[i]!.role === 'user' && messages[i]!.content.trim()) {
+                          retryPrompt = messages[i]!.content;
+                          break;
+                        }
+                      }
                     }
-
-                    if (isUser) {
-                      const msgAttachments = Array.isArray(m.attachments) ? m.attachments : [];
-                      return (
-                        <div
-                          key={m.id}
-                          data-msg-id={m.id}
-                          className="flex flex-col items-end gap-1.5"
-                        >
-                          {msgAttachments.length > 0 && (
-                            <MessageAttachmentsList
-                              attachments={msgAttachments}
-                              align="end"
-                              onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
-                            />
-                          )}
-                          {m.content.trim().length > 0 && (
-                            <div className="max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] border border-[var(--border-user-bubble)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                              {m.content}
-                            </div>
-                          )}
-                          <span className="text-[11px] font-mono text-[var(--text-secondary)] px-1.5">
-                            {formatTime(m.created_at)}
-                          </span>
-                        </div>
-                      );
-                    }
-
-                    const isGroupedAssistantReply =
-                      m.role === 'assistant' && activeSession?.kind !== 'subagent';
-
-                    if (!isGroupedAssistantReply) {
-                      return (
-                        <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                          <PetAvatar
-                            persona={chatPersona}
-                            variant="badge"
-                            size="xs"
-                            state={msgAvatarState}
-                            className="mt-1"
-                          />
-                          <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
-                            {persistedTools.length > 0 && (
-                              <>
-                                <ToolCallCard
-                                  tools={persistedTools}
-                                  keyPrefix={m.id}
-                                />
-                                <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1">
-                                  <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
-                                  <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
-                                    最终答复
-                                  </span>
-                                  <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
-                                </div>
-                              </>
-                            )}
-
-                            <div
-                              className={`max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 ${
-                                isNewlyAnimated ? 'msg-assistant-enter' : ''
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
-                                <span className="font-semibold text-[var(--text-secondary)]">
-                                  {m.role === 'system'
-                                    ? '系统消息'
-                                    : activeSession?.kind === 'subagent'
-                                      ? '后台子代理'
-                                      : chatIdentity.name}
-                                </span>
-                                <span>·</span>
-                                <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
-                              </div>
-                              <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
-                            </div>
-
-                            <div className="flex items-center gap-1 px-1">
-                              <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                {formatTime(m.created_at)}
-                              </span>
-                              <CopyButton
-                                text={m.content}
-                                label="复制"
-                                copiedLabel="已复制"
-                                ariaLabel="复制消息原文"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }
-
                     return (
-                      <div key={m.id} data-msg-id={m.id} className="flex items-start gap-2.5">
-                        <PetAvatar
-                          persona={chatPersona}
-                          variant="badge"
-                          size="xs"
-                          state={msgAvatarState}
-                          className="mt-0.5"
-                        />
-                        <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
-                          {/* Single sender nameplate above the first bubble of the group */}
-                          <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-                            <span className="font-semibold text-[var(--text-secondary)]">
-                              {chatIdentity.name}
-                            </span>
-                            <span>·</span>
-                            <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
-                          </div>
-
-                          {persistedTools.length > 0 && (
-                            <>
-                              <ToolCallCard
-                                tools={persistedTools}
-                                keyPrefix={m.id}
-                              />
-                              <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1 py-0.5">
-                                <span className="h-px flex-1 bg-[var(--border)]" />
-                                <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
-                                  最终答复
-                                </span>
-                                <span className="h-px flex-1 bg-[var(--border)]" />
-                              </div>
-                            </>
-                          )}
-
-                          <SegmentedBubbles
-                            content={m.content}
-                            onNavigate={onNavigatePath}
-                            animateEntrance={isNewlyAnimated}
-                          />
-
-                          {/* Always-visible Assistant Action Bar once below the last bubble */}
-                          <div className="flex items-center gap-1 px-1">
-                            <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-                              {formatTime(m.created_at)}
-                            </span>
-                            <CopyButton
-                              text={m.content}
-                              label="复制"
-                              copiedLabel="已复制"
-                              ariaLabel="复制助手回复原文"
-                            />
-                          </div>
-                        </div>
-                      </div>
+                      <ChatMessageItem
+                        key={m.id}
+                        message={m}
+                        persona={chatPersona}
+                        sessionKind={activeSession?.kind}
+                        isNewlyAnimated={animatedMsgIds.has(m.id)}
+                        msgAvatarState={msgAvatarState}
+                        timestampLabel={formatTime(m.created_at)}
+                        retryPrompt={retryPrompt}
+                        retryDisabled={sending || Boolean(runningTask)}
+                        onNavigatePath={onNavigatePath}
+                        onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
+                        onQuoteReply={handleQuoteReply}
+                        onRetryPrompt={(prompt) => void handleSend(prompt)}
+                      />
                     );
                   })}
 
@@ -1557,7 +1351,13 @@ export function ChatView({
                           : JSON.stringify(apr.payload, null, 2);
 
                     return (
-                      <div key={apr.id} className="ml-[38px] max-w-[88%] muse-card overflow-hidden">
+                      <div
+                        key={apr.id}
+                        data-inline-approval="true"
+                        className={`${
+                          isOpsChat ? 'max-w-[96%] md:max-w-[92%]' : 'ml-[38px] max-w-[88%]'
+                        } muse-card overflow-hidden`}
+                      >
                         <div
                           className={`h-1 w-full ${
                             isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
@@ -1607,7 +1407,7 @@ export function ChatView({
                               disabled={decidingId === apr.id}
                               data-loading={decidingId === apr.id ? 'true' : undefined}
                               onClick={() => void handleInlineDecision(apr.id, 'approve')}
-                              className="btn-approve h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              className="btn-approve ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               {decidingId === apr.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1621,7 +1421,7 @@ export function ChatView({
                               disabled={decidingId === apr.id}
                               data-loading={decidingId === apr.id ? 'true' : undefined}
                               onClick={() => void handleInlineDecision(apr.id, 'reject')}
-                              className="btn-danger h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              className="btn-danger ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               {decidingId === apr.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1636,13 +1436,16 @@ export function ChatView({
                     );
                   })}
 
-                {/* Live Avatar-Only Turn Posture (received/awake -> thinking face covering silent wait, zero status/thinking text) */}
+                {/* Live Waiting/Thinking Turn Indicator (Ops: flagship pill without avatar; Pet: avatar posture) */}
                 {!isLoading &&
                   (sessionTurnAvatarState === 'awake' || sessionTurnAvatarState === 'thinking') &&
                   !streamDraft &&
                   liveTools.length === 0 &&
                   !liveShell &&
-                  liveInterimNotes.length === 0 && (
+                  liveInterimNotes.length === 0 &&
+                  (isOpsChat ? (
+                    <OpsThinkingPill phase={sessionTurnAvatarState} />
+                  ) : (
                     <div
                       data-live-turn-avatar={sessionTurnAvatarState}
                       className="bubble-enter flex items-start gap-2.5 py-0.5"
@@ -1654,10 +1457,21 @@ export function ChatView({
                         state={sessionTurnAvatarState}
                       />
                     </div>
-                  )}
+                  ))}
 
-                {/* Live Streaming Assistant Turn (unified grouped multi-bubble layout with persisted messages) */}
-                {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) && (
+                {/* Live Streaming Assistant Turn (Ops: unified flagship rounded surface; Pet: grouped multi-bubble) */}
+                {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) &&
+                  (isOpsChat ? (
+                    <OpsReplySurface
+                      content={streamDraft}
+                      keyPrefix="live"
+                      tools={liveTools}
+                      shellOutput={liveShell}
+                      interimNotes={liveInterimNotes}
+                      streaming
+                      onNavigate={onNavigatePath}
+                    />
+                  ) : (
                   <div className="flex items-start gap-2.5">
                     <PetAvatar
                       persona={chatPersona}
@@ -1714,17 +1528,17 @@ export function ChatView({
                         ))}
                     </div>
                   </div>
-                )}
+                  ))}
 
                 {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
                 {!isLoading && waitingContinueTask && !runningTask && (
-                  <div className="ml-[38px] flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className={`${isOpsChat ? '' : 'ml-[38px]'} flex flex-wrap items-center gap-2.5 pt-1`}>
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
                       data-loading={continuingId === waitingContinueTask.id ? 'true' : undefined}
                       onClick={() => void handleContinueTask(waitingContinueTask.id)}
-                      className="btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      className="btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       {continuingId === waitingContinueTask.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1748,7 +1562,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={handleJumpToLatest}
-                  className="pointer-events-auto btn-primary h-10 md:h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                  className="pointer-events-auto btn-primary ops-chat-pill h-10 md:h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
                 >
                   <span>有新消息</span>
                   <ArrowDown className="h-3.5 w-3.5" />
@@ -1764,6 +1578,7 @@ export function ChatView({
                 e.preventDefault();
                 void handleSend();
               }}
+              data-chat-composer="true"
               data-send-flash={sendFeedbackActive ? 'true' : undefined}
               className={`mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                 currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
@@ -1896,7 +1711,7 @@ export function ChatView({
                     onClick={() => fileInputRef.current?.click()}
                     title={`上传图片/视频/文件（最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个）`}
                     aria-label="添加附件"
-                    className="btn-icon h-10 w-10 md:h-9 md:w-9 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                    className="btn-icon ops-chat-pill h-10 w-10 md:h-9 md:w-9 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   >
                     <Paperclip className="h-4 w-4" />
                   </button>
@@ -1904,7 +1719,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={insertShellPrefix}
-                      className="btn-secondary h-10 md:h-7 px-3 md:px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="btn-secondary ops-chat-pill h-10 md:h-7 px-3 md:px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
                       /shell 命令
@@ -1914,7 +1729,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={() => void handleAbort(runningTask.id)}
-                      className="md:hidden btn-danger-outline h-10 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="md:hidden btn-danger-outline ops-chat-pill h-10 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Square className="h-2.5 w-2.5 fill-current" />
                       中止
@@ -1935,7 +1750,7 @@ export function ChatView({
                     data-loading={sending || isUploadingAttachments ? 'true' : undefined}
                     data-send-bounce={sendFeedbackActive ? 'true' : undefined}
                     aria-label="发送"
-                    className={`btn-primary h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                    className={`btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
                       sendFeedbackActive ? 'send-btn-bounce' : ''
                     }`}
                   >

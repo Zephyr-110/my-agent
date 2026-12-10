@@ -159,6 +159,13 @@ export function ToolCallCard({
     [shellOutput, tools]
   );
 
+  const activeRunningStep = useMemo(() => {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i]!.status === 'started') return steps[i]!;
+    }
+    return null;
+  }, [steps]);
+
   if (summary.totalSteps === 0 && (!interimNotes || interimNotes.length === 0)) {
     return null;
   }
@@ -168,7 +175,7 @@ export function ToolCallCard({
       data-tool-card="true"
       data-tool-tone={summary.tone}
       data-tool-open={open ? 'true' : 'false'}
-      className="relative w-full max-w-[92%] md:max-w-[88%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 border border-[var(--border)] overflow-hidden"
+      className="relative w-full max-w-[96%] md:max-w-[92%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 border border-[var(--border)] overflow-hidden"
     >
       {/* Left 2px semantic status accent strip */}
       <span aria-hidden="true" data-tool-tone={summary.tone} className="tool-card-bar" />
@@ -179,18 +186,24 @@ export function ToolCallCard({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         data-tool-card-toggle="true"
-        className="w-full min-h-[40px] md:min-h-[36px] pl-3.5 pr-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-hover)]/65 cursor-pointer"
+        className="w-full min-h-[40px] md:min-h-[38px] pl-4 pr-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-hover)]/65 cursor-pointer"
       >
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <ToneStatusIcon tone={summary.tone} />
           <span className="text-[12px] font-semibold text-[var(--text-primary)] shrink-0">
-            执行过程
+            {activeRunningStep ? `正在执行 · ${activeRunningStep.opName}` : '执行过程'}
           </span>
-          {summary.totalSteps > 0 && (
-            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
-              共 {summary.totalSteps} 步 · 读 {summary.readCount} / 写 {summary.writeCount}
-              {summary.durationLabel ? ` · ${summary.durationLabel}` : ''}
+          {activeRunningStep ? (
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] truncate max-w-[260px]">
+              {activeRunningStep.targetPath}
             </span>
+          ) : (
+            summary.totalSteps > 0 && (
+              <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
+                共 {summary.totalSteps} 步 · 读 {summary.readCount} / 写 {summary.writeCount}
+                {summary.durationLabel ? ` · ${summary.durationLabel}` : ''}
+              </span>
+            )
           )}
         </div>
 

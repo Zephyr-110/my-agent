@@ -17,6 +17,7 @@ interface SegmentedMarkdownProps {
   className?: string;
   onNavigate?: (path: string) => void;
   streaming?: boolean;
+  seamless?: boolean;
   animateEntrance?: boolean;
   staggerMs?: number;
 }
@@ -70,13 +71,15 @@ const CodeBlock = memo(function CodeBlock({
   const highlighted = useMemo(() => highlightCodeToHtml(code, language), [code, language]);
 
   return (
-    <div className="my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-      <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+    <div className="ops-chat-codeblock my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+      <div className="pl-3.5 pr-1.5 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
-          <span className="h-2 w-2 rounded-full bg-[#E5A93B]/85 shrink-0" />
-          <span className="h-2 w-2 rounded-full bg-[#2A8556]/85 shrink-0" />
-          <span className="ml-1.5 text-[10.5px] font-mono text-[var(--terminal-muted)] truncate">
+          <span data-code-dots="true" className="inline-flex items-center gap-1.5 mr-1 shrink-0">
+            <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
+            <span className="h-2 w-2 rounded-full bg-[#E5A93B]/85 shrink-0" />
+            <span className="h-2 w-2 rounded-full bg-[#2A8556]/85 shrink-0" />
+          </span>
+          <span className="text-[11px] font-mono text-[var(--terminal-muted)] truncate">
             {language || 'code'}
           </span>
         </div>
@@ -222,13 +225,15 @@ const MemoMarkdownSegment = memo(function MarkdownSegment({
   segment,
   className,
   onNavigate,
+  reveal = false,
 }: {
   segment: string;
   className?: string;
   onNavigate?: (path: string) => void;
+  reveal?: boolean;
 }) {
   return (
-    <div className="md-segment">
+    <div className={`md-segment ${reveal ? 'ops-seg-reveal' : ''}`}>
       <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
     </div>
   );
@@ -273,6 +278,7 @@ export function SegmentedMarkdown({
   className = '',
   onNavigate,
   streaming = false,
+  seamless = false,
 }: SegmentedMarkdownProps) {
   const segments = useMemo(() => splitMarkdownSegments(content), [content]);
 
@@ -282,13 +288,14 @@ export function SegmentedMarkdown({
   }
 
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${seamless ? 'ops-md-flow' : ''}`}>
       {segments.map((seg, idx) => (
         <MemoMarkdownSegment
           key={idx}
           segment={seg}
           className={className}
           onNavigate={onNavigate}
+          reveal={seamless && streaming && idx === segments.length - 1}
         />
       ))}
       {streaming && <StreamingCursor className="mt-1.5" />}

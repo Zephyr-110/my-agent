@@ -635,6 +635,121 @@
 }
 
 /* ============================================================================
+ * Flagship Ops Chat Bubble Polish (rounded modern AI surface, seamless flow, calm streaming)
+ * - Scoped strictly to `[data-theme='ops'] [data-surface='chat']` (Pet mode & Ops HUD panels untouched)
+ * ============================================================================ */
+
+@keyframes ops-thinking-orb {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.88);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--primary) 42%, transparent);
+  }
+}
+
+@keyframes ops-thinking-shimmer {
+  0% {
+    background-position: 200% 50%;
+  }
+  100% {
+    background-position: -200% 50%;
+  }
+}
+
+@keyframes ops-seg-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ops-ai-bubble {
+  background-color: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
+  border-radius: var(--radius-bubble);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ops-ai-bubble-streaming {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border-strong));
+}
+
+.ops-md-flow .md-segment + .md-segment {
+  margin-top: 0.75rem;
+  padding-top: 0;
+  border-top: none;
+}
+
+.ops-seg-reveal {
+  animation: ops-seg-reveal 180ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.ops-thinking-orb {
+  animation: ops-thinking-orb 1.9s ease-in-out infinite;
+}
+
+.ops-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--text-secondary) 0%,
+    var(--text-primary) 46%,
+    var(--primary) 54%,
+    var(--text-secondary) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ops-thinking-shimmer 2.4s linear infinite;
+}
+
+[data-theme='ops'] [data-surface='chat'] .ops-chat-codeblock {
+  border-radius: 0.875rem;
+}
+
+[data-theme='ops'] [data-surface='chat'] .ops-chat-codeblock [data-code-dots='true'] {
+  display: none;
+}
+
+[data-theme='ops'] [data-surface='chat'] [data-tool-card='true'] {
+  border-radius: 0.875rem;
+}
+
+[data-theme='ops'] [data-surface='chat'] [data-inline-approval='true'] {
+  border-radius: 1rem;
+}
+
+[data-theme='ops'] [data-surface='chat'] [data-chat-composer='true'] {
+  border-radius: var(--radius-composer);
+}
+
+[data-theme='ops'] [data-surface='chat'] .ops-chat-pill {
+  border-radius: 9999px;
+}
+
+.ops-action-bar {
+  opacity: 0.78;
+  transition: opacity 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.ops-turn-group:hover .ops-action-bar,
+.ops-turn-group:focus-within .ops-action-bar {
+  opacity: 1;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -712,5 +827,21 @@
   .tool-card-collapse,
   .tool-card-chevron {
     transition: none !important;
+  }
+
+  .ops-thinking-orb,
+  .ops-thinking-shimmer,
+  .ops-seg-reveal {
+    animation: none !important;
+  }
+
+  .ops-thinking-shimmer {
+    background: none !important;
+    color: var(--text-secondary) !important;
+  }
+
+  .ops-action-bar {
+    transition: none !important;
+    opacity: 1 !important;
   }
 }

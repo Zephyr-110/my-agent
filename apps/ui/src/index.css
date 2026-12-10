@@ -168,9 +168,9 @@
   --radius-card-lg: 0px;
   --radius-control: 0px;
   --radius-pill: 2px;
-  --radius-bubble: 2px;
-  --radius-bubble-tail: 0px;
-  --radius-composer: 2px;
+  --radius-bubble: 1.125rem;
+  --radius-bubble-tail: 0.375rem;
+  --radius-composer: 1.25rem;
 
   /* Higher HUD information density */
   --density-page-y: 1.125rem;
