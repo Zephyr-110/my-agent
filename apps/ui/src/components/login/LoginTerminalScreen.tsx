@@ -19,6 +19,7 @@ interface LoginTerminalScreenProps {
   isLocalDev: boolean;
   tokenInputRef: RefObject<HTMLInputElement | null>;
   nodeUrlInputRef: RefObject<HTMLInputElement | null>;
+  onUserActivity?: () => void;
   onSubmit: (e: FormEvent) => void;
   onPasskey: () => void;
 }
@@ -50,6 +51,7 @@ export function LoginTerminalScreen({
   isLocalDev,
   tokenInputRef,
   nodeUrlInputRef,
+  onUserActivity,
   onSubmit,
   onPasskey,
 }: LoginTerminalScreenProps) {
@@ -68,10 +70,12 @@ export function LoginTerminalScreen({
         top: `${rect.y}%`,
         width: `${rect.w}%`,
         height: `${rect.h}%`,
+        pointerEvents: screenVisible ? 'auto' : 'none',
       }}
       onClick={(e) => {
-        if (promptReady) {
+        if (screenVisible) {
           e.stopPropagation();
+          onUserActivity?.();
         }
       }}
     >

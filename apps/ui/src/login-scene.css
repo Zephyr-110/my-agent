@@ -43,44 +43,63 @@
   transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* Camera choreography (strictly transform only) */
-.login-stage-canvas[data-phase='turn'] {
-  will-change: transform;
-  transform: translate3d(var(--login-turn-tx, 0px), var(--login-turn-ty, 0px), 0)
-    scale(var(--login-turn-scale, 1.06));
-  transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1);
+/* Multi-depth parallax planes (driven strictly via transform & opacity by rAF camera rig) */
+.login-depth-plane {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50.1% 30.92%;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: none;
 }
 
-.login-stage-canvas[data-phase='zoom'],
-.login-stage-canvas[data-phase='boot'],
-.login-stage-canvas[data-phase='ready'],
-.login-stage-canvas[data-phase='success'] {
-  transform: translate3d(var(--login-zoom-tx, 0px), var(--login-zoom-ty, 0px), 0)
-    scale(var(--login-zoom-scale, 2.28));
+.login-depth-plane[data-camera-moving='true'] {
+  will-change: transform, opacity;
 }
 
-.login-stage-canvas[data-phase='zoom'][data-variant='full'] {
-  will-change: transform;
-  transition: transform 1700ms cubic-bezier(0.16, 1, 0.3, 1);
+.login-depth-plane-crt {
+  z-index: 2;
+  pointer-events: auto;
 }
 
-.login-stage-canvas[data-phase='zoom'][data-variant='short'] {
-  will-change: transform;
-  transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+.login-depth-plane-dust {
+  z-index: 3;
 }
 
-/* Instant skip / static mode: zero camera lag */
-.login-stage-canvas[data-instant='true'],
-.login-stage-canvas[data-variant='static'] {
-  transition: none !important;
-  will-change: auto;
+.login-depth-plane-mid {
+  z-index: 4;
+}
+
+.login-depth-plane-fg {
+  z-index: 5;
 }
 
 /* Portrait 9:16 poster stage: never zooms */
-.login-stage-canvas[data-orientation='portrait'] {
+.login-stage-canvas[data-orientation='portrait'],
+.login-stage-canvas[data-orientation='portrait'] .login-depth-plane {
   transform-origin: 50% 50%;
   transform: none !important;
   transition: none !important;
+}
+
+/* Subtle >20s reverse depth drift strictly during live ambient room view */
+.login-drift-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  transform: translate3d(0, 0, 0);
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.login-drift-bg[data-drift-active='true'] {
+  animation: login-drift-bg 24s ease-in-out infinite;
+}
+
+.login-drift-mid[data-drift-active='true'] {
+  animation: login-drift-mid 26s ease-in-out infinite;
+}
+
+.login-drift-fg[data-drift-active='true'] {
+  animation: login-drift-fg 22s ease-in-out infinite;
 }
 
 /* Base stacked layers inside same stage coordinate space */
@@ -147,12 +166,13 @@
 .login-layer-lamp {
   z-index: 2;
   opacity: 0;
+  transform-origin: 24% 53%;
   transition: opacity 760ms ease-out;
 }
 
 .login-layer-lamp[data-lit='true'] {
   opacity: 1;
-  animation: login-lamp-breathe 16s ease-in-out infinite;
+  animation: login-lamp-breathe 8.2s ease-in-out infinite;
 }
 
 /* Soft lamp-first glow accent above blackout veil strictly during the 0-1s ignition window */
@@ -174,20 +194,71 @@
 }
 
 .login-layer-screen-glow[data-lit='true'] {
-  opacity: 0.86;
-  animation: login-screen-flicker 5.4s ease-in-out infinite;
+  opacity: 0.88;
+  animation: login-screen-flicker 4.7s ease-in-out infinite;
 }
 
-/* Character crossfade pairs: L4 <-> L5 (Kuku), L6+L6b <-> L7 (Koukou) */
+/* Lamp-cone dust motes (strictly bound inside warm table-lamp glow area) */
+.login-dust-field {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+
+.login-dust-field[data-lit='true'] {
+  opacity: 1;
+}
+
+.login-dust-mote {
+  position: absolute;
+  border-radius: 9999px;
+  background-color: #ffe8c4;
+  box-shadow: 0 0 6px rgba(255, 226, 178, 0.55);
+  opacity: 0;
+  animation-name: login-dust-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Interactive CRT hit hotspot in full-room ambient view (exact frozen SCREEN_RECT_16X9) */
+.login-crt-hit-zone {
+  position: absolute;
+  z-index: 11;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 2.2%;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  box-shadow:
+    inset 0 0 28px rgba(255, 232, 198, 0.14),
+    0 0 18px rgba(255, 224, 180, 0.16);
+}
+
+.login-crt-hit-zone:hover,
+.login-crt-hit-zone:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+/* Character crossfade pairs: L4 <-> L5 (Kuku), L6 <-> L7 (Koukou), slowed to 400ms */
 .login-char-layer {
-  transition: opacity 200ms ease;
+  transition: opacity 400ms ease;
 }
 
 .login-layer-kuku-back {
   z-index: 4;
   opacity: 1;
-  transform-origin: 70% 100%;
-  animation: login-kuku-breathe 4.4s ease-in-out infinite;
+  transform-origin: 47% 98%;
+}
+
+/* CSS breathing ONLY applied when VP9 video falls back to static v1 WebP */
+.login-layer-kuku-back[data-static-fallback='true'] {
+  animation: login-kuku-breathe-fallback 11.8s ease-in-out infinite;
 }
 
 .login-layer-kuku-back[data-turned='true'] {
@@ -197,7 +268,7 @@
 .login-layer-kuku-turn {
   z-index: 5;
   opacity: 0;
-  transform-origin: 70% 100%;
+  transform-origin: 47% 98%;
 }
 
 .login-layer-kuku-turn[data-turned='true'] {
@@ -208,7 +279,11 @@
   z-index: 6;
   opacity: 1;
   transform-origin: 13.5% 80%;
-  animation: login-koukou-sway 3.6s ease-in-out infinite;
+}
+
+/* CSS sway ONLY applied when VP9 video falls back to static v1 WebP */
+.login-layer-koukou-play[data-static-fallback='true'] {
+  animation: login-koukou-sway-fallback 3.7s ease-in-out infinite;
 }
 
 .login-layer-koukou-play[data-turned='true'] {
@@ -219,7 +294,7 @@
   z-index: 7;
   opacity: 1;
   transform-origin: 24.4% 80.8%;
-  animation: login-yarn-roll 3.6s ease-in-out infinite;
+  animation: login-yarn-roll-fallback 5.1s ease-in-out infinite;
 }
 
 .login-layer-yarn[data-turned='true'] {
@@ -267,6 +342,10 @@
 
 .login-vignette[data-zoomed='true'] {
   opacity: 1;
+}
+
+.login-vignette[data-camera-moving='true'] {
+  transition: none !important;
 }
 
 /* ============================================================================
@@ -670,56 +749,133 @@
 @keyframes login-lamp-breathe {
   0%,
   100% {
-    opacity: 0.86;
+    opacity: 0.62;
+    transform: scale(0.992);
   }
   50% {
     opacity: 1;
+    transform: scale(1.018);
   }
 }
 
 @keyframes login-screen-flicker {
   0%,
   100% {
-    opacity: 0.78;
+    opacity: 0.64;
   }
-  28% {
-    opacity: 0.94;
+  11% {
+    opacity: 0.98;
   }
-  55% {
-    opacity: 0.84;
+  19% {
+    opacity: 0.74;
   }
-  78% {
-    opacity: 0.96;
+  33% {
+    opacity: 1;
+  }
+  41% {
+    opacity: 0.68;
+  }
+  58% {
+    opacity: 0.92;
+  }
+  67% {
+    opacity: 0.62;
+  }
+  81% {
+    opacity: 0.97;
+  }
+  91% {
+    opacity: 0.76;
   }
 }
 
-@keyframes login-kuku-breathe {
+/* Dual-period organic breathing for static Kuku fallback (6-8px lift + scaleY ~1.032, ~4s per breath) */
+@keyframes login-kuku-breathe-fallback {
   0%,
   100% {
     transform: translate3d(0, 0, 0) scaleY(1);
   }
-  50% {
-    transform: translate3d(0, -2.5px, 0) scaleY(1.012);
+  16% {
+    transform: translate3d(0, -7.2px, 0) scaleY(1.032);
+  }
+  34% {
+    transform: translate3d(0, 0.5px, 0) scaleY(0.998);
+  }
+  51% {
+    transform: translate3d(0, -5.8px, 0) scaleY(1.026);
+  }
+  68% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  84% {
+    transform: translate3d(0, -7.8px, 0) scaleY(1.035);
   }
 }
 
-@keyframes login-koukou-sway {
+@keyframes login-koukou-sway-fallback {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) rotate(-1.8deg);
+    transform: translate3d(-2.5px, 0, 0) rotate(-4.2deg);
   }
   50% {
-    transform: translate3d(1.5px, -2px, 0) rotate(2deg);
+    transform: translate3d(3px, -4px, 0) rotate(4.2deg);
   }
 }
 
-@keyframes login-yarn-roll {
+@keyframes login-yarn-roll-fallback {
   0%,
   100% {
-    transform: translate3d(-4px, 0, 0) rotate(-14deg);
+    transform: translate3d(-14px, 0, 0) rotate(-38deg);
   }
   50% {
-    transform: translate3d(5px, -0.5px, 0) rotate(16deg);
+    transform: translate3d(16px, -2px, 0) rotate(42deg);
+  }
+}
+
+@keyframes login-dust-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    opacity: var(--dust-peak, 0.28);
+  }
+  78% {
+    opacity: var(--dust-peak, 0.28);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dust-dx, 8px), var(--dust-dy, -24px), 0);
+  }
+}
+
+@keyframes login-drift-bg {
+  0%,
+  100% {
+    transform: translate3d(-2.5px, 1.5px, 0);
+  }
+  50% {
+    transform: translate3d(2.5px, -1.5px, 0);
+  }
+}
+
+@keyframes login-drift-mid {
+  0%,
+  100% {
+    transform: translate3d(2px, -1px, 0);
+  }
+  50% {
+    transform: translate3d(-2px, 1px, 0);
+  }
+}
+
+@keyframes login-drift-fg {
+  0%,
+  100% {
+    transform: translate3d(3.5px, -1.5px, 0);
+  }
+  50% {
+    transform: translate3d(-3.5px, 1.5px, 0);
   }
 }
 
@@ -811,12 +967,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .login-stage-canvas,
+  .login-depth-plane,
+  .login-drift-wrap,
   .login-black-veil,
   .login-poster-layer,
   .login-live-layers,
   .login-layer-lamp,
   .login-layer-lamp-ignite,
   .login-layer-screen-glow,
+  .login-dust-field,
+  .login-crt-hit-zone,
   .login-char-layer,
   .login-vignette,
   .login-crt-slot,
@@ -828,6 +988,10 @@
   .login-layer-lamp,
   .login-layer-lamp-ignite,
   .login-layer-screen-glow,
+  .login-dust-mote,
+  .login-drift-bg,
+  .login-drift-mid,
+  .login-drift-fg,
   .login-layer-kuku-back,
   .login-layer-koukou-play,
   .login-layer-yarn,
@@ -839,6 +1003,10 @@
   .login-cinema-root[data-handover='exiting'],
   .app-login-handover-in {
     animation: none !important;
+  }
+
+  .login-dust-field {
+    display: none !important;
   }
 
   .login-boot-line {

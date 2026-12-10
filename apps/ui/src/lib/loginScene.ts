@@ -33,7 +33,6 @@ export const SCREEN_RECT_9X16: PercentRect = {
 };
 
 export const TARGET_HEIGHT_ZOOM_SCALE = 2.33;
-export const PRE_PUSH_ZOOM_SCALE = 1.06;
 
 export const LOGIN_ASSET_URLS = {
   poster16x9: '/login-scene/poster_16x9.webp',
@@ -42,20 +41,23 @@ export const LOGIN_ASSET_URLS = {
   l2LampGlow: '/login-scene/L2_lamp_glow.webp',
   l3ScreenGlow: '/login-scene/L3_screen_glow.webp',
   l4KukuTyping: '/login-scene/L4_kuku_typing.webp',
+  l4KukuTypingVideo: '/login-scene/L4_kuku_typing.webm',
   l5KukuTurn: '/login-scene/L5_kuku_turn.webp',
   l6KoukouPlay: '/login-scene/L6_koukou_play.webp',
+  l6KoukouPlayVideo: '/login-scene/L6_koukou_play.webm',
   l6bYarn: '/login-scene/L6b_yarn.webp',
   l7KoukouLook: '/login-scene/L7_koukou_look.webp',
 } as const;
 
+/**
+ * Core WebP diorama layers preloaded before revealing the live room.
+ * Any 404/decode failure drops cleanly to static poster fallback so login is never blocked.
+ */
 export const DESKTOP_STAGE_LAYER_URLS: readonly string[] = [
   LOGIN_ASSET_URLS.l1Room,
   LOGIN_ASSET_URLS.l2LampGlow,
   LOGIN_ASSET_URLS.l3ScreenGlow,
-  LOGIN_ASSET_URLS.l4KukuTyping,
   LOGIN_ASSET_URLS.l5KukuTurn,
-  LOGIN_ASSET_URLS.l6KoukouPlay,
-  LOGIN_ASSET_URLS.l6bYarn,
   LOGIN_ASSET_URLS.l7KoukouLook,
 ];
 
@@ -64,9 +66,11 @@ export type LoginScenePhase =
   | 'light'
   | 'ambient'
   | 'turn'
+  | 'pause'
   | 'zoom'
   | 'boot'
   | 'ready'
+  | 'returning'
   | 'success';
 
 export type LoginSceneVariant = 'full' | 'short' | 'static';
@@ -74,20 +78,12 @@ export type LoginSceneVariant = 'full' | 'short' | 'static';
 export interface StageCameraLayout {
   stageWidth: number;
   stageHeight: number;
-  turnTx: number;
-  turnTy: number;
-  turnScale: number;
   zoomTx: number;
   zoomTy: number;
   zoomScale: number;
 }
 
-/**
- * Computes exact 16:9 cover box dimensions and camera transforms so that:
- * - All layered images & the embedded CRT screen DOM share one exact coordinate space.
- * - During `zoom` / `ready`, screen center (50.10%, 30.92%) translates cleanly to viewport center
- *   and scales up to ~2.33x (clamped safely on ultrawide/narrow viewports so the CRT screen never clips).
- */
+/** Computes 16:9 cover box dimensions & exact CRT landing transform (zero drift). */
 export function computeLandscapeStageLayout(
   viewportWidth: number,
   viewportHeight: number
@@ -96,33 +92,14 @@ export function computeLandscapeStageLayout(
   const vh = Math.max(240, viewportHeight);
   const stageWidth = Math.max(vw, vh * CANVAS_16X9_RATIO);
   const stageHeight = stageWidth / CANVAS_16X9_RATIO;
-
-  // Offset required to move screen center (50.10%, 30.92%) to stage/viewport center (50%, 50%)
-  const centerShiftX = (0.5 - SCREEN_CENTER_16X9.x / 100) * stageWidth;
-  const centerShiftY = (0.5 - SCREEN_CENTER_16X9.y / 100) * stageHeight;
-
+  const zoomTx = (0.5 - SCREEN_CENTER_16X9.x / 100) * stageWidth;
+  const zoomTy = (0.5 - SCREEN_CENTER_16X9.y / 100) * stageHeight;
   const screenBaseW = (SCREEN_RECT_16X9.w / 100) * stageWidth;
   const screenBaseH = (SCREEN_RECT_16X9.h / 100) * stageHeight;
-
-  // Target ~2.33x height fill while guaranteeing CRT inner area stays inside viewport with bezel breathing room
   const maxByHeight = (vh * 0.985) / screenBaseH;
   const maxByWidth = (vw * 0.92) / screenBaseW;
   const zoomScale = Math.max(1, Math.min(TARGET_HEIGHT_ZOOM_SCALE, maxByHeight, maxByWidth));
-
-  // Subtle lean-in during character turn (1 -> 1.06) while keeping both Kuku & Koukou cleanly framed
-  const turnScale = Math.min(PRE_PUSH_ZOOM_SCALE, zoomScale);
-  const turnBlend = 0.16;
-
-  return {
-    stageWidth,
-    stageHeight,
-    turnTx: centerShiftX * turnBlend,
-    turnTy: centerShiftY * turnBlend,
-    turnScale,
-    zoomTx: centerShiftX,
-    zoomTy: centerShiftY,
-    zoomScale,
-  };
+  return { stageWidth, stageHeight, zoomTx, zoomTy, zoomScale };
 }
 
 /**
@@ -148,11 +125,38 @@ export function computePortraitStageLayout(
 export function deriveLoginStageFlags(phase: LoginScenePhase, isStaticMode: boolean) {
   const isLit = isStaticMode || phase !== 'dark';
   const isTurned =
-    isStaticMode || phase === 'turn' || phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
+    isStaticMode ||
+    phase === 'turn' ||
+    phase === 'pause' ||
+    phase === 'zoom' ||
+    phase === 'boot' ||
+    phase === 'ready' ||
+    phase === 'returning' ||
+    phase === 'success';
   const isZoomed =
     isStaticMode || phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
-  const screenGlowLit = isZoomed || phase === 'ambient' || phase === 'turn';
-  return { isLit, isTurned, isZoomed, screenGlowLit };
+  const screenGlowLit = isZoomed || phase === 'ambient' || phase === 'turn' || phase === 'pause' || phase === 'returning';
+  const ambientDriftActive = !isStaticMode && (phase === 'light' || phase === 'ambient' || phase === 'turn' || phase === 'pause');
+  return { isLit, isTurned, isZoomed, screenGlowLit, ambientDriftActive };
+}
+
+/**
+ * Detects browser support for VP9 + alpha channel inside WebM `<video>`.
+ * Explicitly excludes Safari/WebKit (which lacks VP9 alpha compositing and renders opaque black)
+ * so Safari cleanly falls back to v1 static WebP + enhanced CSS breathing.
+ */
+export function supportsWebmVp9Alpha(): boolean {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isSafari = /safari/i.test(ua) && !/chrome|chromium|crios|android|edg|firefox|fxios/i.test(ua);
+  if (isSafari) return false;
+  try {
+    const video = document.createElement('video');
+    const support = video.canPlayType('video/webm; codecs="vp9"');
+    return support === 'probably' || support === 'maybe';
+  } catch {
+    return false;
+  }
 }
 
 export function isPortraitMobileViewport(width: number, height: number): boolean {

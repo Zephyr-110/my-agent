@@ -2836,4 +2836,85 @@ Scope: **骨架与数据第一刀（不动美术、不动舞台视觉、右栏 `
 - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **20/20**、shared **3/3**、brain **48/48**，含新增 `restructure-cut1.test.ts` 2 项与 `submissionQueue.test.mjs` 3 项；临时目录 `.agent-data\tmp` 已清理）
 - **本地提交序列（未 push，等待用户指令）**：
   1. `075f73a` — `feat(brain): add approval summary/suggestion priority queue and dreaming prose snapshot`
-  2. Cut 1 前端骨架、递交卡、明牌切换、后台屏幕、记忆散文页与 `WORKORDER-NOTES.md` 本地提交
+  2. `f82146e` — `feat(ui): restructure Cut 1 skeleton with 3-entry IA, submission card, explicit switcher, and prose memory`
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · 登录页 A 返修：活起来、推镜去死板、回得去）
+
+Baseline: `f82146e`  
+Asset Package: `koukou-login-revise-pkg-2026-12-10.zip`（Hark v2 `L6_koukou_play.webm` + v3 `L4_kuku_typing.webm` / `L5_kuku_turn.webp` / `poster_16x9.webp` / `poster_9x16.webp`）  
+Scope: **仅改动 `apps/ui/public/login-scene/**`、`apps/ui/src/components/LoginGate.tsx`、`apps/ui/src/components/login/**`、`apps/ui/src/lib/login*.ts`、`apps/ui/src/login-scene.css`、`apps/ui/tests/loginScene.test.mjs` 与 `WORKORDER-NOTES.md`**；后端、认证语义、冻结坐标与其余页面**零改动**。
+
+---
+
+## 1. 第 1 项 & 第 5 项：环境动效幅度实测值与 VP9+Alpha 视频 / 回退规则
+
+| 图层 / 元素 | 正常态（VP9+Alpha 视频支持） | 视频失败 / Safari 不支持 VP9 透明通道回退态 |
+| --- | --- | --- |
+| **酷酷（L4，桌前正前方 v3）** | `<video src="/login-scene/L4_kuku_typing.webm">`（实测 `2560×1440`, `readyState: 4`, `paused: false`, 3.0s 无缝打字循环），**不叠 CSS 呼吸/缩放**（`animationName: "none"`） | 回退 v1 `L4_kuku_typing.webp` + `login-kuku-breathe-fallback`（双周期复合 `11.8s` ≈ 3 次不同起伏 ~3.9s/次，纵移 `-5.8px / -7.2px / -7.8px`、`scaleY 1.026 / 1.032 / 1.035`） |
+| **抠抠（L6，沙发 v2）** | `<video src="/login-scene/L6_koukou_play.webm">`（实测 `2560×1440`, `readyState: 4`, `paused: false`, 3.0s 无缝玩线团循环），**隐藏 `L6b_yarn.webp`**（`yarnStaticCount: 0`），**不叠 CSS 摇摆**（`animationName: "none"`） | 回退 v1 `L6_koukou_play.webp`（`login-koukou-sway-fallback`, `±4.2°`, 周期 `3.7s`）+ `L6b_yarn.webp`（`login-yarn-roll-fallback`, `-14px..+16px` / `-38°..+42°`, 错频周期 `5.1s`） |
+| **台灯呼吸（`L2_lamp_glow`）** | `login-lamp-breathe`，周期 **`8.2s`**，`opacity 0.62 ↔ 1.0` + `scale 0.992 ↔ 1.018`（实测 2s 间隔 `0.698 → 0.998` 肉眼可辨） | 同左 |
+| **屏幕辉光（`L3_screen_glow`）** | `login-screen-flicker`，周期 **`4.7s`**，9 段非均匀随机感关键帧（`opacity 0.62 ↔ 1.0`） | 同左 |
+| **台灯光柱尘埃** | **10 粒**暖白微粒严格绑于台灯光锥区（`left 18.2%..31.2%`, `top 44.0%..65.5%`），直径 `2.0–3.5px`，峰值透明度 `0.22–0.32`，周期 `11.8s–19.0s` 缓慢上浮 | 同左；`prefers-reduced-motion` 下隐藏 |
+| **空间呼吸视差漂移** | 大画面期（`light/ambient/turn/pause`）开启三层反向慢漂移：`bg`（`-2.5/+1.5px`, `24s`）、`mid`（`+2/-1px`, `26s`）、`fg`（`+3.5/-1.5px`, `22s`）；推镜与落位期归零确保 `0px` 对齐 | 同左；`prefers-reduced-motion` 下全停 |
+
+- **Safari 兼容守卫**：`supportsWebmVp9Alpha()` 主动排除缺乏 VP9 alpha 合成支持的 Safari/WebKit，防止黑底遮盖并无缝回退 v1 静态层 + 增强呼吸动效；`prefers-reduced-motion: reduce` 直接落静态形态、零 `<video>` 挂载。
+
+---
+
+## 2. 第 2 项：过肩式推镜视差倍率分配与弧线曲线
+
+- **四层视差倍率（由 60fps `useLoginCameraRig` 直接更新 `transform` / `opacity`，零 React 重渲染，零布局属性动画）**：
+  1. **CRT / 桌 / 房间落点层（`crt`）**：倍率 **`1.00×`**（内嵌 `LoginTerminalScreen` 与 `L1_room` 共处同一容器与同一变换原点 `(50.10%, 30.92%)`，终点偏差 `≤ 0.03px`）。
+  2. **台灯光柱尘埃层（`dust`）**：倍率 **`1.08×`**（`p ∈ [0.78, 1.0]` 柔和淡出）。
+  3. **中景抠抠层（`mid`）**：倍率 **`1.20×`**，附加向左下视差位移（`-5.5% W, +3.2% H`）。
+  4. **前景酷酷层（`fg`）**：倍率 **`1.52×`**（全场景最大倍率，1920 屏下约 `3.02×`），随推镜向他回头一侧（左下）大幅滑出画框（`-27% W, +23% H`），并在离框尾段 `p ∈ [0.68, 0.94]` 淡出至 `0`。
+- **镜头弧线与缓动**：
+  - 横向过肩弧线 `arcX = -4.6% × stageWidth × sin(π·t)^1.25` + 轻微纵向弧 `arcY = +1.3% × stageHeight × sin(π·t)^1.4`（起点 `t=0` 与终点 `t=1` 严格归零）；
+  - 推镜缓动 `cubic-bezier(0.46, 0.02, 0.24, 1.062)`：起步慢、中段加速从酷酷右肩侧绕过、落位前带约 **`1.2%`** 极小过冲回稳至精确 `1.000`；
+  - 前景暗角随进度 `0.24 → 1.00` 渐深；为严守全局红线「全部动效仅 `transform/opacity`」并保证 60fps 零掉帧，不额外叠加前景 `filter: blur`。
+
+---
+
+## 3. 第 3 项 & 第 4 项：交互编排与实际时序测量对照
+
+| 阶段 | 工单目标 | Chromium 实测（`verify-login-revise.mjs`） | 状态 |
+| --- | --- | --- | --- |
+| **大画面停留** | 无人交互一直保持活的大画面（不自动回头/推镜） | 点灯 `1.0s` 后进入 `ambient`，静置 `2.0s+` 仍稳定在 `ambient`（视频与台灯持续运行） | PASS |
+| **回头交叉淡化** | 约 `400ms`（`L4→L5` & `L6→L7`） | `dt: 2ms → 406ms`（实测 **`404ms`**） | PASS |
+| **回头后停顿一拍** | 约 `300ms`（先回头、停顿、再启动推镜） | `dt: 406ms → 703ms`（实测 **`297ms`**，镜头静止） | PASS |
+| **过肩式推镜** | 约 `2.8s`（`2800ms`） | `dt: 703ms → 3528ms`（实测 **`2825ms`**） | PASS |
+| **终端开机落位** | `≤ 800ms`（已有输入时直接就绪） | `dt: 3528ms → 3953ms`（实测 **`425ms`**） | PASS |
+| **落位精确对齐（`1440×900`）** | 终端区与冻结屏幕区精确对齐 | 实测 `(196.47, 6.73, 1046.96 × 886.47)` vs 冻结理论 `(196.50, 6.75, 1047.00 × 886.50)`，最大偏差 **`0.03px`** | PASS |
+| **点框外 / 落位 Esc 返回** | 逆向平滑拉回，同速或略快（`2400ms`），到位后掉头回去打字/玩耍 | 点框外与落位按 Esc 均平滑进入 `returning` → `ambient`，视频恢复播放，**已输入口令完整保留** | PASS |
+| **30s 放置漂回** | 落位后 `30s` 无输入自动漂回大画面，保留已输入口令 | `LOGIN_TIMINGS.idleDriftMs = 30_000`；实测自动进入 `returning → ambient`，已输入 `"abc"` 完整保留 | PASS |
+
+---
+
+## 4. 八张验收截图与底线三项复测
+
+- **截图存证（scratch 目录，均已逐张肉眼审验）**：
+  1. `login-rev-1a-ambient-t0.png` & `login-rev-1b-ambient-t2s.png`：间隔 `2.0s` 大画面活气对比（酷酷 v3 桌前打字 VP9 alpha 无黑底、抠抠玩线团无双线团、台灯亮度 `0.698 → 0.998`、光柱尘埃与慢漂移清晰可辨）。
+  2. `login-rev-2-push-mid.png`：推镜中帧（`progress=0.436`，实测矩阵 `crt 1.837× / dust 1.904× / mid 2.005× / fg 2.273×`，清晰横向弧 `tx=-72.8px`）。
+  3. `login-rev-3-ready.png`：终端落位帧（CRT 对齐误差 **`0.03px`**）。
+  4. `login-rev-4-return-mid.png`：点框外返回中帧（`progress=0.549`，酷酷正从左下前景大倍率滑回桌前并回头看镜头）。
+  5. `login-rev-5-idle-drift.png`：30s 放置漂回完成帧（回到 `ambient` 两人各归其位，保留 `"abc"`）。
+  6. `login-rev-6-video-fallback.png`：`.webm` 404 回退帧（自动切换 v1 静态层 + 酷酷/抠抠/线团 CSS 动效全开）。
+  7. `login-rev-7-mobile-390.png`：移动端竖屏 `390×844`（v3 `poster_9x16` 酷酷桌前 + 抠抠右下地板，CRT 终端清晰居中无裁切无横滚）。
+- **底线三项复测全部通过**：
+  1. **演出中打字零丢键 + Esc 分阶段**：大画面直接键入 `keep-token` 自动触发完整回头+推镜，落位后输入框精确为 `"keep-token"`（`10/10` 零丢失）；`ambient` 与 `zoom` 期间按 `Esc` 均不关门不打断；落位 `ready` 后按 `Esc` 平滑返回并保留口令。
+  2. **同会话短版 ≤ 1s**：`LOGIN_TIMINGS.shortReadyMs = 880ms`（实测含页面重载总计 `~1.0s` 直达 `ready`）。
+  3. **素材 404 降级可登录 + `prefers-reduced-motion`**：核心 WebP 404 降级 `variant="static"` 且实测提交 `dev-master-token` 成功进入主界面（`loggedInAfter404: true`）；`prefers-reduced-motion` 下 `variant="static"` 且 `videoCount === 0`。
+
+---
+
+## 5. 五项全绿与模块纪律自证
+
+- `pnpm check:boundaries`：**PASS**（167 files, 800 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 `12/12` matched）
+- `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 78 files, **0 warnings, 0 errors**）
+- `pnpm build`：**PASS**（shared / brain / ui 全绿）
+- `pnpm test` + `pnpm --filter @my-agent/ui test`：**PASS**（UI **21/21** 含新增过肩弧线与对齐单测、shared **3/3**、brain **48/48**；临时目录 `.agent-data\tmp` 已清理）
+- **`UI_RULES.md` 规模自查**：`LoginGate.tsx`（334 行）、`LoginStageLayers.tsx`（317 行）、`LoginTerminalScreen.tsx`（223 行）、`useLoginChoreography.ts`（297 行）、`useLoginCameraRig.ts`（164 行）、`loginScene.ts`（229 行）、`loginCamera.ts`（187 行），全部严格低于 `350 / 250` 行上限；组件 diff 零硬编码语义 hex、零 `transition-duration` / `cubic-bezier` / `scrollIntoView`。

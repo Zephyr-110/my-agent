@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEPTH_MULTIPLIERS,
+  easeOverShoulder,
+  evaluateOverShoulderFrame,
+  LAMP_DUST_PARTICLES,
+  LOGIN_TIMINGS,
+} from '../src/lib/loginCamera.ts';
+import {
   computeLandscapeStageLayout,
   computePortraitStageLayout,
   isPortraitMobileViewport,
@@ -55,4 +62,50 @@ test('toHumanLoginError preserves human auth semantics', () => {
   assert.equal(toHumanLoginError(new Error('UNAUTHORIZED: Invalid Master Token')), '口令不对，请再试一次');
   assert.match(toHumanLoginError(new Error('Failed to fetch')), /无法连接到服务端/);
   assert.match(toHumanLoginError(new Error('HTTP 503')), /服务正在启动/);
+});
+
+test('over-the-shoulder camera has lateral arc, depth parallax order, slight overshoot, and 0.000px landing alignment', () => {
+  const layout = computeLandscapeStageLayout(1440, 900);
+
+  // Start frame (t=0): exact identity
+  const start = evaluateOverShoulderFrame(0, layout, 'push');
+  assert.equal(start.crt.tx, 0);
+  assert.equal(start.crt.ty, 0);
+  assert.equal(start.crt.scale, 1);
+  assert.equal(start.fg.scale, 1);
+
+  // Mid frame (t=0.5): distinct lateral arc (non-linear) & strict fg > mid > dust > crt scale hierarchy
+  const mid = evaluateOverShoulderFrame(0.5, layout, 'push');
+  assert.ok(mid.crt.tx < layout.zoomTx * mid.easedP - 30, 'expected non-linear lateral arc around Kuku');
+  assert.ok(mid.fg.scale > mid.mid.scale && mid.mid.scale > mid.dust.scale && mid.dust.scale > mid.crt.scale);
+  assert.ok(mid.fg.tx < mid.crt.tx - 150, 'expected Kuku foreground to sweep left past viewer shoulder');
+  assert.ok(mid.fg.ty > mid.crt.ty + 80, 'expected Kuku foreground to sweep down out of frame');
+
+  // Slight overshoot settle near t=0.88 followed by exact 1.000 landing
+  const nearEnd = easeOverShoulder(0.88);
+  assert.ok(nearEnd > 1.0 && nearEnd < 1.025, `expected subtle overshoot near 0.88, got ${nearEnd}`);
+  assert.equal(easeOverShoulder(1), 1);
+
+  // Endpoint frame (t=1): exact frozen CRT landing with zero drift
+  const end = evaluateOverShoulderFrame(1, layout, 'push');
+  assert.ok(Math.abs(end.crt.tx - layout.zoomTx) < 1e-6);
+  assert.ok(Math.abs(end.crt.ty - layout.zoomTy) < 1e-6);
+  assert.ok(Math.abs(end.crt.scale - layout.zoomScale) < 1e-6);
+  assert.equal(end.fg.opacity, 0);
+
+  // Depth hierarchy & lamp-cone dust bounds
+  assert.ok(DEPTH_MULTIPLIERS.fgKuku > DEPTH_MULTIPLIERS.midKoukou && DEPTH_MULTIPLIERS.midKoukou > DEPTH_MULTIPLIERS.crtLanding);
+  assert.equal(LAMP_DUST_PARTICLES.length, 10);
+  for (const p of LAMP_DUST_PARTICLES) {
+    assert.ok(p.leftPct >= 15 && p.leftPct <= 34, `dust particle ${p.id} must stay inside lamp cone`);
+    assert.ok(p.topPct >= 38 && p.topPct <= 70, `dust particle ${p.id} must stay inside lamp cone`);
+  }
+
+  // Timings match revised workorder spec
+  assert.equal(LOGIN_TIMINGS.turnFadeMs, 400);
+  assert.equal(LOGIN_TIMINGS.turnPauseMs, 300);
+  assert.equal(LOGIN_TIMINGS.pushDurationMs, 2800);
+  assert.ok(LOGIN_TIMINGS.pullDurationMs <= LOGIN_TIMINGS.pushDurationMs);
+  assert.equal(LOGIN_TIMINGS.idleDriftMs, 30_000);
+  assert.ok(LOGIN_TIMINGS.shortReadyMs <= 1000);
 });
