@@ -1,11 +1,11 @@
 import type { FormEvent, RefObject } from 'react';
 import { Fingerprint, Loader2 } from 'lucide-react';
-import type { LoginScenePhase, PercentRect } from '../../lib/loginScene';
+import type { LoginScenePhase } from '../../lib/loginScene';
 
 interface LoginTerminalScreenProps {
-  rect: PercentRect;
   phase: LoginScenePhase;
   instant: boolean;
+  isStaticMode: boolean;
   token: string;
   onTokenChange: (next: string) => void;
   baseUrl: string;
@@ -30,14 +30,16 @@ const BOOT_LINES = [
 ] as const;
 
 /**
- * Embedded CRT terminal form locked inside the login stage at frozen percentage coordinates:
- * - Mounted & focusable from t=0 so keystrokes typed during the intro are never dropped.
+ * Fullscreen CRT terminal login form mapped onto the slanted monitor via matrix3d homography
+ * during push-in/pull-back, straightening to zero perspective at fullscreen landing:
+ * - Mounted & focusable from t=0 so keystrokes typed during ambient/turn/zoom are never dropped.
  * - Preserves 100% of existing auth semantics (Master Token, Passkey, --options server URL).
+ * - Clicking outside `.login-crt-card` bubbles to the root return handler (Esc / outer click -> room).
  */
 export function LoginTerminalScreen({
-  rect,
   phase,
   instant,
+  isStaticMode,
   token,
   onTokenChange,
   baseUrl,
@@ -55,35 +57,33 @@ export function LoginTerminalScreen({
   onSubmit,
   onPasskey,
 }: LoginTerminalScreenProps) {
-  const screenVisible = phase === 'boot' || phase === 'ready' || phase === 'success';
-  const promptReady = phase === 'ready' || phase === 'success';
+  const interactive = phase === 'boot' || phase === 'ready' || phase === 'success';
+  const promptReady = phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
   const isSuccess = phase === 'success';
 
   return (
     <div
       data-login-crt="true"
-      data-screen-visible={screenVisible ? 'true' : 'false'}
+      data-screen-visible={interactive ? 'true' : 'false'}
+      data-static-mode={isStaticMode ? 'true' : undefined}
       data-instant={instant ? 'true' : undefined}
       className="login-crt-slot"
       style={{
-        left: `${rect.x}%`,
-        top: `${rect.y}%`,
-        width: `${rect.w}%`,
-        height: `${rect.h}%`,
-        pointerEvents: screenVisible ? 'auto' : 'none',
-      }}
-      onClick={(e) => {
-        if (screenVisible) {
-          e.stopPropagation();
-          onUserActivity?.();
-        }
+        pointerEvents: interactive ? 'auto' : 'none',
       }}
     >
       <div aria-hidden="true" className="login-crt-scanlines" />
 
       <div
         key={errorSeq > 0 ? `shake-${errorSeq}` : 'steady'}
-        className={`login-crt-body ${errorSeq > 0 && error ? 'login-crt-shake' : ''}`}
+        data-login-terminal-card="true"
+        className={`login-crt-card ${errorSeq > 0 && error ? 'login-crt-shake' : ''}`}
+        onClick={(e) => {
+          if (interactive) {
+            e.stopPropagation();
+            onUserActivity?.();
+          }
+        }}
       >
         <div>
           <div
@@ -144,7 +144,7 @@ export function LoginTerminalScreen({
                 data-loading={loading ? 'true' : undefined}
                 className="login-submit-btn"
               >
-                {loading && <Loader2 className="h-3 w-3 animate-spin" />}
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>{loading ? '校验中' : '进入'}</span>
               </button>
             </div>
@@ -182,7 +182,7 @@ export function LoginTerminalScreen({
                   onClick={onPasskey}
                   className="login-flag-btn"
                 >
-                  <Fingerprint className="h-3 w-3" />
+                  <Fingerprint className="h-3.5 w-3.5" />
                   <span>--passkey 一键解锁</span>
                 </button>
               )}
@@ -210,13 +210,18 @@ export function LoginTerminalScreen({
           </form>
         </div>
 
-        {isLocalDev && (
-          <div className="login-footer-hint">
+        <div className="login-footer-hint">
+          {isLocalDev ? (
             <span>
               本地默认口令：<code>dev-master-token</code>
             </span>
-          </div>
-        )}
+          ) : (
+            <span />
+          )}
+          {!isStaticMode && phase === 'ready' && (
+            <span className="login-terminal-dim">Esc / 点击外侧返回房间</span>
+          )}
+        </div>
       </div>
 
       {isSuccess && <div aria-hidden="true" data-login-sweep="true" className="login-success-sweep" />}

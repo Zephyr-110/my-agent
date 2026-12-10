@@ -1,72 +1,83 @@
-export interface PercentRect {
+export interface Point2D {
   readonly x: number;
   readonly y: number;
-  readonly w: number;
-  readonly h: number;
+}
+
+export interface Quad2D {
+  readonly tl: Point2D;
+  readonly tr: Point2D;
+  readonly br: Point2D;
+  readonly bl: Point2D;
 }
 
 /**
- * Frozen geometry measured by Hark on v1 assets (DO NOT alter numbers or crop assets):
- * - 16:9 landscape canvas (2560x1440): CRT inner screen rect + zoom origin (50.10%, 30.92%)
- * - 9:16 portrait poster (1440x2560): CRT inner screen rect
+ * v9 animated login scene geometry (percentage coordinates on source canvas):
+ * - Landscape 16:9 (2560x1440 layers & 1280x720 VP9 videos)
+ * - Portrait 9:16 (1440x2560 poster_9x16)
  */
 export const CANVAS_16X9_RATIO = 2560 / 1440;
 export const CANVAS_9X16_RATIO = 1440 / 2560;
 
-export const SCREEN_RECT_16X9: PercentRect = {
-  x: 35.83,
-  y: 9.44,
-  w: 28.54,
-  h: 42.96,
+export const LOGIN_SCREEN_BG = '#221F1D';
+
+export const SCREEN_QUAD_16X9: Quad2D = {
+  tl: { x: 44.67, y: 47.95 },
+  tr: { x: 51.58, y: 46.2 },
+  br: { x: 52.75, y: 65.36 },
+  bl: { x: 46.15, y: 70.64 },
 };
 
-export const SCREEN_CENTER_16X9 = {
-  x: 50.1,
-  y: 30.92,
-} as const;
-
-export const SCREEN_RECT_9X16: PercentRect = {
-  x: 18.29,
-  y: 19.01,
-  w: 63.43,
-  h: 30.21,
+export const SCREEN_QUAD_9X16: Quad2D = {
+  tl: { x: 39.07, y: 46.09 },
+  tr: { x: 54.45, y: 44.85 },
+  br: { x: 57.04, y: 58.33 },
+  bl: { x: 42.37, y: 62.04 },
 };
 
-export const TARGET_HEIGHT_ZOOM_SCALE = 2.33;
+export function computeQuadCenter(quad: Quad2D): Point2D {
+  return {
+    x: (quad.tl.x + quad.tr.x + quad.br.x + quad.bl.x) / 4,
+    y: (quad.tl.y + quad.tr.y + quad.br.y + quad.bl.y) / 4,
+  };
+}
+
+export const SCREEN_CENTER_16X9: Point2D = computeQuadCenter(SCREEN_QUAD_16X9);
+export const SCREEN_CENTER_9X16: Point2D = computeQuadCenter(SCREEN_QUAD_9X16);
+
+export function computeQuadClipPath(quad: Quad2D): string {
+  return `polygon(${quad.tl.x}% ${quad.tl.y}%, ${quad.tr.x}% ${quad.tr.y}%, ${quad.br.x}% ${quad.br.y}%, ${quad.bl.x}% ${quad.bl.y}%)`;
+}
 
 export const LOGIN_ASSET_URLS = {
-  poster16x9: '/login-scene/poster_16x9.webp',
-  poster9x16: '/login-scene/poster_9x16.webp',
-  l1Room: '/login-scene/L1_room.webp',
-  l2LampGlow: '/login-scene/L2_lamp_glow.webp',
-  l3ScreenGlow: '/login-scene/L3_screen_glow.webp',
-  l4KukuTyping: '/login-scene/L4_kuku_typing.webp',
-  l4KukuTypingVideo: '/login-scene/L4_kuku_typing.webm',
-  l5KukuTurn: '/login-scene/L5_kuku_turn.webp',
-  l6KoukouPlay: '/login-scene/L6_koukou_play.webp',
-  l6KoukouPlayVideo: '/login-scene/L6_koukou_play.webm',
-  l6bYarn: '/login-scene/L6b_yarn.webp',
-  l7KoukouLook: '/login-scene/L7_koukou_look.webp',
+  poster16x9: '/login-scene-v9/poster_16x9.webp',
+  poster9x16: '/login-scene-v9/poster_9x16.webp',
+  ambientLoopVideo: '/login-scene-v9/ambient_loop.webm',
+  turnSegmentVideo: '/login-scene-v9/turn_segment.webm',
+  roomBg: '/login-scene-v9/1_room_bg.webp',
+  midground: '/login-scene-v9/2_midground.webp',
+  kukuTyping: '/login-scene-v9/3_kuku_typing.webp',
+  kukuTurn: '/login-scene-v9/4_kuku_turn.webp',
+  koukouYarn: '/login-scene-v9/5_koukou_yarn.webp',
+  fxLampGlow: '/login-scene-v9/fx_lamp_glow.webp',
+  fxScreenGlow: '/login-scene-v9/fx_screen_glow.webp',
 } as const;
 
 /**
- * Core WebP diorama layers preloaded before revealing the live room.
- * Any 404/decode failure drops cleanly to static poster fallback so login is never blocked.
+ * 2560x1440 crisp layered static assets preloaded in background so the
+ * video -> static crossfade at dolly push-in start has zero decode hitch.
  */
 export const DESKTOP_STAGE_LAYER_URLS: readonly string[] = [
-  LOGIN_ASSET_URLS.l1Room,
-  LOGIN_ASSET_URLS.l2LampGlow,
-  LOGIN_ASSET_URLS.l3ScreenGlow,
-  LOGIN_ASSET_URLS.l5KukuTurn,
-  LOGIN_ASSET_URLS.l7KoukouLook,
+  LOGIN_ASSET_URLS.roomBg,
+  LOGIN_ASSET_URLS.midground,
+  LOGIN_ASSET_URLS.kukuTurn,
+  LOGIN_ASSET_URLS.koukouYarn,
+  LOGIN_ASSET_URLS.fxLampGlow,
+  LOGIN_ASSET_URLS.fxScreenGlow,
 ];
 
 export type LoginScenePhase =
-  | 'dark'
-  | 'light'
   | 'ambient'
   | 'turn'
-  | 'pause'
   | 'zoom'
   | 'boot'
   | 'ready'
@@ -76,84 +87,153 @@ export type LoginScenePhase =
 export type LoginSceneVariant = 'full' | 'short' | 'static';
 
 export interface StageCameraLayout {
+  viewportWidth: number;
+  viewportHeight: number;
   stageWidth: number;
   stageHeight: number;
+  stageLeft: number;
+  stageTop: number;
+  originPct: Point2D;
+  originStagePx: Point2D;
+  originViewportPx: Point2D;
+  quadPct: Quad2D;
+  quadStagePx: Quad2D;
+  quadViewportPx: Quad2D;
   zoomTx: number;
   zoomTy: number;
-  zoomScale: number;
+  sceneZoomScale: number;
+  isPortrait: boolean;
 }
 
-/** Computes 16:9 cover box dimensions & exact CRT landing transform (zero drift). */
+function mapQuad(quad: Quad2D, fn: (pt: Point2D) => Point2D): Quad2D {
+  return {
+    tl: fn(quad.tl),
+    tr: fn(quad.tr),
+    br: fn(quad.br),
+    bl: fn(quad.bl),
+  };
+}
+
+/**
+ * Computes fullscreen cover stage geometry and exact screen-quad landing parameters
+ * for both landscape 16:9 and portrait 9:16 viewports.
+ */
+export function computeStageLayout(
+  viewportWidth: number,
+  viewportHeight: number,
+  isPortrait: boolean
+): StageCameraLayout {
+  const vw = Math.max(isPortrait ? 280 : 320, viewportWidth);
+  const vh = Math.max(isPortrait ? 360 : 240, viewportHeight);
+  const ratio = isPortrait ? CANVAS_9X16_RATIO : CANVAS_16X9_RATIO;
+  const quadPct = isPortrait ? SCREEN_QUAD_9X16 : SCREEN_QUAD_16X9;
+  const originPct = isPortrait ? SCREEN_CENTER_9X16 : SCREEN_CENTER_16X9;
+
+  const stageWidth = isPortrait ? Math.max(vw, vh * ratio) : Math.max(vw, vh * ratio);
+  const stageHeight = stageWidth / ratio;
+  const stageLeft = (vw - stageWidth) / 2;
+  const stageTop = (vh - stageHeight) / 2;
+
+  const originStagePx: Point2D = {
+    x: (originPct.x / 100) * stageWidth,
+    y: (originPct.y / 100) * stageHeight,
+  };
+  const originViewportPx: Point2D = {
+    x: stageLeft + originStagePx.x,
+    y: stageTop + originStagePx.y,
+  };
+
+  const quadStagePx = mapQuad(quadPct, (pt) => ({
+    x: (pt.x / 100) * stageWidth,
+    y: (pt.y / 100) * stageHeight,
+  }));
+
+  const quadViewportPx = mapQuad(quadStagePx, (pt) => ({
+    x: stageLeft + pt.x,
+    y: stageTop + pt.y,
+  }));
+
+  // Translate screen quad center dead-on to viewport center (vw/2, vh/2)
+  const zoomTx = vw / 2 - originViewportPx.x;
+  const zoomTy = vh / 2 - originViewportPx.y;
+
+  const avgQuadH =
+    (quadStagePx.bl.y - quadStagePx.tl.y + (quadStagePx.br.y - quadStagePx.tr.y)) / 2;
+  const avgQuadW =
+    (quadStagePx.tr.x - quadStagePx.tl.x + (quadStagePx.br.x - quadStagePx.bl.x)) / 2;
+
+  const scaleToFillHeight = vh / Math.max(1, avgQuadH);
+  const scaleToFillWidth = vw / Math.max(1, avgQuadW);
+
+  // Scale scene enough to push CRT frame past vertical edges while keeping 2560x1440 crisp
+  const sceneZoomScale = isPortrait
+    ? Math.max(4.5, Math.min(7.5, Math.max(scaleToFillWidth, scaleToFillHeight) * 1.05))
+    : Math.max(5.0, Math.min(7.2, scaleToFillHeight * 1.18));
+
+  return {
+    viewportWidth: vw,
+    viewportHeight: vh,
+    stageWidth,
+    stageHeight,
+    stageLeft,
+    stageTop,
+    originPct,
+    originStagePx,
+    originViewportPx,
+    quadPct,
+    quadStagePx,
+    quadViewportPx,
+    zoomTx,
+    zoomTy,
+    sceneZoomScale,
+    isPortrait,
+  };
+}
+
 export function computeLandscapeStageLayout(
   viewportWidth: number,
   viewportHeight: number
 ): StageCameraLayout {
-  const vw = Math.max(320, viewportWidth);
-  const vh = Math.max(240, viewportHeight);
-  const stageWidth = Math.max(vw, vh * CANVAS_16X9_RATIO);
-  const stageHeight = stageWidth / CANVAS_16X9_RATIO;
-  const zoomTx = (0.5 - SCREEN_CENTER_16X9.x / 100) * stageWidth;
-  const zoomTy = (0.5 - SCREEN_CENTER_16X9.y / 100) * stageHeight;
-  const screenBaseW = (SCREEN_RECT_16X9.w / 100) * stageWidth;
-  const screenBaseH = (SCREEN_RECT_16X9.h / 100) * stageHeight;
-  const maxByHeight = (vh * 0.985) / screenBaseH;
-  const maxByWidth = (vw * 0.92) / screenBaseW;
-  const zoomScale = Math.max(1, Math.min(TARGET_HEIGHT_ZOOM_SCALE, maxByHeight, maxByWidth));
-  return { stageWidth, stageHeight, zoomTx, zoomTy, zoomScale };
+  return computeStageLayout(viewportWidth, viewportHeight, false);
 }
 
-/**
- * Computes exact 9:16 cover box dimensions for portrait mobile (<768px & portrait)
- * so poster_9x16 and its frozen CRT screen rectangle stay locked in one coordinate space.
- */
 export function computePortraitStageLayout(
   viewportWidth: number,
   viewportHeight: number
-): { stageWidth: number; stageHeight: number; screenPixelW: number; screenPixelH: number } {
-  const vw = Math.max(280, viewportWidth);
-  const vh = Math.max(360, viewportHeight);
-  const stageHeight = Math.max(vh, vw / CANVAS_9X16_RATIO);
-  const stageWidth = stageHeight * CANVAS_9X16_RATIO;
-  return {
-    stageWidth,
-    stageHeight,
-    screenPixelW: (SCREEN_RECT_9X16.w / 100) * stageWidth,
-    screenPixelH: (SCREEN_RECT_9X16.h / 100) * stageHeight,
-  };
+): StageCameraLayout {
+  return computeStageLayout(viewportWidth, viewportHeight, true);
 }
 
 export function deriveLoginStageFlags(phase: LoginScenePhase, isStaticMode: boolean) {
-  const isLit = isStaticMode || phase !== 'dark';
-  const isTurned =
-    isStaticMode ||
-    phase === 'turn' ||
-    phase === 'pause' ||
-    phase === 'zoom' ||
-    phase === 'boot' ||
-    phase === 'ready' ||
-    phase === 'returning' ||
-    phase === 'success';
+  // Keep turn video opaque during zoom fade-out so ambient_loop never flashes through the 240ms crossfade
+  const showTurnVideo = !isStaticMode && (phase === 'turn' || phase === 'zoom');
+  const showVideoLayer = !isStaticMode && (phase === 'ambient' || phase === 'turn');
   const isZoomed =
     isStaticMode || phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
-  const screenGlowLit = isZoomed || phase === 'ambient' || phase === 'turn' || phase === 'pause' || phase === 'returning';
-  const ambientDriftActive = !isStaticMode && (phase === 'light' || phase === 'ambient' || phase === 'turn' || phase === 'pause');
-  return { isLit, isTurned, isZoomed, screenGlowLit, ambientDriftActive };
+  const screenGlowActive = !isStaticMode && (phase === 'zoom' || phase === 'returning' || phase === 'turn');
+  const canClickScreen = !isStaticMode && (phase === 'ambient' || phase === 'returning');
+  return {
+    showTurnVideo,
+    showVideoLayer,
+    isZoomed,
+    screenGlowActive,
+    canClickScreen,
+  };
 }
 
 /**
- * Detects browser support for VP9 + alpha channel inside WebM `<video>`.
- * Explicitly excludes Safari/WebKit (which lacks VP9 alpha compositing and renders opaque black)
- * so Safari cleanly falls back to v1 static WebP + enhanced CSS breathing.
+ * Detects browser support for VP9 WebM `<video>`.
+ * Returns false when WebM/VP9 is unavailable (e.g., older Safari/WebKit)
+ * so the login page degrades cleanly to poster + direct terminal.
  */
-export function supportsWebmVp9Alpha(): boolean {
+export function supportsWebmVideo(): boolean {
   if (typeof document === 'undefined' || typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const isSafari = /safari/i.test(ua) && !/chrome|chromium|crios|android|edg|firefox|fxios/i.test(ua);
-  if (isSafari) return false;
   try {
     const video = document.createElement('video');
-    const support = video.canPlayType('video/webm; codecs="vp9"');
-    return support === 'probably' || support === 'maybe';
+    const vp9 = video.canPlayType('video/webm; codecs="vp9"');
+    if (vp9 === 'probably' || vp9 === 'maybe') return true;
+    const generic = video.canPlayType('video/webm');
+    return generic === 'probably';
   } catch {
     return false;
   }
@@ -163,7 +243,7 @@ export function isPortraitMobileViewport(width: number, height: number): boolean
   return width < 768 && height > width;
 }
 
-const LOGIN_INTRO_SESSION_KEY = 'my_agent_login_intro_seen_v1';
+const LOGIN_INTRO_SESSION_KEY = 'my_agent_login_intro_seen_v9';
 
 export function hasSeenLoginIntroInSession(): boolean {
   try {

@@ -1,8 +1,7 @@
 import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, getStoredBaseUrl, setStoredBaseUrl } from '../lib/api';
 import {
-  computeLandscapeStageLayout,
-  computePortraitStageLayout,
+  computeStageLayout,
   deriveLoginStageFlags,
   DESKTOP_STAGE_LAYER_URLS,
   hasSeenLoginIntroInSession,
@@ -11,9 +10,7 @@ import {
   type LoginSceneVariant,
   markLoginIntroSeenInSession,
   preloadImageAsset,
-  SCREEN_RECT_16X9,
-  SCREEN_RECT_9X16,
-  supportsWebmVp9Alpha,
+  supportsWebmVideo,
   toHumanLoginError,
 } from '../lib/loginScene';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
@@ -29,11 +26,14 @@ interface LoginGateProps {
 }
 
 /**
- * Login Plan A (2026-12-10 Revision) — Living Home + Over-the-Shoulder Dolly + Returnable Terminal:
- * - First visit lights the room and stays alive in `ambient` (VP9+alpha character loops).
- * - Clicking CRT or typing any key runs causal chain: 400ms turn -> 300ms pause -> 2.8s over-shoulder push-in.
- * - Clicking outside CRT, pressing Esc once landed, or 30s idle glides smoothly back to `ambient` without losing token.
- * - Same-session revisit keeps <= 1s short cut; reduced-motion / portrait / 404 drop cleanly to instant static mode.
+ * Login Scene v9 (Animated Short-Fur Kuku & Koukou) + Homography Dolly into Fullscreen Terminal:
+ * - Ambient: `ambient_loop.webm` cover playback with 0.6s dual-video crossfade loop + bottom-right vignette.
+ * - Trigger: clicking slanted CRT quad or typing any key crossfades (120ms) into `turn_segment.webm`.
+ * - Dolly Push-in: at ~4.5s (after paw touches screen), 2.8s cubic-bezier(0.16,1,0.3,1) push-in
+ *   crossfades video -> crisp 2560x1440 layered scene, slides Kuku right out of frame, expands
+ *   `fx_screen_glow`, and straightens the terminal `matrix3d` homography into fullscreen login.
+ * - Return: Esc, clicking outside terminal console, or 30s idle glides smoothly back (2.4s), preserving token.
+ * - Degraded mode: prefers-reduced-motion, video failure, or non-WebM Safari -> poster + direct terminal.
  */
 export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -42,11 +42,10 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     height: typeof window !== 'undefined' ? window.innerHeight : 900,
   }));
   const [seenInSession] = useState(() => hasSeenLoginIntroInSession());
-  const [vp9Supported] = useState(() => supportsWebmVp9Alpha());
-  const [assetStatus, setAssetStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [webmSupported] = useState(() => supportsWebmVideo());
+  const [layersReady, setLayersReady] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
-  const [kukuVideoFailed, setKukuVideoFailed] = useState(false);
-  const [koukouVideoFailed, setKoukouVideoFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const [authSucceeded, setAuthSucceeded] = useState(exiting);
 
   // Preserved auth form state (100% identical semantics to previous LoginGate)
@@ -63,15 +62,11 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
   const successTimerRef = useRef<number | null>(null);
 
   const isPortraitMobile = isPortraitMobileViewport(viewport.width, viewport.height);
-  const isStaticMode = prefersReducedMotion || isPortraitMobile || assetStatus === 'failed';
+  const isStaticMode = prefersReducedMotion || !webmSupported || videoFailed;
   const variant: LoginSceneVariant = isStaticMode ? 'static' : seenInSession ? 'short' : 'full';
   const isInstant = isStaticMode || exiting;
-  const liveReady = !isStaticMode && !exiting && assetStatus === 'ready';
-  const useKukuVideo = !isStaticMode && vp9Supported && !kukuVideoFailed;
-  const useKoukouVideo = !isStaticMode && vp9Supported && !koukouVideoFailed;
 
-  const landscape = computeLandscapeStageLayout(viewport.width, viewport.height);
-  const portrait = computePortraitStageLayout(viewport.width, viewport.height);
+  const layout = computeStageLayout(viewport.width, viewport.height, isPortraitMobile);
 
   const focusTokenInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -79,7 +74,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     });
   }, []);
 
-  const rig = useLoginCameraRig({ layout: landscape, isPortraitMobile, isInstant });
+  const rig = useLoginCameraRig({ layout, isStaticMode, isInstant });
 
   const handleAppendTokenChar = useCallback((ch: string) => {
     setToken((prev) => `${prev}${ch}`);
@@ -90,25 +85,32 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     setToken((prev) => prev.slice(0, -1));
   }, []);
 
-  const { effectivePhase, bumpIdleActivity, clearTimers, triggerEnterLogin, triggerReturnToRoom } =
-    useLoginChoreography({
-      exiting,
-      authSucceeded,
-      isStaticMode,
-      seenInSession,
-      variant,
-      loading,
-      token,
-      error,
-      onAppendTokenChar: handleAppendTokenChar,
-      onBackspaceToken: handleBackspaceToken,
-      tokenInputRef,
-      nodeUrlInputRef,
-      focusTokenInput,
-      progressRef: rig.progressRef,
-      animateTo: rig.animateTo,
-      snapTo: rig.snapTo,
-    });
+  const {
+    effectivePhase,
+    bumpIdleActivity,
+    clearTimers,
+    triggerEnterLogin,
+    triggerReturnToRoom,
+    notifyTurnPushReady,
+  } = useLoginChoreography({
+    exiting,
+    authSucceeded,
+    isStaticMode,
+    isPortraitMobile,
+    seenInSession,
+    variant,
+    loading,
+    token,
+    error,
+    onAppendTokenChar: handleAppendTokenChar,
+    onBackspaceToken: handleBackspaceToken,
+    tokenInputRef,
+    nodeUrlInputRef,
+    focusTokenInput,
+    progressRef: rig.progressRef,
+    animateTo: rig.animateTo,
+    snapTo: rig.snapTo,
+  });
 
   useEffect(() => {
     const onResize = () => {
@@ -140,20 +142,21 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     };
   }, [exiting]);
 
+  // Preload crisp 2560x1440 layered assets in background for stutter-free video -> static crossfade
   useEffect(() => {
-    if (exiting || prefersReducedMotion || isPortraitMobile) return;
+    if (exiting || isStaticMode || isPortraitMobile) return;
     let cancelled = false;
     Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
       .then(() => {
-        if (!cancelled) setAssetStatus('ready');
+        if (!cancelled) setLayersReady(true);
       })
       .catch(() => {
-        if (!cancelled) setAssetStatus('failed');
+        // Poster remains underneath even if an optional layer fails
       });
     return () => {
       cancelled = true;
     };
-  }, [exiting, isPortraitMobile, prefersReducedMotion]);
+  }, [exiting, isPortraitMobile, isStaticMode]);
 
   const finishAuthSuccess = useCallback(() => {
     clearTimers();
@@ -208,32 +211,25 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-  const stageStyle: CSSProperties = isPortraitMobile
-    ? { width: `${portrait.stageWidth}px`, height: `${portrait.stageHeight}px` }
-    : { width: `${landscape.stageWidth}px`, height: `${landscape.stageHeight}px` };
+  const stageStyle: CSSProperties = {
+    width: `${layout.stageWidth}px`,
+    height: `${layout.stageHeight}px`,
+    transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
+  };
 
-  const { isLit, isTurned, isZoomed, screenGlowLit, ambientDriftActive } = deriveLoginStageFlags(
-    effectivePhase,
-    isStaticMode
-  );
+  const { showTurnVideo, showVideoLayer, isZoomed, screenGlowActive, canClickScreen } =
+    deriveLoginStageFlags(effectivePhase, isStaticMode);
 
   const posterUrl = isPortraitMobile ? LOGIN_ASSET_URLS.poster9x16 : LOGIN_ASSET_URLS.poster16x9;
-  const activeScreenRect = isPortraitMobile ? SCREEN_RECT_9X16 : SCREEN_RECT_16X9;
-  const canClickCrt =
-    !isStaticMode &&
-    (effectivePhase === 'ambient' || effectivePhase === 'light' || effectivePhase === 'returning');
 
   return (
     <div
-      data-login-scene="plan-a"
+      data-login-scene="v9"
       data-login-phase={effectivePhase}
       data-login-variant={variant}
       data-login-orientation={isPortraitMobile ? 'portrait' : 'landscape'}
-      data-login-live-ready={liveReady ? 'true' : 'false'}
-      data-login-asset-status={assetStatus}
-      data-login-kuku-media={useKukuVideo ? 'video' : 'static'}
-      data-login-koukou-media={useKoukouVideo ? 'video' : 'static'}
-      data-glow-blend="screen"
+      data-login-static-mode={isStaticMode ? 'true' : 'false'}
+      data-login-webm={webmSupported ? 'supported' : 'unsupported'}
       data-handover={exiting ? 'exiting' : undefined}
       onClick={() => {
         if (effectivePhase === 'ready' && !isStaticMode && !loading && !authSucceeded) {
@@ -249,84 +245,82 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
           data-phase={effectivePhase}
           data-variant={variant}
           data-orientation={isPortraitMobile ? 'portrait' : 'landscape'}
+          data-camera-moving={rig.cameraMoving ? 'true' : undefined}
           data-instant={isInstant ? 'true' : undefined}
           className="login-stage-canvas"
           style={stageStyle}
         >
           <LoginStageLayers
+            layout={layout}
+            phase={effectivePhase}
             posterUrl={posterUrl}
             posterFailed={posterFailed}
             onPosterError={() => setPosterFailed(true)}
             isStaticMode={isStaticMode}
-            liveReady={liveReady}
-            isLit={isLit}
-            screenGlowLit={screenGlowLit}
-            isTurned={isTurned}
-            ambientDriftActive={ambientDriftActive}
-            cameraMoving={rig.cameraMoving}
-            veilInstant={isInstant || variant === 'short'}
-            canClickCrt={canClickCrt}
-            onClickCrt={triggerEnterLogin}
-            useKukuVideo={useKukuVideo}
-            useKoukouVideo={useKoukouVideo}
-            onKukuVideoError={() => setKukuVideoFailed(true)}
-            onKoukouVideoError={() => setKoukouVideoFailed(true)}
-            crtPlaneRef={rig.crtPlaneRef}
-            dustPlaneRef={rig.dustPlaneRef}
-            midPlaneRef={rig.midPlaneRef}
-            fgPlaneRef={rig.fgPlaneRef}
-            terminalSlot={
-              <LoginTerminalScreen
-                rect={activeScreenRect}
-                phase={effectivePhase}
-                instant={isInstant}
-                token={token}
-                onTokenChange={(next) => {
-                  bumpIdleActivity();
-                  if (
-                    effectivePhase === 'dark' ||
-                    effectivePhase === 'light' ||
-                    effectivePhase === 'ambient' ||
-                    effectivePhase === 'returning'
-                  ) {
-                    triggerEnterLogin();
-                  }
-                  setToken(next);
-                  if (error) setError('');
-                }}
-                baseUrl={baseUrl}
-                onBaseUrlChange={(next) => {
-                  bumpIdleActivity();
-                  setBaseUrl(next);
-                }}
-                showAdvanced={showAdvanced}
-                onToggleAdvanced={() => {
-                  bumpIdleActivity();
-                  setShowAdvanced((v) => !v);
-                }}
-                loading={loading}
-                error={error}
-                errorSeq={errorSeq}
-                passkeyEnabled={passkeyEnabled}
-                isLocalDev={isLocalDev}
-                tokenInputRef={tokenInputRef}
-                nodeUrlInputRef={nodeUrlInputRef}
-                onUserActivity={bumpIdleActivity}
-                onSubmit={handleSubmit}
-                onPasskey={() => void handlePasskey()}
-              />
-            }
+            isPortraitMobile={isPortraitMobile}
+            layersReady={layersReady}
+            showVideoLayer={showVideoLayer}
+            showTurnVideo={showTurnVideo}
+            screenGlowActive={screenGlowActive}
+            canClickScreen={canClickScreen}
+            onClickScreen={triggerEnterLogin}
+            onTurnPushReady={notifyTurnPushReady}
+            onVideoError={() => setVideoFailed(true)}
+            kukuLayerRef={rig.kukuLayerRef}
+            screenGlowRef={rig.screenGlowRef}
           />
         </div>
       </div>
 
-      {/* Subtle 2% neutral film grain + camera-coupled vignette */}
-      <div aria-hidden="true" className="login-film-grain" />
+      {/* Perspective-mapped fullscreen terminal plane (matrix3d homography -> identity at p=1) */}
+      <div
+        ref={rig.terminalPlaneRef}
+        data-login-terminal-plane="true"
+        data-static-mode={isStaticMode ? 'true' : undefined}
+        data-camera-moving={rig.cameraMoving ? 'true' : undefined}
+        className="login-terminal-plane"
+      >
+        <LoginTerminalScreen
+          phase={effectivePhase}
+          instant={isInstant}
+          isStaticMode={isStaticMode}
+          token={token}
+          onTokenChange={(next) => {
+            bumpIdleActivity();
+            if (effectivePhase === 'ambient' || effectivePhase === 'returning') {
+              triggerEnterLogin();
+            }
+            setToken(next);
+            if (error) setError('');
+          }}
+          baseUrl={baseUrl}
+          onBaseUrlChange={(next) => {
+            bumpIdleActivity();
+            setBaseUrl(next);
+          }}
+          showAdvanced={showAdvanced}
+          onToggleAdvanced={() => {
+            bumpIdleActivity();
+            setShowAdvanced((v) => !v);
+          }}
+          loading={loading}
+          error={error}
+          errorSeq={errorSeq}
+          passkeyEnabled={passkeyEnabled}
+          isLocalDev={isLocalDev}
+          tokenInputRef={tokenInputRef}
+          nodeUrlInputRef={nodeUrlInputRef}
+          onUserActivity={bumpIdleActivity}
+          onSubmit={handleSubmit}
+          onPasskey={() => void handlePasskey()}
+        />
+      </div>
+
+      {/* Subtle room-edge vignette (camera-coupled) */}
       <div
         ref={rig.vignetteRef}
         aria-hidden="true"
         data-zoomed={isZoomed ? 'true' : 'false'}
-        data-camera-moving={rig.cameraMoving ? 'true' : undefined}
         className="login-vignette"
       />
     </div>

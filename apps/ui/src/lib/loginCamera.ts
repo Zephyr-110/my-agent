@@ -1,78 +1,80 @@
-import type { StageCameraLayout } from './loginScene';
+import type { Point2D, Quad2D, StageCameraLayout } from './loginScene';
 
 /**
- * Revised Plan A cinema timings (2026-12-10):
- * - Slower, deliberate pacing: 400ms character turn crossfade -> 300ms pause beat -> 2800ms over-shoulder push-in
- * - Smooth reverse pull-back (2400ms, never snaps), 30s idle drift-back preserving typed token
- * - Same-session revisit short cut stays strictly <= 1000ms (880ms total)
+ * v9 animated login timings:
+ * - Ambient loop: 10s VP9 with 0.6s dual-video crossfade covering loop seam
+ * - Trigger: 120ms crossfade into turn_segment.webm -> push-in starts at ~4.5s (after paw touch)
+ * - Push-in dolly: 2.8s with signature cubic-bezier(0.16, 1, 0.3, 1)
+ * - Return dolly: 2.4s smooth reverse, 30s idle auto-return preserving password
+ * - Same-session revisit: <= 1.0s short cut straight into fullscreen terminal
  */
 export const LOGIN_TIMINGS = {
-  lightStartMs: 50,
-  lightDurationMs: 950,
-  turnFadeMs: 400,
-  turnPauseMs: 300,
+  ambientLoopFallbackSec: 10.0,
+  ambientCrossfadeSec: 0.6,
+  turnCrossfadeMs: 120,
+  turnPushTriggerSec: 4.5,
+  turnPushFallbackMs: 4700,
+  videoToStaticCrossfadeMs: 240,
   pushDurationMs: 2800,
   pullDurationMs: 2400,
-  returnTurnBeatMs: 160,
-  bootDurationMs: 420,
-  shortTurnMs: 120,
-  shortZoomMs: 640,
-  shortReadyMs: 880,
+  bootDurationMs: 320,
+  shortZoomMs: 740,
+  shortReadyMs: 920,
   idleDriftMs: 30_000,
 } as const;
 
-export const DEPTH_MULTIPLIERS = {
-  crtLanding: 1.0,
-  lampDust: 1.08,
-  midKoukou: 1.2,
-  fgKuku: 1.52,
-} as const;
+export type Matrix3d16 = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
 
-export interface PlaneTransform {
+export interface SceneTransform {
+  tx: number;
+  ty: number;
+  scale: number;
+}
+
+export interface ForegroundSlideTransform {
   tx: number;
   ty: number;
   scale: number;
   opacity: number;
 }
 
-export interface OverShoulderCameraFrame {
+export interface GlowTransform {
+  scale: number;
+  opacity: number;
+}
+
+export interface DollyCameraFrame {
   rawT: number;
   easedP: number;
-  crt: PlaneTransform;
-  dust: PlaneTransform;
-  mid: PlaneTransform;
-  fg: PlaneTransform;
+  straightenWeight: number;
+  scene: SceneTransform;
+  kuku: ForegroundSlideTransform;
+  screenGlow: GlowTransform;
+  terminalQuad: Quad2D;
+  terminalMatrix3d: Matrix3d16;
+  terminalIsIdentity: boolean;
+  terminalOpacity: number;
   vignetteOpacity: number;
 }
 
-export interface LampDustParticle {
-  readonly id: number;
-  readonly leftPct: number;
-  readonly topPct: number;
-  readonly sizePx: number;
-  readonly durationSec: number;
-  readonly delaySec: number;
-  readonly dxPx: number;
-  readonly dyPx: number;
-  readonly peakOpacity: number;
-}
-
-/**
- * 10 restrained warm dust motes strictly bound inside the left table-lamp glow cone
- * (x: 16.5%..32.5%, y: 40%..68% on 2560x1440 stage — zero decorative room-wide snow).
- */
-export const LAMP_DUST_PARTICLES: readonly LampDustParticle[] = [
-  { id: 1, leftPct: 18.2, topPct: 58.0, sizePx: 2.5, durationSec: 13.5, delaySec: -2.1, dxPx: 10, dyPx: -26, peakOpacity: 0.30 },
-  { id: 2, leftPct: 21.4, topPct: 48.5, sizePx: 3.0, durationSec: 16.2, delaySec: -7.4, dxPx: -8, dyPx: -30, peakOpacity: 0.26 },
-  { id: 3, leftPct: 24.1, topPct: 62.0, sizePx: 2.0, durationSec: 11.8, delaySec: -4.8, dxPx: 12, dyPx: -22, peakOpacity: 0.32 },
-  { id: 4, leftPct: 26.8, topPct: 51.0, sizePx: 3.5, durationSec: 18.4, delaySec: -11.0, dxPx: -11, dyPx: -28, peakOpacity: 0.24 },
-  { id: 5, leftPct: 29.3, topPct: 57.5, sizePx: 2.5, durationSec: 14.6, delaySec: -6.2, dxPx: 9, dyPx: -24, peakOpacity: 0.28 },
-  { id: 6, leftPct: 20.0, topPct: 65.5, sizePx: 2.0, durationSec: 12.9, delaySec: -9.5, dxPx: 7, dyPx: -25, peakOpacity: 0.25 },
-  { id: 7, leftPct: 23.2, topPct: 44.0, sizePx: 2.5, durationSec: 15.7, delaySec: -1.3, dxPx: -6, dyPx: -20, peakOpacity: 0.31 },
-  { id: 8, leftPct: 27.9, topPct: 64.0, sizePx: 3.0, durationSec: 17.1, delaySec: -13.2, dxPx: -9, dyPx: -29, peakOpacity: 0.22 },
-  { id: 9, leftPct: 31.2, topPct: 49.5, sizePx: 2.0, durationSec: 13.2, delaySec: -5.5, dxPx: 8, dyPx: -21, peakOpacity: 0.24 },
-  { id: 10, leftPct: 25.4, topPct: 55.5, sizePx: 2.8, durationSec: 19.0, delaySec: -8.7, dxPx: 6, dyPx: -32, peakOpacity: 0.29 },
-];
+const IDENTITY_MATRIX3D: Matrix3d16 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 function evalCubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
   const clamped = Math.max(0, Math.min(1, t));
@@ -87,101 +89,218 @@ function evalCubicBezier(t: number, x1: number, y1: number, x2: number, y2: numb
     ((3 * y1 - 3 * y2 + 1) * u + (3 * y2 - 6 * y1)) * u * u + 3 * y1 * u;
 
   let u = clamped;
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 8; i += 1) {
     const err = sampleX(u) - clamped;
-    if (Math.abs(err) < 1e-6) break;
+    if (Math.abs(err) < 1e-7) break;
     const d = sampleDX(u);
-    if (Math.abs(d) < 1e-6) break;
+    if (Math.abs(d) < 1e-7) break;
     u -= err / d;
   }
   u = Math.max(0, Math.min(1, u));
   return sampleY(u);
 }
 
-/**
- * Push-in easing: slow deliberate start, brisk mid acceleration passing Kuku's shoulder,
- * gentle ~1.1% overshoot settle before landing dead-on at 1.000.
- */
-export function easeOverShoulder(t: number): number {
-  return evalCubicBezier(t, 0.46, 0.02, 0.24, 1.062);
+/** Signature easing required by v9 spec: cubic-bezier(0.16, 1, 0.3, 1). */
+export function easeSignature(t: number): number {
+  return evalCubicBezier(t, 0.16, 1, 0.3, 1);
 }
 
 /**
- * Pull-back easing: smooth decelerated glide back to full room view without overshoot.
+ * Exact closed-form 2D projective homography mapping rectangle (0,0)-(srcW,srcH)
+ * onto destination quadrilateral (tl, tr, br, bl), returned in CSS column-major matrix3d order.
+ * Must be paired with `transform-origin: 0 0`.
  */
-export function easeReturnCamera(t: number): number {
-  return evalCubicBezier(t, 0.26, 0.06, 0.2, 1.0);
+export function computeHomographyMatrix3d(
+  srcWidth: number,
+  srcHeight: number,
+  dst: Quad2D
+): Matrix3d16 {
+  const w = Math.max(1, srcWidth);
+  const h = Math.max(1, srcHeight);
+
+  const x0 = dst.tl.x;
+  const y0 = dst.tl.y;
+  const x1 = dst.tr.x;
+  const y1 = dst.tr.y;
+  const x2 = dst.br.x;
+  const y2 = dst.br.y;
+  const x3 = dst.bl.x;
+  const y3 = dst.bl.y;
+
+  const dx1 = x1 - x2;
+  const dy1 = y1 - y2;
+  const dx2 = x3 - x2;
+  const dy2 = y3 - y2;
+  const sx = x0 - x1 + x2 - x3;
+  const sy = y0 - y1 + y2 - y3;
+
+  let aU: number;
+  let bU: number;
+  let dU: number;
+  let eU: number;
+  let gU: number;
+  let hU: number;
+
+  if (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) {
+    // Affine / rectangular case (including fullscreen straightened endpoint)
+    gU = 0;
+    hU = 0;
+    aU = x1 - x0;
+    bU = x3 - x0;
+    dU = y1 - y0;
+    eU = y3 - y0;
+  } else {
+    const det = dx1 * dy2 - dx2 * dy1;
+    if (Math.abs(det) < 1e-9) {
+      return IDENTITY_MATRIX3D;
+    }
+    gU = (sx * dy2 - sy * dx2) / det;
+    hU = (dx1 * sy - dy1 * sx) / det;
+    aU = x1 - x0 + gU * x1;
+    bU = x3 - x0 + hU * x3;
+    dU = y1 - y0 + gU * y1;
+    eU = y3 - y0 + hU * y3;
+  }
+
+  const a = aU / w;
+  const b = bU / h;
+  const c = x0;
+  const d = dU / w;
+  const e = eU / h;
+  const f = y0;
+  const g = gU / w;
+  const hh = hU / h;
+
+  // CSS matrix3d is column-major: col1(a,d,0,g), col2(b,e,0,h), col3(0,0,1,0), col4(c,f,0,1)
+  return [a, d, 0, g, b, e, 0, hh, 0, 0, 1, 0, c, f, 0, 1];
+}
+
+/** Projects a source point (x, y) through a column-major CSS matrix3d for geometric verification. */
+export function applyHomographyPoint(m: Matrix3d16, x: number, y: number): Point2D {
+  const px = m[0] * x + m[4] * y + m[12];
+  const py = m[1] * x + m[5] * y + m[13];
+  const pw = m[3] * x + m[7] * y + m[15];
+  return { x: px / pw, y: py / pw };
+}
+
+export function formatMatrix3d(m: Matrix3d16): string {
+  return `matrix3d(${m.map((v) => (Math.abs(v) < 1e-10 ? '0' : Number(v.toFixed(8)))).join(',')})`;
+}
+
+export function formatSceneTransform(scene: SceneTransform): string {
+  return `translate3d(${scene.tx.toFixed(2)}px, ${scene.ty.toFixed(2)}px, 0) scale(${scene.scale.toFixed(5)})`;
+}
+
+export function formatForegroundTransform(fg: ForegroundSlideTransform): string {
+  return `translate3d(${fg.tx.toFixed(2)}px, ${fg.ty.toFixed(2)}px, 0) scale(${fg.scale.toFixed(5)})`;
+}
+
+function lerpPoint(a: Point2D, b: Point2D, t: number): Point2D {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  };
 }
 
 /**
- * Evaluates multi-depth over-the-shoulder camera transforms at normalized progress `rawT` in [0, 1].
- * - `rawT = 0`: full-room ambient view (all planes at identity 0px / scale 1).
- * - `0 < rawT < 1`: camera curves slightly right around Kuku's right shoulder (`arcShiftX < 0`),
- *   Kuku (foreground, 1.52x) looms largest and sweeps left-down out of frame past the viewer's shoulder;
- *   Koukou (midground, 1.20x) sweeps left with natural depth parallax; CRT landing plane (1.00x)
- *   arcs smoothly into dead-center framing.
- * - `rawT = 1`: exact landing (`crt` = zoomTx, zoomTy, zoomScale — 0.000px drift from frozen CRT rect).
+ * Evaluates a single frame of the v9 dolly push-in / pull-back transition at rawT in [0, 1].
+ * - `rawT = 0`: unzoomed room, terminal mapped tightly onto the slanted CRT quadrilateral.
+ * - `0 < rawT < 1`: scene scales up & centers around screen quad center; Kuku glides right
+ *   out of frame; fx_screen_glow expands synchronously; terminal homography gradually straightens.
+ * - `rawT = 1`: exact fullscreen terminal with zero perspective (`terminalIsIdentity = true`).
  */
-export function evaluateOverShoulderFrame(
+export function evaluateDollyFrame(
   rawT: number,
   layout: StageCameraLayout,
   direction: 'push' | 'pull' | 'static' = 'push'
-): OverShoulderCameraFrame {
+): DollyCameraFrame {
   const clampedT = Math.max(0, Math.min(1, rawT));
   const easedP =
     direction === 'static'
       ? clampedT
       : direction === 'push'
-        ? easeOverShoulder(clampedT)
-        : 1 - easeReturnCamera(1 - clampedT);
+        ? easeSignature(clampedT)
+        : 1 - easeSignature(1 - clampedT);
 
-  // Smooth lateral & subtle vertical arc strictly 0 at endpoints (rawT=0 and rawT=1)
-  const arcSine = Math.sin(Math.PI * clampedT);
-  const arcX = -layout.stageWidth * 0.046 * Math.pow(arcSine, 1.25) + 0;
-  const arcY = layout.stageHeight * 0.013 * Math.pow(arcSine, 1.4) + 0;
+  const sceneScale = 1 + (layout.sceneZoomScale - 1) * easedP;
+  const sceneTx = layout.zoomTx * easedP + 0;
+  const sceneTy = layout.zoomTy * easedP + 0;
 
-  const deltaScale = layout.zoomScale - 1;
-  const clampedP = Math.max(0, easedP);
+  // Kuku sits to the right of the monitor: apply local rightward foreground parallax + fade
+  const kukuTx = layout.isPortrait ? 0 : layout.stageWidth * 0.14 * Math.pow(easedP, 0.85);
+  const kukuTy = layout.isPortrait ? 0 : layout.stageHeight * 0.025 * easedP;
+  const kukuScale = layout.isPortrait ? 1 : 1 + 0.16 * easedP;
+  const kukuOpacity =
+    easedP <= 0.42 ? 1 : Math.max(0, 1 - (easedP - 0.42) / 0.42);
 
-  const crt: PlaneTransform = {
-    tx: layout.zoomTx * easedP + arcX + 0,
-    ty: layout.zoomTy * easedP + arcY + 0,
-    scale: 1 + deltaScale * DEPTH_MULTIPLIERS.crtLanding * easedP,
-    opacity: 1,
+  // fx_screen_glow expands synchronously around screen center during push-in to mask perspective seams
+  const glowBloom = Math.sin(Math.PI * easedP);
+  const screenGlow: GlowTransform = {
+    scale: 1 + 0.52 * easedP,
+    opacity: Math.min(1, 0.72 + 0.28 * glowBloom + 0.1 * easedP) * (1 - 0.85 * Math.pow(easedP, 5)),
   };
 
-  const dust: PlaneTransform = {
-    tx: layout.zoomTx * easedP + arcX * 1.12 + 0,
-    ty: layout.zoomTy * easedP + arcY * 1.08 + 0,
-    scale: 1 + deltaScale * DEPTH_MULTIPLIERS.lampDust * easedP,
-    opacity: clampedT < 0.78 ? 1 : Math.max(0, 1 - (clampedT - 0.78) / 0.22),
+  // Compute where the oblique CRT screen corners sit in viewport space under scene transform
+  const projectSceneCorner = (cornerStage: Point2D): Point2D => ({
+    x:
+      layout.originViewportPx.x +
+      sceneTx +
+      sceneScale * (cornerStage.x - layout.originStagePx.x),
+    y:
+      layout.originViewportPx.y +
+      sceneTy +
+      sceneScale * (cornerStage.y - layout.originStagePx.y),
+  });
+
+  const sceneQuadVp: Quad2D = {
+    tl: projectSceneCorner(layout.quadStagePx.tl),
+    tr: projectSceneCorner(layout.quadStagePx.tr),
+    br: projectSceneCorner(layout.quadStagePx.br),
+    bl: projectSceneCorner(layout.quadStagePx.bl),
   };
 
-  const mid: PlaneTransform = {
-    tx: layout.zoomTx * easedP + arcX * 1.32 - layout.stageWidth * 0.055 * clampedP + 0,
-    ty: layout.zoomTy * easedP + arcY * 1.22 + layout.stageHeight * 0.032 * clampedP + 0,
-    scale: 1 + deltaScale * DEPTH_MULTIPLIERS.midKoukou * easedP,
-    opacity: clampedT < 0.72 ? 1 : Math.max(0, 1 - (clampedT - 0.72) / 0.24),
+  const fullRect: Quad2D = {
+    tl: { x: 0, y: 0 },
+    tr: { x: layout.viewportWidth, y: 0 },
+    br: { x: layout.viewportWidth, y: layout.viewportHeight },
+    bl: { x: 0, y: layout.viewportHeight },
   };
 
-  const fg: PlaneTransform = {
-    tx: layout.zoomTx * easedP + arcX * 1.72 - layout.stageWidth * 0.27 * Math.pow(clampedP, 0.92) + 0,
-    ty: layout.zoomTy * easedP + arcY * 1.48 + layout.stageHeight * 0.23 * Math.pow(clampedP, 0.95) + 0,
-    scale: 1 + deltaScale * DEPTH_MULTIPLIERS.fgKuku * easedP,
-    opacity: clampedT < 0.68 ? 1 : Math.max(0, 1 - (clampedT - 0.68) / 0.26),
-  };
+  // Gradual perspective straightening: locked to slanted CRT early, reaching zero perspective at p=1
+  const straightenWeight = Math.pow(easedP, 1.4);
+  const terminalIsIdentity = easedP >= 0.9995;
+
+  const terminalQuad: Quad2D = terminalIsIdentity
+    ? fullRect
+    : {
+        tl: lerpPoint(sceneQuadVp.tl, fullRect.tl, straightenWeight),
+        tr: lerpPoint(sceneQuadVp.tr, fullRect.tr, straightenWeight),
+        br: lerpPoint(sceneQuadVp.br, fullRect.br, straightenWeight),
+        bl: lerpPoint(sceneQuadVp.bl, fullRect.bl, straightenWeight),
+      };
+
+  const terminalMatrix3d = terminalIsIdentity
+    ? IDENTITY_MATRIX3D
+    : computeHomographyMatrix3d(layout.viewportWidth, layout.viewportHeight, terminalQuad);
+
+  // Terminal surface wakes up quickly as push-in begins and recedes cleanly on reverse pull
+  const terminalOpacity = terminalIsIdentity
+    ? 1
+    : Math.max(0, Math.min(1, easedP / 0.22));
+
+  const vignetteOpacity = 0.36 - 0.18 * easedP;
 
   return {
     rawT: clampedT,
     easedP,
-    crt,
-    dust,
-    mid,
-    fg,
-    vignetteOpacity: 0.24 + 0.76 * Math.min(1, clampedP),
+    straightenWeight,
+    scene: { tx: sceneTx, ty: sceneTy, scale: sceneScale },
+    kuku: { tx: kukuTx, ty: kukuTy, scale: kukuScale, opacity: kukuOpacity },
+    screenGlow,
+    terminalQuad,
+    terminalMatrix3d,
+    terminalIsIdentity,
+    terminalOpacity,
+    vignetteOpacity,
   };
-}
-
-export function formatPlaneTransform(plane: PlaneTransform): string {
-  return `translate3d(${plane.tx.toFixed(2)}px, ${plane.ty.toFixed(2)}px, 0) scale(${plane.scale.toFixed(5)})`;
 }

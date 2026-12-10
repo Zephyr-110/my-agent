@@ -1,315 +1,346 @@
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef } from 'react';
-import { LAMP_DUST_PARTICLES } from '../../lib/loginCamera';
-import { LOGIN_ASSET_URLS, SCREEN_RECT_16X9 } from '../../lib/loginScene';
+import { type CSSProperties, type RefObject, useEffect, useRef } from 'react';
+import { LOGIN_TIMINGS } from '../../lib/loginCamera';
+import {
+  computeQuadClipPath,
+  LOGIN_ASSET_URLS,
+  type LoginScenePhase,
+  type StageCameraLayout,
+} from '../../lib/loginScene';
 
 interface LoginStageLayersProps {
+  layout: StageCameraLayout;
+  phase: LoginScenePhase;
   posterUrl: string;
   posterFailed: boolean;
   onPosterError: () => void;
   isStaticMode: boolean;
-  liveReady: boolean;
-  isLit: boolean;
-  screenGlowLit: boolean;
-  isTurned: boolean;
-  ambientDriftActive: boolean;
-  cameraMoving: boolean;
-  veilInstant: boolean;
-  canClickCrt: boolean;
-  onClickCrt: () => void;
-  useKukuVideo: boolean;
-  useKoukouVideo: boolean;
-  onKukuVideoError: () => void;
-  onKoukouVideoError: () => void;
-  crtPlaneRef: RefObject<HTMLDivElement | null>;
-  dustPlaneRef: RefObject<HTMLDivElement | null>;
-  midPlaneRef: RefObject<HTMLDivElement | null>;
-  fgPlaneRef: RefObject<HTMLDivElement | null>;
-  terminalSlot: ReactNode;
+  isPortraitMobile: boolean;
+  layersReady: boolean;
+  showVideoLayer: boolean;
+  showTurnVideo: boolean;
+  screenGlowActive: boolean;
+  canClickScreen: boolean;
+  onClickScreen: () => void;
+  onTurnPushReady: () => void;
+  onVideoError: () => void;
+  kukuLayerRef: RefObject<HTMLImageElement | null>;
+  screenGlowRef: RefObject<HTMLDivElement | null>;
 }
 
 /**
- * 4-plane diorama stage inside `.login-stage-canvas`:
- * 1) CRT Landing Plane (1.00x): L1 room, L2 lamp breath (8.2s), L3 CRT flicker (4.7s),
- *    interactive CRT hotspot, and embedded `LoginTerminalScreen` locked 1:1 in the exact same plane.
- * 2) Lamp-Cone Dust Plane (1.08x): 10 restrained warm motes bound inside the table-lamp light cone.
- * 3) Midground Plane (1.20x): L6 Koukou VP9+alpha loop (hiding v1 L6b yarn, zero CSS sway)
- *    or v1 static fallback (L6 + counter-period L6b yarn), crossfading 400ms to L7 look frame.
- * 4) Foreground Plane (1.52x): L4 Kuku v3 VP9+alpha typing loop (zero CSS breathing)
- *    or v1 static fallback (dual-period breathing), crossfading 400ms to L5 v3 turn frame.
+ * v9 login stage layers rendered inside `.login-stage-canvas` (origin pinned to screen quad center):
+ * 1. Base poster (`poster_16x9.webp` or `poster_9x16.webp`) for instant first paint & portrait/static modes.
+ * 2. Crisp 2560x1440 static layers (`1_room_bg`, `fx_lamp_glow`, `2_midground`, `fx_screen_glow`,
+ *    `5_koukou_yarn`, `4_kuku_turn`) revealed via crossfade the instant push-in begins.
+ * 3. Landscape video deck: dual `<video>` seamless 0.6s crossfade loop on `ambient_loop.webm` +
+ *    `turn_segment.webm` (120ms crossfade on trigger, hands off to dolly push-in at ~4.5s) +
+ *    bottom-right corner vignette covering faint watermark without cropping Koukou.
+ * 4. Exact slanted quadrilateral click hit-zone (`clip-path: polygon(...)`).
  */
 export function LoginStageLayers({
+  layout,
+  phase,
   posterUrl,
   posterFailed,
   onPosterError,
   isStaticMode,
-  liveReady,
-  isLit,
-  screenGlowLit,
-  isTurned,
-  ambientDriftActive,
-  cameraMoving,
-  veilInstant,
-  canClickCrt,
-  onClickCrt,
-  useKukuVideo,
-  useKoukouVideo,
-  onKukuVideoError,
-  onKoukouVideoError,
-  crtPlaneRef,
-  dustPlaneRef,
-  midPlaneRef,
-  fgPlaneRef,
-  terminalSlot,
+  isPortraitMobile,
+  layersReady,
+  showVideoLayer,
+  showTurnVideo,
+  screenGlowActive,
+  canClickScreen,
+  onClickScreen,
+  onTurnPushReady,
+  onVideoError,
+  kukuLayerRef,
+  screenGlowRef,
 }: LoginStageLayersProps) {
-  const kukuVideoRef = useRef<HTMLVideoElement>(null);
-  const koukouVideoRef = useRef<HTMLVideoElement>(null);
+  const ambientARef = useRef<HTMLVideoElement>(null);
+  const ambientBRef = useRef<HTMLVideoElement>(null);
+  const turnVideoRef = useRef<HTMLVideoElement>(null);
+  const activeAmbientIdxRef = useRef<0 | 1>(0);
+  const turnTriggeredRef = useRef(false);
 
-  // Play VP9 character loops while idle in room; pause cleanly after 400ms turn crossfade completes
+  const useDesktopVideo = !isStaticMode && !isPortraitMobile;
+
+  // Dual-video 0.6s seamless crossfade loop for ambient_loop.webm
   useEffect(() => {
-    if (isStaticMode) return;
-    const videos = [kukuVideoRef.current, koukouVideoRef.current].filter(
-      (el): el is HTMLVideoElement => Boolean(el)
-    );
-    if (videos.length === 0) return;
+    if (!useDesktopVideo) return;
+    const vidA = ambientARef.current;
+    const vidB = ambientBRef.current;
+    if (!vidA || !vidB) return;
 
-    if (!isTurned) {
-      for (const v of videos) {
-        void v.play().catch(() => {});
-      }
-      return;
+    const videos: [HTMLVideoElement, HTMLVideoElement] = [vidA, vidB];
+    const shouldPlayAmbient = phase === 'ambient' || phase === 'returning';
+
+    if (!shouldPlayAmbient) {
+      // Delay pausing slightly during turn crossfade so the 120ms handoff stays live
+      const delayMs = phase === 'turn' ? LOGIN_TIMINGS.turnCrossfadeMs + 60 : 280;
+      const pauseTimer = window.setTimeout(() => {
+        vidA.pause();
+        vidB.pause();
+      }, delayMs);
+      return () => window.clearTimeout(pauseTimer);
     }
 
-    const pauseTimer = window.setTimeout(() => {
-      for (const v of videos) v.pause();
-    }, 440);
-    return () => window.clearTimeout(pauseTimer);
-  }, [isStaticMode, isTurned, useKukuVideo, useKoukouVideo]);
+    const activeIdx = activeAmbientIdxRef.current;
+    const standbyIdx: 0 | 1 = activeIdx === 0 ? 1 : 0;
+    const active = videos[activeIdx];
+    const standby = videos[standbyIdx];
 
-  const movingAttr = cameraMoving ? 'true' : undefined;
-  const driftAttr = ambientDriftActive ? 'true' : 'false';
+    active.style.zIndex = '1';
+    active.style.opacity = '1';
+    standby.style.zIndex = '2';
+    standby.style.opacity = '0';
+    standby.pause();
+    if (standby.readyState >= 1) {
+      try {
+        standby.currentTime = 0;
+      } catch {
+        // Ignore seek before metadata ready
+      }
+    }
+
+    void active.play().catch(() => {});
+
+    let rafId = 0;
+    const tick = () => {
+      const curIdx = activeAmbientIdxRef.current;
+      const nextIdx: 0 | 1 = curIdx === 0 ? 1 : 0;
+      const cur = videos[curIdx];
+      const next = videos[nextIdx];
+
+      const dur =
+        Number.isFinite(cur.duration) && cur.duration > 1.2
+          ? cur.duration
+          : LOGIN_TIMINGS.ambientLoopFallbackSec;
+      const fadeSec = LOGIN_TIMINGS.ambientCrossfadeSec;
+      const remaining = dur - cur.currentTime;
+
+      if (remaining <= fadeSec) {
+        if (next.paused) {
+          try {
+            next.currentTime = 0;
+          } catch {
+            // Ignore seek failure
+          }
+          void next.play().catch(() => {});
+        }
+        const alpha = Math.max(0, Math.min(1, 1 - remaining / fadeSec));
+        next.style.zIndex = '2';
+        next.style.opacity = alpha.toFixed(3);
+      } else if (next.style.opacity !== '0') {
+        next.style.opacity = '0';
+      }
+
+      if (cur.ended || remaining <= 0.04) {
+        // Promote incoming video to active underneath; reset outgoing to standby
+        activeAmbientIdxRef.current = nextIdx;
+        next.style.zIndex = '1';
+        next.style.opacity = '1';
+        cur.pause();
+        try {
+          cur.currentTime = 0;
+        } catch {
+          // Ignore seek failure
+        }
+        cur.style.zIndex = '2';
+        cur.style.opacity = '0';
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [phase, useDesktopVideo]);
+
+  // Turn segment video: 120ms fade-in on trigger, hand off to dolly push-in at ~4.5s (after paw touch)
+  useEffect(() => {
+    if (!useDesktopVideo) return;
+    const turnEl = turnVideoRef.current;
+    if (!turnEl) return;
+
+    if (phase !== 'turn') {
+      turnTriggeredRef.current = false;
+      const pauseTimer = window.setTimeout(() => {
+        turnEl.pause();
+        if (turnEl.readyState >= 1) {
+          try {
+            turnEl.currentTime = 0;
+          } catch {
+            // Ignore seek failure
+          }
+        }
+      }, LOGIN_TIMINGS.videoToStaticCrossfadeMs + 80);
+      return () => window.clearTimeout(pauseTimer);
+    }
+
+    turnTriggeredRef.current = false;
+    try {
+      turnEl.currentTime = 0;
+    } catch {
+      // Ignore seek failure before metadata
+    }
+
+    const triggerPushOnce = () => {
+      if (turnTriggeredRef.current) return;
+      turnTriggeredRef.current = true;
+      onTurnPushReady();
+    };
+
+    void turnEl.play().catch(() => {
+      // If turn video cannot play, immediately proceed to crisp layered dolly push-in
+      triggerPushOnce();
+    });
+
+    let rafId = 0;
+    const watchTurnProgress = () => {
+      if (
+        turnEl.ended ||
+        turnEl.currentTime >= LOGIN_TIMINGS.turnPushTriggerSec
+      ) {
+        triggerPushOnce();
+        return;
+      }
+      rafId = window.requestAnimationFrame(watchTurnProgress);
+    };
+    rafId = window.requestAnimationFrame(watchTurnProgress);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [onTurnPushReady, phase, useDesktopVideo]);
+
+  const originStyle: CSSProperties = {
+    transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
+  };
 
   return (
     <>
-      {/* Plane 1: CRT Landing Plane (1.00x) — Poster + Room + Lamp/CRT Glow + Embedded Terminal */}
-      <div
-        ref={crtPlaneRef}
-        data-depth-plane="crt"
-        data-camera-moving={movingAttr}
-        className="login-depth-plane login-depth-plane-crt"
-      >
-        {!posterFailed && (
-          <img
-            src={posterUrl}
-            alt=""
-            aria-hidden="true"
-            decoding="async"
-            fetchPriority="high"
-            data-live-ready={liveReady ? 'true' : 'false'}
-            onError={onPosterError}
-            className="login-layer login-poster-layer"
-          />
-        )}
+      {/* Base poster: instant first paint & portrait/static source */}
+      {!posterFailed && (
+        <img
+          src={posterUrl}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          fetchPriority="high"
+          onError={onPosterError}
+          className="login-layer login-poster-layer"
+        />
+      )}
 
+      {/* Landscape crisp 2560x1440 layered static composition (revealed smoothly on push-in) */}
+      {useDesktopVideo && (
         <div
-          data-drift-active={driftAttr}
-          className="login-drift-wrap login-drift-bg"
+          aria-hidden="true"
+          data-layers-ready={layersReady ? 'true' : 'false'}
+          className="login-static-layers"
         >
-          {!isStaticMode && (
-            <div
-              data-live-ready={liveReady ? 'true' : 'false'}
-              className="login-live-layers"
-            >
-              <img src={LOGIN_ASSET_URLS.l1Room} alt="" aria-hidden="true" className="login-layer" />
-              <img
-                src={LOGIN_ASSET_URLS.l2LampGlow}
-                alt=""
-                aria-hidden="true"
-                data-lit={isLit ? 'true' : 'false'}
-                className="login-layer login-glow-layer login-layer-lamp"
-              />
-              <img
-                src={LOGIN_ASSET_URLS.l3ScreenGlow}
-                alt=""
-                aria-hidden="true"
-                data-lit={screenGlowLit ? 'true' : 'false'}
-                className="login-layer login-glow-layer login-layer-screen-glow"
-              />
-
-              {canClickCrt && (
-                <button
-                  type="button"
-                  data-login-crt-hit="true"
-                  aria-label="点击电脑屏幕进入登录终端"
-                  title="点击电脑屏幕登录"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClickCrt();
-                  }}
-                  className="login-crt-hit-zone"
-                  style={{
-                    left: `${SCREEN_RECT_16X9.x}%`,
-                    top: `${SCREEN_RECT_16X9.y}%`,
-                    width: `${SCREEN_RECT_16X9.w}%`,
-                    height: `${SCREEN_RECT_16X9.h}%`,
-                  }}
-                />
-              )}
-            </div>
-          )}
-
-          {/* Single stable mount position so 404/static transitions never unmount or drop focus */}
-          {terminalSlot}
-        </div>
-      </div>
-
-      {!isStaticMode && (
-        <>
-          {/* Plane 2: Lamp-Cone Dust Plane (1.08x) — 10 warm motes inside lamp glow */}
-          <div
-            ref={dustPlaneRef}
-            aria-hidden="true"
-            data-depth-plane="dust"
-            data-camera-moving={movingAttr}
-            className="login-depth-plane login-depth-plane-dust"
-          >
-            <div data-live-ready={liveReady ? 'true' : 'false'} className="login-live-layers">
-              <div data-lit={isLit ? 'true' : 'false'} className="login-dust-field">
-                {LAMP_DUST_PARTICLES.map((p) => (
-                  <span
-                    key={p.id}
-                    data-login-dust-mote="true"
-                    className="login-dust-mote"
-                    style={
-                      {
-                        left: `${p.leftPct}%`,
-                        top: `${p.topPct}%`,
-                        width: `${p.sizePx}px`,
-                        height: `${p.sizePx}px`,
-                        animationDuration: `${p.durationSec}s`,
-                        animationDelay: `${p.delaySec}s`,
-                        '--dust-dx': `${p.dxPx}px`,
-                        '--dust-dy': `${p.dyPx}px`,
-                        '--dust-peak': String(p.peakOpacity),
-                      } as CSSProperties
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Plane 3: Midground Plane (1.20x) — Koukou on sofa (VP9+alpha video OR v1 static + yarn) */}
-          <div
-            ref={midPlaneRef}
-            aria-hidden="true"
-            data-depth-plane="mid"
-            data-camera-moving={movingAttr}
-            className="login-depth-plane login-depth-plane-mid"
-          >
-            <div data-live-ready={liveReady ? 'true' : 'false'} className="login-live-layers">
-              <div data-drift-active={driftAttr} className="login-drift-wrap login-drift-mid">
-                {useKoukouVideo ? (
-                  <video
-                    ref={koukouVideoRef}
-                    src={LOGIN_ASSET_URLS.l6KoukouPlayVideo}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="auto"
-                    data-login-video="koukou"
-                    data-turned={isTurned ? 'true' : 'false'}
-                    onError={onKoukouVideoError}
-                    className="login-layer login-char-layer login-layer-koukou-play"
-                  />
-                ) : (
-                  <>
-                    <img
-                      src={LOGIN_ASSET_URLS.l6KoukouPlay}
-                      alt=""
-                      data-static-fallback="true"
-                      data-turned={isTurned ? 'true' : 'false'}
-                      className="login-layer login-char-layer login-layer-koukou-play"
-                    />
-                    <img
-                      src={LOGIN_ASSET_URLS.l6bYarn}
-                      alt=""
-                      data-static-fallback="true"
-                      data-turned={isTurned ? 'true' : 'false'}
-                      className="login-layer login-char-layer login-layer-yarn"
-                    />
-                  </>
-                )}
-
-                <img
-                  src={LOGIN_ASSET_URLS.l7KoukouLook}
-                  alt=""
-                  data-turned={isTurned ? 'true' : 'false'}
-                  className="login-layer login-char-layer login-layer-koukou-look"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Plane 4: Foreground Plane (1.52x) — Kuku seated in front of desk (over-the-shoulder star) */}
-          <div
-            ref={fgPlaneRef}
-            aria-hidden="true"
-            data-depth-plane="fg"
-            data-camera-moving={movingAttr}
-            className="login-depth-plane login-depth-plane-fg"
-          >
-            <div data-live-ready={liveReady ? 'true' : 'false'} className="login-live-layers">
-              <div data-drift-active={driftAttr} className="login-drift-wrap login-drift-fg">
-                {useKukuVideo ? (
-                  <video
-                    ref={kukuVideoRef}
-                    src={LOGIN_ASSET_URLS.l4KukuTypingVideo}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="auto"
-                    data-login-video="kuku"
-                    data-turned={isTurned ? 'true' : 'false'}
-                    onError={onKukuVideoError}
-                    className="login-layer login-char-layer login-layer-kuku-back"
-                  />
-                ) : (
-                  <img
-                    src={LOGIN_ASSET_URLS.l4KukuTyping}
-                    alt=""
-                    data-static-fallback="true"
-                    data-turned={isTurned ? 'true' : 'false'}
-                    className="login-layer login-char-layer login-layer-kuku-back"
-                  />
-                )}
-
-                <img
-                  src={LOGIN_ASSET_URLS.l5KukuTurn}
-                  alt=""
-                  data-turned={isTurned ? 'true' : 'false'}
-                  className="login-layer login-char-layer login-layer-kuku-turn"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 0-1s Lighting Blackout Veil + Lamp-First Warm Pulse */}
-          <div
-            aria-hidden="true"
-            data-lit={isLit ? 'true' : 'false'}
-            data-instant={veilInstant ? 'true' : undefined}
-            className="login-black-veil"
-          />
+          <img src={LOGIN_ASSET_URLS.roomBg} alt="" className="login-layer login-z-room" />
           <img
-            src={LOGIN_ASSET_URLS.l2LampGlow}
+            src={LOGIN_ASSET_URLS.fxLampGlow}
             alt=""
-            aria-hidden="true"
-            data-lit={isLit && liveReady ? 'true' : 'false'}
-            className="login-layer login-glow-layer login-layer-lamp-ignite"
+            className="login-layer login-glow-layer login-z-lamp"
           />
-        </>
+          <img src={LOGIN_ASSET_URLS.midground} alt="" className="login-layer login-z-midground" />
+          <div
+            ref={screenGlowRef}
+            data-glow-active={screenGlowActive ? 'true' : 'false'}
+            className="login-screen-glow-wrap login-z-screen-glow"
+            style={originStyle}
+          >
+            <img
+              src={LOGIN_ASSET_URLS.fxScreenGlow}
+              alt=""
+              className="login-layer login-glow-layer"
+            />
+          </div>
+          <img src={LOGIN_ASSET_URLS.koukouYarn} alt="" className="login-layer login-z-koukou" />
+          <img
+            ref={kukuLayerRef}
+            src={LOGIN_ASSET_URLS.kukuTurn}
+            alt=""
+            className="login-layer login-z-kuku"
+            style={originStyle}
+          />
+        </div>
+      )}
+
+      {/* Portrait 9:16 synchronous screen glow wrapper */}
+      {!isStaticMode && isPortraitMobile && (
+        <div
+          ref={screenGlowRef}
+          aria-hidden="true"
+          data-glow-active={screenGlowActive ? 'true' : 'false'}
+          className="login-screen-glow-wrap login-portrait-glow login-z-screen-glow"
+          style={originStyle}
+        />
+      )}
+
+      {/* Desktop landscape video deck: crossfades out over 240ms as soon as dolly push-in begins */}
+      {useDesktopVideo && (
+        <div
+          aria-hidden="true"
+          data-video-active={showVideoLayer ? 'true' : 'false'}
+          className="login-video-deck"
+        >
+          <video
+            ref={ambientARef}
+            src={LOGIN_ASSET_URLS.ambientLoopVideo}
+            muted
+            playsInline
+            preload="auto"
+            data-login-video="ambient-a"
+            onError={onVideoError}
+            className="login-layer login-video-ambient"
+          />
+          <video
+            ref={ambientBRef}
+            src={LOGIN_ASSET_URLS.ambientLoopVideo}
+            muted
+            playsInline
+            preload="auto"
+            data-login-video="ambient-b"
+            onError={onVideoError}
+            className="login-layer login-video-ambient"
+          />
+          <video
+            ref={turnVideoRef}
+            src={LOGIN_ASSET_URLS.turnSegmentVideo}
+            muted
+            playsInline
+            preload="auto"
+            data-login-video="turn"
+            data-turn-visible={showTurnVideo ? 'true' : 'false'}
+            onError={() => {
+              if (phase === 'turn') onTurnPushReady();
+            }}
+            className="login-layer login-video-turn"
+          />
+          {/* Targeted bottom-right vignette masks faint video watermark without cropping Koukou */}
+          <div className="login-watermark-vignette" />
+        </div>
+      )}
+
+      {/* Exact slanted screen quadrilateral click hotspot */}
+      {canClickScreen && (
+        <button
+          type="button"
+          data-login-crt-hit="true"
+          aria-label="点击电脑屏幕进入登录终端"
+          title="点击电脑屏幕进入登录终端"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClickScreen();
+          }}
+          className="login-crt-hit-zone"
+          style={{ clipPath: computeQuadClipPath(layout.quadPct) }}
+        />
       )}
     </>
   );

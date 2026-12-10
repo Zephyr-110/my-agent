@@ -1,23 +1,58 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
-  DEPTH_MULTIPLIERS,
-  easeOverShoulder,
-  evaluateOverShoulderFrame,
-  LAMP_DUST_PARTICLES,
+  applyHomographyPoint,
+  computeHomographyMatrix3d,
+  easeSignature,
+  evaluateDollyFrame,
+  formatMatrix3d,
   LOGIN_TIMINGS,
 } from '../src/lib/loginCamera.ts';
 import {
   computeLandscapeStageLayout,
   computePortraitStageLayout,
+  computeQuadClipPath,
+  deriveLoginStageFlags,
   isPortraitMobileViewport,
+  LOGIN_ASSET_URLS,
+  LOGIN_SCREEN_BG,
   SCREEN_CENTER_16X9,
-  SCREEN_RECT_16X9,
-  SCREEN_RECT_9X16,
+  SCREEN_CENTER_9X16,
+  SCREEN_QUAD_16X9,
+  SCREEN_QUAD_9X16,
   toHumanLoginError,
 } from '../src/lib/loginScene.ts';
 
-test('16:9 landscape camera centers CRT screen cleanly without clipping across desktop ratios', () => {
+const PUBLIC_DIR = path.resolve(import.meta.dirname, '../public');
+
+test('v9 asset registry points strictly to /login-scene-v9 and old /login-scene is retired', () => {
+  assert.equal(LOGIN_SCREEN_BG, '#221F1D');
+  assert.equal(fs.existsSync(path.join(PUBLIC_DIR, 'login-scene')), false);
+
+  for (const [key, url] of Object.entries(LOGIN_ASSET_URLS)) {
+    assert.ok(url.startsWith('/login-scene-v9/'), `${key} must reference /login-scene-v9/: ${url}`);
+    const diskPath = path.join(PUBLIC_DIR, url.replace(/^\//, ''));
+    assert.ok(fs.existsSync(diskPath), `missing v9 asset on disk for ${key}: ${diskPath}`);
+  }
+});
+
+test('16:9 and 9:16 screen quad coordinates and cover layouts center cleanly across viewports', () => {
+  assert.deepEqual(SCREEN_QUAD_16X9, {
+    tl: { x: 44.67, y: 47.95 },
+    tr: { x: 51.58, y: 46.2 },
+    br: { x: 52.75, y: 65.36 },
+    bl: { x: 46.15, y: 70.64 },
+  });
+  assert.deepEqual(SCREEN_QUAD_9X16, {
+    tl: { x: 39.07, y: 46.09 },
+    tr: { x: 54.45, y: 44.85 },
+    br: { x: 57.04, y: 58.33 },
+    bl: { x: 42.37, y: 62.04 },
+  });
+  assert.match(computeQuadClipPath(SCREEN_QUAD_16X9), /^polygon\(44\.67% 47\.95%,/);
+
   for (const [vw, vh] of [
     [1920, 1080],
     [1440, 900],
@@ -29,83 +64,140 @@ test('16:9 landscape camera centers CRT screen cleanly without clipping across d
     assert.ok(layout.stageWidth >= vw - 0.5);
     assert.ok(layout.stageHeight >= vh - 0.5);
     assert.ok(Math.abs(layout.stageWidth / layout.stageHeight - 16 / 9) < 0.001);
-
-    // Verify transformed screen center lands dead-on viewport center (vw/2, vh/2)
-    const originViewportX = (vw - layout.stageWidth) / 2 + (SCREEN_CENTER_16X9.x / 100) * layout.stageWidth;
-    const originViewportY = (vh - layout.stageHeight) / 2 + (SCREEN_CENTER_16X9.y / 100) * layout.stageHeight;
-    assert.ok(Math.abs(originViewportX + layout.zoomTx - vw / 2) < 0.5);
-    assert.ok(Math.abs(originViewportY + layout.zoomTy - vh / 2) < 0.5);
-
-    // Verify scaled screen fits cleanly inside viewport without clipping
-    const scaledH = (SCREEN_RECT_16X9.h / 100) * layout.stageHeight * layout.zoomScale;
-    const scaledW = (SCREEN_RECT_16X9.w / 100) * layout.stageWidth * layout.zoomScale;
-    assert.ok(scaledH <= vh + 0.5, `${vw}x${vh} scaledH=${scaledH}`);
-    assert.ok(scaledW <= vw + 0.5, `${vw}x${vh} scaledW=${scaledW}`);
-    assert.ok(layout.zoomScale >= 1.6 && layout.zoomScale <= 2.33);
+    assert.ok(Math.abs(layout.originPct.x - SCREEN_CENTER_16X9.x) < 1e-6);
+    assert.ok(Math.abs(layout.originPct.y - SCREEN_CENTER_16X9.y) < 1e-6);
+    // Transformed quad center lands dead-on viewport center
+    assert.ok(Math.abs(layout.originViewportPx.x + layout.zoomTx - vw / 2) < 1e-6);
+    assert.ok(Math.abs(layout.originViewportPx.y + layout.zoomTy - vh / 2) < 1e-6);
   }
-});
 
-test('9:16 portrait layout covers 390x844 and provides readable CRT terminal dimensions', () => {
   assert.equal(isPortraitMobileViewport(390, 844), true);
   assert.equal(isPortraitMobileViewport(844, 390), false);
   assert.equal(isPortraitMobileViewport(1440, 900), false);
 
-  const portrait = computePortraitStageLayout(390, 844);
-  assert.ok(portrait.stageWidth >= 390);
-  assert.ok(portrait.stageHeight >= 844);
-  assert.ok(Math.abs(portrait.screenPixelW - portrait.stageWidth * (SCREEN_RECT_9X16.w / 100)) < 0.5);
-  assert.ok(portrait.screenPixelW >= 280 && portrait.screenPixelW <= 340);
-  assert.ok(portrait.screenPixelH >= 240);
+  for (const [vw, vh] of [
+    [390, 844],
+    [375, 667],
+  ]) {
+    const portrait = computePortraitStageLayout(vw, vh);
+    assert.ok(portrait.stageWidth >= vw - 0.5);
+    assert.ok(portrait.stageHeight >= vh - 0.5);
+    assert.ok(Math.abs(portrait.stageWidth / portrait.stageHeight - 9 / 16) < 0.001);
+    assert.ok(Math.abs(portrait.originPct.x - SCREEN_CENTER_9X16.x) < 1e-6);
+    assert.ok(Math.abs(portrait.originViewportPx.x + portrait.zoomTx - vw / 2) < 1e-6);
+    assert.ok(Math.abs(portrait.originViewportPx.y + portrait.zoomTy - vh / 2) < 1e-6);
+  }
+});
+
+test('projective matrix3d homography maps all 4 corners onto slanted CRT quad with sub-micropixel accuracy', () => {
+  for (const layout of [
+    computeLandscapeStageLayout(1440, 900),
+    computeLandscapeStageLayout(1920, 1080),
+    computePortraitStageLayout(390, 844),
+  ]) {
+    const m = computeHomographyMatrix3d(
+      layout.viewportWidth,
+      layout.viewportHeight,
+      layout.quadViewportPx
+    );
+    assert.match(formatMatrix3d(m), /^matrix3d\(/);
+
+    const pairs = [
+      [[0, 0], layout.quadViewportPx.tl],
+      [[layout.viewportWidth, 0], layout.quadViewportPx.tr],
+      [[layout.viewportWidth, layout.viewportHeight], layout.quadViewportPx.br],
+      [[0, layout.viewportHeight], layout.quadViewportPx.bl],
+    ];
+    for (const [[sx, sy], target] of pairs) {
+      const mapped = applyHomographyPoint(m, sx, sy);
+      assert.ok(Math.abs(mapped.x - target.x) < 1e-5, `x mismatch: ${mapped.x} vs ${target.x}`);
+      assert.ok(Math.abs(mapped.y - target.y) < 1e-5, `y mismatch: ${mapped.y} vs ${target.y}`);
+    }
+  }
+});
+
+test('v9 dolly camera slides Kuku right, blooms screen glow, straightens matrix3d to zero perspective at p=1', () => {
+  const layout = computeLandscapeStageLayout(1440, 900);
+
+  // Start frame (t=0): exact unzoomed room, terminal locked to slanted CRT quad
+  const start = evaluateDollyFrame(0, layout, 'push');
+  assert.equal(start.scene.tx, 0);
+  assert.equal(start.scene.ty, 0);
+  assert.equal(start.scene.scale, 1);
+  assert.equal(start.kuku.tx, 0);
+  assert.equal(start.kuku.opacity, 1);
+  assert.equal(start.terminalOpacity, 0);
+  assert.equal(start.terminalIsIdentity, false);
+  assert.ok(Math.abs(start.terminalQuad.tl.x - layout.quadViewportPx.tl.x) < 1e-6);
+  assert.ok(Math.abs(start.terminalQuad.br.y - layout.quadViewportPx.br.y) < 1e-6);
+
+  // Early-mid frame (t=0.12 with cubic-bezier(0.16,1,0.3,1)): Kuku slides right, glow expands, perspective partially straightened
+  const mid = evaluateDollyFrame(0.12, layout, 'push');
+  assert.ok(mid.easedP > 0.45 && mid.easedP < 0.75);
+  assert.ok(mid.kuku.tx > 80, `expected Kuku to slide right, got tx=${mid.kuku.tx}`);
+  assert.ok(mid.screenGlow.scale > 1.2, `expected fx_screen_glow to expand, got ${mid.screenGlow.scale}`);
+  assert.ok(mid.straightenWeight > 0.25 && mid.straightenWeight < 0.7);
+  assert.equal(mid.terminalIsIdentity, false);
+
+  // Verify homography at mid-frame maps corners exactly to terminalQuad
+  const mappedTr = applyHomographyPoint(mid.terminalMatrix3d, layout.viewportWidth, 0);
+  assert.ok(Math.abs(mappedTr.x - mid.terminalQuad.tr.x) < 1e-5);
+  assert.ok(Math.abs(mappedTr.y - mid.terminalQuad.tr.y) < 1e-5);
+
+  // Endpoint frame (t=1): zero perspective fullscreen terminal, Kuku fully out of frame
+  const end = evaluateDollyFrame(1, layout, 'push');
+  assert.equal(end.terminalIsIdentity, true);
+  assert.equal(end.terminalOpacity, 1);
+  assert.equal(end.kuku.opacity, 0);
+  assert.deepEqual(end.terminalQuad, {
+    tl: { x: 0, y: 0 },
+    tr: { x: layout.viewportWidth, y: 0 },
+    br: { x: layout.viewportWidth, y: layout.viewportHeight },
+    bl: { x: 0, y: layout.viewportHeight },
+  });
+  assert.ok(Math.abs(end.scene.tx - layout.zoomTx) < 1e-6);
+  assert.ok(Math.abs(end.scene.ty - layout.zoomTy) < 1e-6);
+
+  // Signature easing monotonic & exact endpoints
+  assert.equal(easeSignature(0), 0);
+  assert.equal(easeSignature(1), 1);
+  assert.ok(easeSignature(0.2) > easeSignature(0.1));
+
+  // Reverse pull-back returns cleanly to exact room identity at t=0
+  const backStart = evaluateDollyFrame(1, layout, 'pull');
+  const backEnd = evaluateDollyFrame(0, layout, 'pull');
+  assert.equal(backStart.terminalIsIdentity, true);
+  assert.equal(backEnd.scene.scale, 1);
+  assert.equal(backEnd.terminalOpacity, 0);
+});
+
+test('v9 timings and stage flags match workorder contract', () => {
+  assert.equal(LOGIN_TIMINGS.ambientCrossfadeSec, 0.6);
+  assert.equal(LOGIN_TIMINGS.turnCrossfadeMs, 120);
+  assert.equal(LOGIN_TIMINGS.turnPushTriggerSec, 4.5);
+  assert.equal(LOGIN_TIMINGS.pushDurationMs, 2800);
+  assert.equal(LOGIN_TIMINGS.pullDurationMs, 2400);
+  assert.equal(LOGIN_TIMINGS.idleDriftMs, 30_000);
+  assert.ok(LOGIN_TIMINGS.shortReadyMs <= 1000);
+
+  const ambientFlags = deriveLoginStageFlags('ambient', false);
+  assert.equal(ambientFlags.showVideoLayer, true);
+  assert.equal(ambientFlags.showTurnVideo, false);
+  assert.equal(ambientFlags.canClickScreen, true);
+
+  // Turn video stays opaque while video deck fades out during zoom (zero ambient ghost flash)
+  const zoomFlags = deriveLoginStageFlags('zoom', false);
+  assert.equal(zoomFlags.showVideoLayer, false);
+  assert.equal(zoomFlags.showTurnVideo, true);
+
+  const staticFlags = deriveLoginStageFlags('ready', true);
+  assert.equal(staticFlags.showVideoLayer, false);
+  assert.equal(staticFlags.canClickScreen, false);
+  assert.equal(staticFlags.isZoomed, true);
 });
 
 test('toHumanLoginError preserves human auth semantics', () => {
   assert.equal(toHumanLoginError(new Error('UNAUTHORIZED: Invalid Master Token')), '口令不对，请再试一次');
   assert.match(toHumanLoginError(new Error('Failed to fetch')), /无法连接到服务端/);
   assert.match(toHumanLoginError(new Error('HTTP 503')), /服务正在启动/);
-});
-
-test('over-the-shoulder camera has lateral arc, depth parallax order, slight overshoot, and 0.000px landing alignment', () => {
-  const layout = computeLandscapeStageLayout(1440, 900);
-
-  // Start frame (t=0): exact identity
-  const start = evaluateOverShoulderFrame(0, layout, 'push');
-  assert.equal(start.crt.tx, 0);
-  assert.equal(start.crt.ty, 0);
-  assert.equal(start.crt.scale, 1);
-  assert.equal(start.fg.scale, 1);
-
-  // Mid frame (t=0.5): distinct lateral arc (non-linear) & strict fg > mid > dust > crt scale hierarchy
-  const mid = evaluateOverShoulderFrame(0.5, layout, 'push');
-  assert.ok(mid.crt.tx < layout.zoomTx * mid.easedP - 30, 'expected non-linear lateral arc around Kuku');
-  assert.ok(mid.fg.scale > mid.mid.scale && mid.mid.scale > mid.dust.scale && mid.dust.scale > mid.crt.scale);
-  assert.ok(mid.fg.tx < mid.crt.tx - 150, 'expected Kuku foreground to sweep left past viewer shoulder');
-  assert.ok(mid.fg.ty > mid.crt.ty + 80, 'expected Kuku foreground to sweep down out of frame');
-
-  // Slight overshoot settle near t=0.88 followed by exact 1.000 landing
-  const nearEnd = easeOverShoulder(0.88);
-  assert.ok(nearEnd > 1.0 && nearEnd < 1.025, `expected subtle overshoot near 0.88, got ${nearEnd}`);
-  assert.equal(easeOverShoulder(1), 1);
-
-  // Endpoint frame (t=1): exact frozen CRT landing with zero drift
-  const end = evaluateOverShoulderFrame(1, layout, 'push');
-  assert.ok(Math.abs(end.crt.tx - layout.zoomTx) < 1e-6);
-  assert.ok(Math.abs(end.crt.ty - layout.zoomTy) < 1e-6);
-  assert.ok(Math.abs(end.crt.scale - layout.zoomScale) < 1e-6);
-  assert.equal(end.fg.opacity, 0);
-
-  // Depth hierarchy & lamp-cone dust bounds
-  assert.ok(DEPTH_MULTIPLIERS.fgKuku > DEPTH_MULTIPLIERS.midKoukou && DEPTH_MULTIPLIERS.midKoukou > DEPTH_MULTIPLIERS.crtLanding);
-  assert.equal(LAMP_DUST_PARTICLES.length, 10);
-  for (const p of LAMP_DUST_PARTICLES) {
-    assert.ok(p.leftPct >= 15 && p.leftPct <= 34, `dust particle ${p.id} must stay inside lamp cone`);
-    assert.ok(p.topPct >= 38 && p.topPct <= 70, `dust particle ${p.id} must stay inside lamp cone`);
-  }
-
-  // Timings match revised workorder spec
-  assert.equal(LOGIN_TIMINGS.turnFadeMs, 400);
-  assert.equal(LOGIN_TIMINGS.turnPauseMs, 300);
-  assert.equal(LOGIN_TIMINGS.pushDurationMs, 2800);
-  assert.ok(LOGIN_TIMINGS.pullDurationMs <= LOGIN_TIMINGS.pushDurationMs);
-  assert.equal(LOGIN_TIMINGS.idleDriftMs, 30_000);
-  assert.ok(LOGIN_TIMINGS.shortReadyMs <= 1000);
 });
