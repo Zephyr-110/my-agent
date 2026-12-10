@@ -2741,3 +2741,99 @@ Scope & Red Lines: **仅改动 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/bra
 - `pnpm build`：**PASS**（shared / brain / ui 全绿）
 - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **17/17**、shared **3/3**、brain **46/46**；临时目录 `.agent-data\tmp` 已清理）
 - **红线自证**：`apps/brain`、`packages/shared`、`ops-hand`、`apps/ui/src/index.css`、`apps/ui/src/fonts.css` 均零改动；旧登录卡片彻底替换删除（无双路径并存）。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（工单 · Coco 重构第一刀：骨架与数据）
+
+Baseline: `3bca5fd`  
+Upstream Plan: `koukou-restructure-plan-2026-12-10.md`  
+Scope: **骨架与数据第一刀（不动美术、不动舞台视觉、右栏 `OpsLivingPanel` 原样保留、`ops/pet` 物理隔离与 L3 60 秒一次性令牌语义零触碰）**；后端严格仅动两处（审批 `summary`/`suggestion` 字段与排序管道、Dreaming 散文快照产出，已先落地于 commit `075f73a`）；`ops-hand/**`、`apps/ui/src/index.css`、`apps/ui/src/fonts.css` 零改动。
+
+---
+
+## 1. 信息架构前后对照表（六标签 → 两个人 + 一块屏）
+
+| 维度 / 既有入口 | 改造前（6 顶层标签） | 改造后（严格 3 顶层入口：家 / 抠抠 / 角落后台） | 路由与兼容映射 |
+| --- | --- | --- | --- |
+| **顶层导航数** | 6 项（对话 / 宠物 / 审批 / 记忆 / 体检 / 设置） | **3 项**：主导航 `家`、`抠抠` + 角落低存在感 `后台`（`[data-top-nav-entry]` 桌面/移动均严格 `3` 项，无第 4 顶层标签） | `/`、`/pet`、`/ops`（`/console`） |
+| **对话** | 顶层标签 `对话`（`/chat`） | **家**（`home`，默认落点）：顶部挂前台递交卡 + 下方对话流 + 底部明牌 `酷酷 / 抠抠` 切换 | `/`、`/chat`、`/chat/:id`、`/chat?session=:id` → `home` |
+| **宠物** | 顶层标签 `宠物`（`/pet`） | **抠抠**（`pet`）：入口与落点切换，内部 `PetView` 原样挂载 | `/pet`、`/pet/:sub`、旧 `/vault/pet` 自动重定向至 `/pet` |
+| **审批** | 顶层标签 `审批`（`/approvals`） | **前台递交卡**（置于家对话区顶部，一次只递一件，无待办完全隐身）+ **审批历史**迁入 `后台 → 审批历史`（`ApprovalsView` 原样挂载） | `/approvals/:id` → 直达家并展开对应递交卡（零入场动画，已决审历史自动降级至 `后台 → 审批历史`）；`/approvals` → `console:approvals` |
+| **记忆** | 顶层标签 `记忆`（`/vault`，含记忆档案/技能/备份） | **前台记忆散文只读页**（`我对你的了解`，顶栏低调书本图标 + 命令面板直达，不占顶层标签）+ **Vault 原始文件 / 技能 / 备份** 原样迁入 `后台`（`VaultPetView` 原样挂载） | `/memory` → 只读散文页（内含「查看原始记忆」直达 `后台 → 原始记忆`）；`/vault` / `/vault?tab=skills\|backup` → `console:vault\|skills\|backup` |
+| **主机体检** | 顶层标签 `主机体检`（`/ops`） | 迁入 **后台屏幕**（`ConsoleScreenView` → `体检`，`OpsView` 原样挂载） | `/ops`、`/ops#health\|snapshots\|audit` → `console:ops` |
+| **设置** | 顶层标签 `设置`（`/settings`） | 迁入 **后台屏幕**（`ConsoleScreenView` → `设置`，`SettingsView` 原样挂载） | `/settings`、`/settings/:section`、`/settings?section=:sec` → `console:settings` |
+| **快捷直达** | 全屏 `GlobalSearchOverlay` | 极简键盘优先 **命令面板 `CommandPalette`**（`Ctrl/⌘ + K` 唤出、实时过滤、`↑↓` + `Enter` 直达后台各页/前台页/会话、`Esc` 关闭） | 全站通用 |
+
+### 开放待裁定项（留待第二刀）
+- **抠抠入口（宠物页）主题归属**：本刀按工单要求**维持现状**——`PetView` 仍包裹于 `<section data-theme="ops" data-pet-console-pane="true">`（运维暖黑底，不把全站强切奶油主题）；待第二刀重建抠抠专属空间时再由用户拍板其主题归属。
+
+---
+
+## 2. 后端两处改动路径与契约明细（Commit `075f73a`）
+
+### 2.1 审批 `summary` / `suggestion` 与 L3 优先队列
+- **Schema & 迁移**：`packages/shared/src/core/api.ts`（`ApprovalDtoSchema` 新增可选可空 `summary` / `suggestion`）、`packages/shared/src/pet/port.ts`（`RequestPetDraftApprovalInput` 补充可选 `summary` / `suggestion`，零放宽安全能力集）；`apps/brain/src/memory/db.ts` 新增 `summary TEXT`、`suggestion TEXT` 列及幂等迁移 `migrateApprovalsSuggestionColumns()`。
+- **队列排序**：`db.listApprovals('PENDING')` 改为 `ORDER BY CASE risk_level WHEN 'L3' THEN 0 ELSE 1 END ASC, created_at ASC`（L3 高危永远优先，同级按创建时间先到先递）。
+- **单条查询接口**：`apps/brain/src/gateway/routes/approvals.ts` 新增 `GET /api/approvals/:id`（支撑 `/approvals/:id` 深链冷启动与历史降级）。
+- **四处发起方生成路径（各自署名、严禁串角色）**：
+  1. `apps/brain/src/ops/ops-tools.ts`（酷酷工具调用 `exec_shell` 触发 L3）：经 `buildOpsShellApprovalCopy` 生成酷酷口吻的人话摘要与核对建议。
+  2. `apps/brain/src/runtime/engine.ts`（用户 `/shell` 快捷命令触发 L3）：同走 `buildOpsShellApprovalCopy`。
+  3. `apps/brain/src/gateway/routes/ops.ts`（`POST /api/ops/etckeeper/rollback` 触发 L3）：经 `buildOpsRollbackApprovalCopy` 生成酷酷口吻的 `/etc` 回滚摘要与影响说明。
+  4. `apps/brain/src/persona/pet.ts` + `apps/brain/src/boundary/pet-capability-adapter.ts`（抠抠日常动态 / 软广 / 外网回复草稿触发 L2）：由抠抠本人填写 `summary` 与 `suggestion`，绝不经酷酷代递。
+- **存量 / 缺省降级**：前端 `apps/ui/src/lib/submissionQueue.ts`（`resolveSubmissionCopy`）对 `summary`/`suggestion` 为空的历史或异常记录按类别与载荷自动补齐中文降级说明，绝不出现空白卡。
+
+### 2.2 Dreaming 记忆散文快照（「我对你的了解」）
+- **快照文件落点**：**`<dataDir>/snapshots/about-you.json`**（由 `apps/brain/src/memory/dreaming.ts` 的 `getAboutYouSnapshotPath(vault)` 计算为 `path.join(path.dirname(vault.memoriesDir), 'snapshots', 'about-you.json')`），**物理位于 `memories/` Vault 目录之外**，从路径与权限上保证散文快照永不回写 Vault、亦无法经 `PUT /api/vault/file` 被篡改。
+- **产出与按需触发**：
+  - `runNightlyDreaming` 夜间整理完成后同步刷新该快照（`source: 'dreaming'`）；
+  - 只读接口 `GET /api/memory/prose`（`apps/brain/src/gateway/routes/vault.ts`）经 `getOrCreateAboutYouProseSnapshot` 读取：若快照不存在则首次访问即时触发生成（`source: 'on_demand'`，内置并发去重；优先调用 `memory_dream` 路由 LLM，无模型或失败时优雅降级为基于 Vault 只读文件的确定性散文 `generated_by: 'fallback'`）。
+
+---
+
+## 3. 前端骨架、快捷键与第 5 项吸收项自证
+
+- **快捷键约定**：
+  - **`Alt + S`**：在「家」对话区一键明牌切换对话对象（`酷酷 ↔ 抠抠`），实时切换上下文线程（酷酷=最近 `main` 线程，抠抠=唯一持续 `pet` 流），持久化至 `localStorage['my_agent_last_persona_mode_v1']`，绝不做内容自动路由。
+  - **`Ctrl + K` / `⌘ + K`**：全局唤出/关闭极简命令面板 `CommandPalette`（输入实时过滤、`↑↓` 移动、`Enter` 直达、`Esc` 关闭）。
+- **会话列表策略**：酷酷侧桌面端保留默认折叠的轻抽屉「酷酷会话」（`ChatSessionDrawer`）；抠抠侧桌面端与移动端均**无会话列表与新建按钮**（单条持续对话流）。
+- **模块落位与 `UI_RULES.md` 规模红线自检**：
+  - 新建组件全部 `≤ 350` 行：`DesktopSidebar.tsx`（156 行）、`SubmissionCard.tsx`（277 行）、`ConsoleScreenView.tsx`（196 行）、`MemoryProseView.tsx`（202 行）、`CommandPalette.tsx`（240 行）。
+  - 新建纯逻辑模块全部 `≤ 250` 行：`submissionQueue.ts`（111 行）、`commandPalette.ts`（175 行）。
+  - 存量豁免大文件全部**净减**：`App.tsx` **`-2` 行**（`+337/-339`），`ChatView.tsx` **`-31` 行**（`+185/-216`，摘除重复的流内审批卡并统一归口顶置 `SubmissionCard`）。
+  - `git diff -- apps/ui/src/components apps/ui/src/App.tsx` 零新增硬编码语义 hex、零新增 `transition-duration` / `cubic-bezier` / `scrollIntoView`。
+- **第 5 项吸收补丁回归保持**：
+  - 移动端边栏抽屉轴向锁定左滑关闭（面板 30° 斜滑 + 遮罩左滑）完好保留；
+  - 顶栏健康静息态绿点 `.status-dot-breathe`（3s 柔和呼吸、`prefers-reduced-motion` 静止）完好保留。
+
+---
+
+## 4. 六张无头 Chromium 验收截图与实测链路
+
+| 序号 | 验收场景 | 截图文件（scratch 存证） | 关键实测结论 |
+| --- | --- | --- | --- |
+| 1 | **家落点（无待办）**（`1440×900`） | `cut1-home-empty-1440.png` | 顶层入口严格 `['home','pet','console']`（3 项）；`submissionCount === 0`（零占位、零数字徽标）；右栏 `OpsLivingPanel` 原样在位；顶栏绿点含 `.status-dot-breathe`；`overflowX: false` |
+| 2 | **家落点（有递交卡）**（`1440×900`） | `cut1-home-submission-1440.png` | L3 酷酷卡（较新）排在 L2 抠抠草稿（较旧）之前，一次仅呈 1 张；展示角色署名、人话摘要、建议、可展开原始命令、批准/拒绝（无批量通过）；批准后实打 `POST /api/approvals/:id/decide` 自动递出抠抠 L2 卡（严格由抠抠本人署名），再批准后整卡彻底隐身 |
+| 3 | **抠抠入口**（`1440×900`） | `cut1-koukou-entry-1440.png` | `PetView` 原样挂载于 `/pet`（`data-pet-console-pane="true"`, `data-theme="ops"` 维持现状，待第二刀裁定） |
+| 4 | **后台屏幕**（`1440×900`） | `cut1-console-screen-1440.png` | `Ctrl+K` 搜「备份」回车直达 `console:backup`；顶栏 `SegmentedTabs` 统一收纳体检 / 审批历史 / 原始记忆 / 技能 / 备份 / 设置六块既有界面，内部零改动 |
+| 5 | **记忆散文页**（`1440×900`） | `cut1-memory-prose-1440.png` | 渲染标题「我对你的了解」、更新时间与多段散文，`editableCount === 0`（严格只读、零编辑控件）；点击「查看原始记忆」直达 `后台 → 原始记忆`（`/vault`） |
+| 6 | **移动端家落点**（`390×844`） | `cut1-mobile-home-390.png` | `overflowX: false`；递交卡、输入区圆角 `[酷酷 \| 抠抠]` 切换键与 `/shell` 单行排布不挤不折；移动抽屉严格 3 个顶层入口，30° 斜向面板左滑与遮罩左滑均正常关闭 |
+
+- **深链与切换专项实测**：
+  - `/approvals/apr_l3_kuku`：直达家并自动展开原始命令，`cardSkipMotion: "true"`、`paneSkipMotion: "true"`、`cardAnim: "none"`、`paneAnim: "none"`（跳过全部入场动画）；
+  - `/approvals/apr_history_done`（已决审历史）：优雅降级落位至 `后台 → 审批历史`（`console:approvals`）；
+  - 底部明牌切换点「抠抠」→ 切至 `pet` 主题与抠抠持续流，持久化 `localStorage === 'pet'`，`kukuDrawerBtns === 0`；按 `Alt + S` → 一键切回酷酷主线程，`localStorage === 'main'`，零串脸。
+
+---
+
+## 5. 五项全绿验证与本地提交记录（未 push）
+
+- `pnpm check:boundaries`：**PASS**（164 files, 789 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 allowlisted `12/12` matched）
+- `pnpm typecheck`：**PASS**（`@my-agent/shared` + `@my-agent/brain` + `@my-agent/ui` 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 75 files, **0 warnings, 0 errors**）
+- `pnpm build`：**PASS**（shared / brain / ui 全绿）
+- `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **20/20**、shared **3/3**、brain **48/48**，含新增 `restructure-cut1.test.ts` 2 项与 `submissionQueue.test.mjs` 3 项；临时目录 `.agent-data\tmp` 已清理）
+- **本地提交序列（未 push，等待用户指令）**：
+  1. `075f73a` — `feat(brain): add approval summary/suggestion priority queue and dreaming prose snapshot`
+  2. Cut 1 前端骨架、递交卡、明牌切换、后台屏幕、记忆散文页与 `WORKORDER-NOTES.md` 本地提交

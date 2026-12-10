@@ -8,12 +8,10 @@ import type { AppTheme } from './theme';
  * Moving to a higher index slides in from +8px ('forward'); lower index from -8px ('backward').
  */
 export const NAV_TAB_ORDER: readonly TabKey[] = [
-  'chat',
+  'home',
   'pet',
-  'approvals',
-  'vault',
-  'ops',
-  'settings',
+  'memory',
+  'console',
 ] as const;
 
 export type PageSlideDirection = 'forward' | 'backward' | 'none';

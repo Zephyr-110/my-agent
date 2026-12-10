@@ -35,26 +35,27 @@ export function ChatSessionDrawer({
   const presence = useAnimatedPresence(open, 260);
   const listRef = useRef<HTMLDivElement>(null);
   const visibleSessions = useMemo(
-    () => filterSessionsForChatMode(sessions, chatMode),
-    [sessions, chatMode]
+    () => filterSessionsForChatMode(sessions, 'main'),
+    [sessions]
   );
   const sessionIds = useMemo(() => visibleSessions.map((s) => s.id), [visibleSessions]);
   const stagger = useOnceSeenStagger(sessionIds, presence.mounted && !loading);
   const scrollFade = useScrollEdgeFade(listRef, `${visibleSessions.length}:${presence.mounted}`);
 
-  if (!presence.mounted) return null;
+  // Koukou side has a single continuous thread with zero session list drawer
+  if (chatMode === 'pet' || !presence.mounted) return null;
 
   return (
     <aside
       role="dialog"
-      aria-label="全部会话"
+      aria-label="酷酷会话列表"
       data-overlay-stage={presence.stage}
       className={`drawer-left-${presence.stage} hidden md:flex w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col ${
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}
     >
       <div className="h-12 px-3 border-b border-[var(--border)] flex items-center justify-between gap-1.5">
-        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">全部会话</span>
+        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">酷酷会话</span>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
@@ -62,15 +63,7 @@ export function ChatSessionDrawer({
             className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
           >
             <Plus className="h-3 w-3" />
-            运维
-          </button>
-          <button
-            type="button"
-            onClick={() => onCreate('pet')}
-            className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-          >
-            <Plus className="h-3 w-3" />
-            营业
+            新建会话
           </button>
           <button
             type="button"

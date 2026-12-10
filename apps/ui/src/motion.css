@@ -993,6 +993,10 @@
   animation: none;
 }
 
+.page-pane-active[data-skip-motion='true'] {
+  animation: none !important;
+}
+
 .page-pane-active[data-pane-dir='forward'] {
   animation: page-pane-slide-forward 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
   will-change: transform, opacity;
@@ -1517,6 +1521,27 @@ body,
   animation: status-dot-breathe 3s ease-in-out infinite;
 }
 
+/* Cut 1: Foreground SubmissionCard gentle entrance (skipped on /approvals/:id deep link) */
+@keyframes submission-card-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.submission-card-enter {
+  animation: submission-card-enter 180ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+
+.submission-card-enter[data-skip-motion='true'] {
+  animation: none !important;
+}
+
 /* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
@@ -1641,6 +1666,7 @@ body,
   .modal-panel-exit,
   .scene-crossfade-in,
   .scene-crossfade-out,
+  .submission-card-enter,
   [data-persona-switching='true'] [data-persona-handover='true'] {
     animation: none !important;
   }

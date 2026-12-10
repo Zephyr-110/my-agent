@@ -1,4 +1,5 @@
-export type TabKey = 'chat' | 'pet' | 'approvals' | 'vault' | 'ops' | 'settings';
+export type TabKey = 'home' | 'pet' | 'console' | 'memory';
+export type ConsoleSection = 'ops' | 'approvals' | 'vault' | 'skills' | 'backup' | 'settings';
 export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
 export type PetSubTab = 'social' | 'reviews' | 'appearance';
 export type OpsAnchor = 'health' | 'snapshots' | 'audit';
@@ -6,7 +7,10 @@ export type ParsedVaultSubTab = 'vault' | 'skills' | 'backup';
 
 export interface ParsedDeepLink {
   tab: TabKey;
+  consoleSection?: ConsoleSection;
   approvalId: string | null;
+  /** True when `/approvals/:id` directly targets a foreground submission card with zero animation */
+  instantApproval?: boolean;
   settingsSection?: SettingsSection;
   petSubTab?: PetSubTab;
   petDraftId?: string | null;
@@ -25,10 +29,26 @@ const VALID_SETTINGS_SECTIONS = new Set<SettingsSection>([
   'security',
 ]);
 
+const VALID_CONSOLE_SECTIONS = new Set<ConsoleSection>([
+  'ops',
+  'approvals',
+  'vault',
+  'skills',
+  'backup',
+  'settings',
+]);
+
 function parseSettingsSection(raw: string | null | undefined): SettingsSection | undefined {
   if (!raw) return undefined;
   return VALID_SETTINGS_SECTIONS.has(raw as SettingsSection)
     ? (raw as SettingsSection)
+    : undefined;
+}
+
+function parseConsoleSection(raw: string | null | undefined): ConsoleSection | undefined {
+  if (!raw) return undefined;
+  return VALID_CONSOLE_SECTIONS.has(raw as ConsoleSection)
+    ? (raw as ConsoleSection)
     : undefined;
 }
 
@@ -59,16 +79,46 @@ export function parseDeepLink(
   const pathname = rawPathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
 
-  // Approvals: /approvals and /approvals/:id
-  const aprMatch = pathname.match(/^\/approvals\/([^/]+)/);
-  if (aprMatch) {
-    return { tab: 'approvals', approvalId: decodeURIComponent(aprMatch[1]!) };
-  }
-  if (pathname === '/approvals') {
-    return { tab: 'approvals', approvalId: null };
+  // Foreground Memory Prose view: /memory
+  if (pathname === '/memory' || pathname === '/memory/prose') {
+    return { tab: 'memory', approvalId: null };
   }
 
-  // Pet top-level route: /pet, /pet/:sub, /pet?tab=...&draft=...
+  // Console direct route: /console, /console/:section
+  if (pathname === '/console' || pathname.startsWith('/console/')) {
+    const seg = pathname.slice('/console'.length).replace(/^\/+/, '').split('/')[0];
+    const consoleSection =
+      parseConsoleSection(seg) ?? parseConsoleSection(params.get('section')) ?? 'ops';
+    const settingsSection = parseSettingsSection(params.get('settingsSection'));
+    return {
+      tab: 'console',
+      consoleSection,
+      approvalId: params.get('approval') || null,
+      settingsSection,
+      vaultSubTab:
+        consoleSection === 'vault' || consoleSection === 'skills' || consoleSection === 'backup'
+          ? consoleSection
+          : undefined,
+      vaultFilePath: params.get('file') || null,
+      opsAnchor: parseOpsAnchor(hashPart) ?? parseOpsAnchor(params.get('anchor')),
+    };
+  }
+
+  // Approvals: /approvals/:id -> direct foreground SubmissionCard on Home (skip motion!);
+  // /approvals -> Console Approval History
+  const aprMatch = pathname.match(/^\/approvals\/([^/]+)/);
+  if (aprMatch) {
+    return {
+      tab: 'home',
+      approvalId: decodeURIComponent(aprMatch[1]!),
+      instantApproval: true,
+    };
+  }
+  if (pathname === '/approvals') {
+    return { tab: 'console', consoleSection: 'approvals', approvalId: null };
+  }
+
+  // Koukou entry route: /pet, /pet/:sub, /pet?tab=...&draft=...
   if (pathname === '/pet' || pathname.startsWith('/pet/')) {
     const seg = pathname.slice('/pet'.length).replace(/^\/+/, '').split('/')[0];
     const petSubTab =
@@ -80,7 +130,7 @@ export function parseDeepLink(
     return { tab: 'pet', approvalId: null, petSubTab, petDraftId };
   }
 
-  // Legacy Vault -> Pet deep link redirect: /vault/pet*, /vault?tab=pet, /vault?sub=pet, /vault?subTab=pet, /vault?section=pet
+  // Vault / Skills / Backup routes -> Console Screen (legacy /vault/pet still redirects to /pet)
   if (pathname === '/vault' || pathname.startsWith('/vault/')) {
     const seg = pathname.slice('/vault'.length).replace(/^\/+/, '').split('/')[0];
     const queryTab =
@@ -96,72 +146,81 @@ export function parseDeepLink(
     }
 
     const rawSub = seg || queryTab;
-    const vaultSubTab: ParsedVaultSubTab | undefined =
-      rawSub === 'skills'
-        ? 'skills'
-        : rawSub === 'backup'
-          ? 'backup'
-          : rawSub === 'vault' || rawSub === 'files'
-            ? 'vault'
-            : undefined;
+    const vaultSubTab: ParsedVaultSubTab =
+      rawSub === 'skills' ? 'skills' : rawSub === 'backup' ? 'backup' : 'vault';
     const vaultFilePath = params.get('file') || null;
-    return { tab: 'vault', approvalId: null, vaultSubTab, vaultFilePath };
+    return {
+      tab: 'console',
+      consoleSection: vaultSubTab,
+      approvalId: null,
+      vaultSubTab,
+      vaultFilePath,
+    };
   }
 
-  // Ops: /ops, /ops#health|snapshots|audit, /ops?anchor=...
+  // Ops Health routes -> Console Screen (ops section)
   if (pathname === '/ops' || pathname.startsWith('/ops/')) {
     const seg = pathname.slice('/ops'.length).replace(/^\/+/, '').split('/')[0];
     const opsAnchor =
       parseOpsAnchor(hashPart) ?? parseOpsAnchor(params.get('anchor')) ?? parseOpsAnchor(seg);
-    return { tab: 'ops', approvalId: null, opsAnchor };
+    return { tab: 'console', consoleSection: 'ops', approvalId: null, opsAnchor };
   }
 
-  // Settings: /settings, /settings/:section, /settings?section=:section
+  // Settings routes -> Console Screen (settings section; preserves /settings/:section deep links)
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
     const seg = pathname.slice('/settings'.length).replace(/^\/+/, '').split('/')[0];
     const settingsSection = parseSettingsSection(seg) ?? parseSettingsSection(params.get('section'));
-    return { tab: 'settings', approvalId: null, settingsSection };
+    return {
+      tab: 'console',
+      consoleSection: 'settings',
+      approvalId: null,
+      settingsSection,
+    };
   }
 
-  // Chat: /, /chat, /chat/:sessionId, /chat?session=:id
+  // Home Chat: /, /chat, /chat/:sessionId, /chat?session=:id
   if (pathname === '/chat' || pathname.startsWith('/chat/')) {
     const seg = pathname.slice('/chat'.length).replace(/^\/+/, '').split('/')[0];
     const sessionId = seg ? decodeURIComponent(seg) : params.get('session') || null;
-    return { tab: 'chat', approvalId: null, sessionId };
+    return { tab: 'home', approvalId: null, sessionId };
   }
 
   const rootSessionId = params.get('session') || null;
-  return { tab: 'chat', approvalId: null, sessionId: rootSessionId };
+  return { tab: 'home', approvalId: null, sessionId: rootSessionId };
 }
 
 export function buildCanonicalPath(input: {
   tab: TabKey;
+  consoleSection?: ConsoleSection;
   approvalId?: string | null;
   settingsSection?: SettingsSection;
   petSubTab?: PetSubTab;
   vaultSubTab?: ParsedVaultSubTab;
 }): string {
   switch (input.tab) {
-    case 'chat':
-      return '/';
+    case 'home':
+      return input.approvalId
+        ? `/approvals/${encodeURIComponent(input.approvalId)}`
+        : '/';
     case 'pet':
       return input.petSubTab && input.petSubTab !== 'social'
         ? `/pet?tab=${input.petSubTab}`
         : '/pet';
-    case 'approvals':
-      return input.approvalId
-        ? `/approvals/${encodeURIComponent(input.approvalId)}`
-        : '/approvals';
-    case 'vault':
-      return input.vaultSubTab && input.vaultSubTab !== 'vault'
-        ? `/vault?tab=${input.vaultSubTab}`
-        : '/vault';
-    case 'ops':
+    case 'memory':
+      return '/memory';
+    case 'console': {
+      const sec = input.consoleSection ?? 'ops';
+      if (sec === 'approvals') return '/approvals';
+      if (sec === 'settings') {
+        return input.settingsSection && input.settingsSection !== 'providers'
+          ? `/settings?section=${input.settingsSection}`
+          : '/settings';
+      }
+      if (sec === 'vault' || sec === 'skills' || sec === 'backup') {
+        return sec === 'vault' ? '/vault' : `/vault?tab=${sec}`;
+      }
       return '/ops';
-    case 'settings':
-      return input.settingsSection && input.settingsSection !== 'providers'
-        ? `/settings?section=${input.settingsSection}`
-        : '/settings';
+    }
   }
 }
 

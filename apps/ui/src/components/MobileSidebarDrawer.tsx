@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
-import { Cpu, LogOut, Plus, Sparkles, X } from 'lucide-react';
+import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
 import type { AppTheme } from '../lib/theme';
 import {
@@ -28,6 +28,8 @@ interface MobileSidebarDrawerProps {
   navItems: MobileNavItem[];
   activeTab: TabKey;
   onNavigateTab: (tab: TabKey) => void;
+  onOpenConsole: () => void;
+  onOpenMemoryProse: () => void;
   chatMode: 'main' | 'pet';
   onSwitchMode: (mode: 'main' | 'pet') => void;
   sessions: SessionDto[];
@@ -43,10 +45,10 @@ interface MobileSidebarDrawerProps {
 
 /**
  * Mobile-only (<768px) left navigation drawer containing:
- * 1) 6 primary navigation items (对话 / 宠物 / 审批 / 记忆 / 体检 / 设置)
- * 2) Persona mode switch (运维模式 / 营业模式)
- * 3) Live session list + quick create buttons
- * Uses existing static drawer overlay pattern (motion-frozen, no custom animation curve).
+ * 1) Strictly 3 top-level entries: 家 / 抠抠 + corner 后台
+ * 2) Explicit persona toggle (酷酷 / 抠抠)
+ * 3) Kuku's session list (hidden in Koukou mode, which is a single continuous thread)
+ * Preserves axis-locked left-swipe close on BOTH panel and backdrop.
  */
 export function MobileSidebarDrawer({
   open,
@@ -54,6 +56,8 @@ export function MobileSidebarDrawer({
   navItems,
   activeTab,
   onNavigateTab,
+  onOpenConsole,
+  onOpenMemoryProse,
   chatMode,
   onSwitchMode,
   sessions,
@@ -188,7 +192,7 @@ export function MobileSidebarDrawer({
           </button>
         </div>
 
-        {/* Section 1: 6-Entry Primary Navigation */}
+        {/* Section 1: Two Foreground Entries (家 / 抠抠); 3rd top-level entry (后台) lives in bottom corner */}
         <nav aria-label="主导航" className="px-3 pt-3 pb-2.5 border-b border-[var(--border)] shrink-0">
           <div className="grid grid-cols-2 gap-1.5">
             {navItems.map((item) => {
@@ -198,6 +202,7 @@ export function MobileSidebarDrawer({
                 <button
                   key={item.key}
                   type="button"
+                  data-mobile-top-nav-entry={item.key}
                   data-nav-active={active ? 'true' : undefined}
                   onClick={() => {
                     onNavigateTab(item.key);
@@ -221,11 +226,28 @@ export function MobileSidebarDrawer({
               );
             })}
           </div>
+
+          {/* Quiet foreground link to read-only Memory Prose (not a 4th top-level nav tab) */}
+          <button
+            type="button"
+            onClick={() => {
+              onOpenMemoryProse();
+              onClose();
+            }}
+            className={`btn-tactile mt-1.5 w-full min-h-[36px] px-3 rounded-[var(--radius-control)] flex items-center gap-2 text-xs cursor-pointer border ${
+              activeTab === 'memory'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border-[var(--border-strong)]'
+                : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+            <span className="truncate">我对你的了解</span>
+          </button>
         </nav>
 
-        {/* Section 2: Persona Mode Switch (运维 / 营业) — true sliding indicator */}
+        {/* Section 2: Explicit Persona Switch (酷酷 / 抠抠) — true sliding indicator */}
         <div className="px-3 py-2.5 border-b border-[var(--border)] shrink-0 space-y-1.5">
-          <div className="text-[11px] font-medium text-[var(--text-muted)] px-1">模式切换</div>
+          <div className="text-[11px] font-medium text-[var(--text-muted)] px-1">和谁说话</div>
           <div className="relative grid grid-cols-2 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] border border-[var(--border)] p-1 gap-1">
             <span
               aria-hidden="true"
@@ -241,8 +263,8 @@ export function MobileSidebarDrawer({
             />
             {(
               [
-                { key: 'main', label: '运维模式', Icon: Cpu },
-                { key: 'pet', label: '营业模式', Icon: Sparkles },
+                { key: 'main', label: '酷酷', Icon: Cpu },
+                { key: 'pet', label: '抠抠', Icon: Sparkles },
               ] as const
             ).map(({ key, label, Icon }) => {
               const active = chatMode === key;
@@ -270,104 +292,128 @@ export function MobileSidebarDrawer({
           </div>
         </div>
 
-        {/* Section 3: Session List */}
+        {/* Section 3: Kuku Session List (hidden in Koukou mode — Koukou uses a single continuous thread) */}
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="px-3.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
-              会话列表
-              <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
-                {loadingSessions ? '…' : visibleSessions.length}
-              </span>
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onCreateSession('main');
-                  onClose();
-                }}
-                className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-                style={{ minHeight: '32px' }}
-              >
-                <Plus className="h-3 w-3" />
-                运维
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onCreateSession('pet');
-                  onClose();
-                }}
-                className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-                style={{ minHeight: '32px' }}
-              >
-                <Plus className="h-3 w-3" />
-                营业
-              </button>
-            </div>
-          </div>
-
-          <div
-            ref={sessionListRef}
-            data-mobile-solid-list="true"
-            data-scroll-fade={sessionFade}
-            data-session-drawer-mode={chatMode}
-            className="flex-1 overflow-y-auto p-2.5 space-y-1"
-          >
-            {visibleSessions.length === 0 && !loadingSessions ? (
-              <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
-                暂无会话，点击上方新建
+          {chatMode === 'main' ? (
+            <>
+              <div className="px-3.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
+                  酷酷会话
+                  <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
+                    {loadingSessions ? '…' : visibleSessions.length}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateSession('main');
+                    onClose();
+                  }}
+                  className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+                  style={{ minHeight: '32px' }}
+                >
+                  <Plus className="h-3 w-3" />
+                  新建
+                </button>
               </div>
-            ) : (
-              visibleSessions.map((s) => {
-                const active = s.id === activeSessionId;
-                const staggerIdx = sessionStagger.get(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-press-surface="row"
-                    data-session-item-id={s.id}
-                    data-session-kind={s.kind}
-                    data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-                    style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
-                    onClick={() => {
-                      onSelectSession(s.id);
-                      onClose();
-                    }}
-                    className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                      staggerIdx !== undefined ? 'list-item-stagger' : ''
-                    } ${
-                      active
-                        ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                        : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs truncate">{s.title}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                        {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
+
+              <div
+                ref={sessionListRef}
+                data-mobile-solid-list="true"
+                data-scroll-fade={sessionFade}
+                data-session-drawer-mode={chatMode}
+                className="flex-1 overflow-y-auto p-2.5 space-y-1"
+              >
+                {visibleSessions.length === 0 && !loadingSessions ? (
+                  <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                    暂无酷酷会话，点击上方新建
+                  </div>
+                ) : (
+                  visibleSessions.map((s) => {
+                    const active = s.id === activeSessionId;
+                    const staggerIdx = sessionStagger.get(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        data-press-surface="row"
+                        data-session-item-id={s.id}
+                        data-session-kind={s.kind}
+                        data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                        style={
+                          staggerIdx !== undefined
+                            ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
+                            : undefined
+                        }
+                        onClick={() => {
+                          onSelectSession(s.id);
+                          onClose();
+                        }}
+                        className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
+                          staggerIdx !== undefined ? 'list-item-stagger' : ''
+                        } ${
+                          active
+                            ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                            : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs truncate">{s.title}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                            {s.kind === 'subagent' ? '后台' : '酷酷'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <div
+              data-koukou-single-thread-note="true"
+              className="flex-1 px-4 py-6 text-xs text-[var(--text-muted)] leading-relaxed"
+            >
+              抠抠这边只保留一条持续对话流，无需切换会话。
+            </div>
+          )}
         </div>
 
-        {/* Footer: Logout */}
-        <div className="p-3 border-t border-[var(--border)] shrink-0">
+        {/* Footer Corner: 3rd Top-Level Entry (后台屏幕) + Logout */}
+        <div className="p-3 border-t border-[var(--border)] shrink-0 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-mobile-top-nav-entry="console"
+            data-nav-active={activeTab === 'console' ? 'true' : undefined}
+            onClick={() => {
+              onOpenConsole();
+              onClose();
+            }}
+            className={`btn-tactile flex-1 min-h-[40px] flex items-center gap-2 px-3 rounded-[var(--radius-control)] text-xs font-medium cursor-pointer border ${
+              activeTab === 'console'
+                ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] font-semibold'
+                : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Monitor
+              className={`h-3.5 w-3.5 shrink-0 ${
+                activeTab === 'console' ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'
+              }`}
+            />
+            <span>后台</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
               onClose();
               onLogout();
             }}
-            className="btn-tactile w-full min-h-[40px] flex items-center gap-2.5 px-3.5 rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            aria-label="退出登录"
+            title="退出登录"
+            className="btn-icon h-10 w-10 border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer shrink-0"
           >
-            <LogOut className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            退出登录
+            <LogOut className="h-3.5 w-3.5" />
           </button>
         </div>
       </aside>

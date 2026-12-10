@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronUp,
   Cpu,
   FileText,
@@ -44,6 +43,7 @@ import {
   resolveChatSessionPresentation,
   sessionKindToChatMode,
 } from '../lib/sessionIsolation';
+import { setStoredChatPersonaMode } from '../lib/submissionQueue';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -58,9 +58,9 @@ import { ChatSessionDrawer } from './chat/ChatSessionDrawer';
 import { OpsReplySurface, OpsThinkingPill } from './chat/OpsReplySurface';
 import { SendSparkles } from './chat/SendSparkles';
 import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
+import { SubmissionCard } from './home/SubmissionCard';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
-import { SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
@@ -101,6 +101,11 @@ interface ChatViewProps {
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
   approvalSummary?: PendingApprovalSummary;
+  pendingApprovals?: ApprovalDto[];
+  focusApprovalId?: string | null;
+  instantApprovalFocus?: boolean;
+  onClearApprovalFocus?: () => void;
+  onFallbackApprovalHistory?: (approvalId: string) => void;
   draftReviewSignal?: number;
   onOpsStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
   onUserMessageSent?: () => void;
@@ -157,6 +162,11 @@ export function ChatView({
   petState,
   sessionTurnAvatarState = null,
   approvalSummary = EMPTY_APPROVAL_SUMMARY,
+  pendingApprovals = [],
+  focusApprovalId = null,
+  instantApprovalFocus = false,
+  onClearApprovalFocus,
+  onFallbackApprovalHistory,
   draftReviewSignal = 0,
   onOpsStageBoundsChange,
   onUserMessageSent,
@@ -198,7 +208,6 @@ export function ChatView({
   const [failedSessionId, setFailedSessionId] = useState<string | null>(null);
   const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
-  const [sessionApprovals, setSessionApprovals] = useState<ApprovalDto[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [hasUnreadNew, setHasUnreadNew] = useState(false);
   const [streamDraft, setStreamDraft] = useState('');
@@ -207,7 +216,6 @@ export function ChatView({
   const [liveShell, setLiveShell] = useState<{ command: string; output: string } | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [decidingId, setDecidingId] = useState<string | null>(null);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<PendingComposerAttachment[]>([]);
@@ -225,6 +233,7 @@ export function ChatView({
   const deltaRafRef = useRef<number | null>(null);
   const hadLiveStreamRef = useRef(false);
   const activeIdRef = useRef(activeId);
+  const initialChatModeRef = useRef(chatMode);
   const optimisticSeqRef = useRef(0);
 
   const resetPendingDelta = useCallback(() => {
@@ -379,7 +388,6 @@ export function ChatView({
       }
       setOptimisticMessages((prev) => reconcileOptimisticWithPersisted(prev, data.messages, sid));
       setTasks(data.tasks);
-      setSessionApprovals(data.approvals);
       if (options.clearLive !== false) {
         resetPendingDelta();
         hadLiveStreamRef.current = false;
@@ -401,8 +409,10 @@ export function ChatView({
         if (cancelled) return;
         updateSessions(list);
         if (list.length > 0) {
+          const preferred =
+            findPreferredSessionForMode(list, initialChatModeRef.current ?? 'main') ?? list[0]!;
           setActiveId((prev) =>
-            prev && list.some((s) => s.id === prev) ? prev : list[0]!.id
+            prev && list.some((s) => s.id === prev) ? prev : preferred.id
           );
         } else {
           setLoadingMessages(false);
@@ -454,7 +464,6 @@ export function ChatView({
           reconcileOptimisticWithPersisted(prev, data.messages, activeId)
         );
         setTasks(data.tasks);
-        setSessionApprovals(data.approvals);
         setHasMore(data.messages.length >= 30);
         setAnimatedMsgIds(new Set());
         resetPendingDelta();
@@ -487,7 +496,6 @@ export function ChatView({
   const activeTurnTask =
     runningTask ?? tasks.find((t) => t.status === 'WAITING_APPROVAL') ?? null;
   const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
-  const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
 
   // Reconcile App mode whenever activeSession resolves (guards stale persisted/URL mode mismatch)
   useEffect(() => {
@@ -595,7 +603,7 @@ export function ChatView({
       .map((m) => `${m.localId}:${m.status}`)
       .join(',');
     const liveToolsSig = liveTools.map((t) => `${t.tool}:${t.status}`).join(',');
-    const tailSig = `${latestMsgId}|${optimisticSig}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${pendingInlineApprovals.length}|${liveShell?.output.length ?? 0}|${sessionTurnAvatarState ?? ''}`;
+    const tailSig = `${latestMsgId}|${optimisticSig}|${streamDraft.length}|${liveInterimNotes.length}|${liveToolsSig}|${liveShell?.output.length ?? 0}|${sessionTurnAvatarState ?? ''}`;
 
     // Case 1: Restore anchor position after prepending older messages (no jump!)
     if (prependingAnchorRef.current) {
@@ -657,7 +665,6 @@ export function ChatView({
     liveInterimNotes,
     liveTools,
     liveShell,
-    pendingInlineApprovals.length,
     sessionTurnAvatarState,
     checkIsNearBottom,
     scrollToBottomInstant,
@@ -987,50 +994,65 @@ export function ChatView({
     setOptimisticMessages((prev) => prev.filter((item) => item.localId !== localId));
   };
 
-  const handleInlineDecision = async (approvalId: string, decision: 'approve' | 'reject') => {
-    setDecidingId(approvalId);
-    try {
-      await api.decideApproval(approvalId, { decision });
-      onApprovalDecided();
-      await reloadSessionData(activeId);
-    } finally {
-      setDecidingId(null);
-    }
-  };
-
-  const handleCreateSession = async (kind: 'main' | 'pet') => {
-    const created = await api.createSession(
-      kind,
-      getPersonaIdentity(kind === 'pet' ? 'pet' : 'ops').newSessionTitle
-    );
-    const list = await api.listSessions();
-    updateSessions(list);
-    onChatModeChange?.(kind);
-    setActiveId(created.id);
-    setShowSessionsDrawer(false);
-  };
+  const handleCreateSession = useCallback(
+    async (kind: 'main' | 'pet') => {
+      const created = await api.createSession(
+        kind,
+        getPersonaIdentity(kind === 'pet' ? 'pet' : 'ops').newSessionTitle
+      );
+      const list = await api.listSessions();
+      updateSessions(list);
+      setStoredChatPersonaMode(kind);
+      onChatModeChange?.(kind);
+      setActiveId(created.id);
+      setShowSessionsDrawer(false);
+    },
+    [onChatModeChange, setActiveId, updateSessions]
+  );
 
   const handleSelectSession = (sessionId: string) => {
     const found = sessions.find((s) => s.id === sessionId);
-    if (found) onChatModeChange?.(sessionKindToChatMode(found.kind));
+    if (found) {
+      const mode = sessionKindToChatMode(found.kind);
+      setStoredChatPersonaMode(mode);
+      onChatModeChange?.(mode);
+    }
     setActiveId(sessionId);
   };
 
-  const handleSwitchMode = async (kind: 'main' | 'pet') => {
-    if (kind === currentMode) return;
-    const target = findPreferredSessionForMode(sessions, kind);
-    if (target) {
-      onChatModeChange?.(kind);
-      setActiveId(target.id);
-    } else {
-      await handleCreateSession(kind);
-    }
-    showToast(
-      kind === 'pet'
-        ? '已切换至营业模式：写文案、回评论（隔离主机权限）'
-        : '已切换至运维模式：管主机、查日志、跑命令'
-    );
-  };
+  const handleSwitchMode = useCallback(
+    async (kind: 'main' | 'pet') => {
+      if (kind === currentMode) return;
+      setStoredChatPersonaMode(kind);
+      if (kind === 'pet') setShowSessionsDrawer(false);
+      const target = findPreferredSessionForMode(sessions, kind);
+      if (target) {
+        onChatModeChange?.(kind);
+        setActiveId(target.id);
+      } else {
+        await handleCreateSession(kind);
+      }
+      showToast(
+        kind === 'pet'
+          ? '正在和抠抠聊天（社媒营业 · 隔离主机权限）'
+          : '正在和酷酷聊天（运维主机 · 高危操作自动送审）'
+      );
+    },
+    [currentMode, handleCreateSession, onChatModeChange, sessions, setActiveId]
+  );
+
+  // Explicit one-key persona toggle (`Alt + S`) — never auto-routes by content
+  useEffect(() => {
+    if (!isActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') {
+        e.preventDefault();
+        void handleSwitchMode(currentMode === 'pet' ? 'main' : 'pet');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentMode, handleSwitchMode, isActive]);
 
   const handleAbort = async (taskId: string) => {
     await api.abortTask(taskId);
@@ -1102,20 +1124,20 @@ export function ChatView({
       data-session-persona={sessionPersona}
       className="h-full flex overflow-hidden relative"
     >
-      {/* Mode Switch Toast (below desktop mode bar & mobile header so it never occludes controls) */}
+      {/* Mode Switch Toast (top-centered below header so it never occludes composer) */}
       {modeToast && (
         <div
           role="status"
           data-mode-toast="true"
-          className="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[114px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
+          className="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[64px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
         >
           {modeToast}
         </div>
       )}
 
-      {/* Desktop Collapsible Session List Drawer (mobile uses unified MobileSidebarDrawer) */}
+      {/* Desktop Collapsible Kuku Session Drawer (collapsed by default; never mounted in Koukou mode) */}
       <ChatSessionDrawer
-        open={showSessionsDrawer}
+        open={currentMode === 'main' && showSessionsDrawer}
         loading={loadingInitial}
         chatMode={currentMode}
         sessions={sessions}
@@ -1127,71 +1149,52 @@ export function ChatView({
 
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Desktop Top Mode Bar + All Sessions Trigger (mobile moves sessions & mode into MobileSidebarDrawer) */}
-        <div className="hidden md:flex px-4 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              data-active-tab={showSessionsDrawer ? 'true' : undefined}
-              onClick={() => setShowSessionsDrawer((v) => !v)}
-              className={`btn-tactile h-10 md:h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
-                showSessionsDrawer
-                  ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
-                  : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-              }`}
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>全部会话</span>
-              <span
-                className={`font-mono text-[10.5px] tabular-nums ${
-                  showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
-                }`}
-              >
-                {loadingInitial ? '…' : modeFilteredSessions.length}
-              </span>
-            </button>
+        {/* Lightweight Context Strip: Kuku session drawer toggle (main only) + active task abort + right-panel restore */}
+        {(currentMode === 'main' || runningTask) && (
+          <div className="hidden md:flex px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {currentMode === 'main' && (
+                <button
+                  type="button"
+                  data-kuku-session-drawer-btn="true"
+                  data-active-tab={showSessionsDrawer ? 'true' : undefined}
+                  onClick={() => setShowSessionsDrawer((v) => !v)}
+                  className={`btn-tactile h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+                    showSessionsDrawer
+                      ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>酷酷会话</span>
+                  <span
+                    className={`font-mono text-[10.5px] tabular-nums ${
+                      showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {loadingInitial ? '…' : modeFilteredSessions.length}
+                  </span>
+                </button>
+              )}
+            </div>
 
-            <SegmentedTabs
-              size="sm"
-              activeKey={currentMode}
-              onChange={(key) => void handleSwitchMode(key)}
-              items={[
-                {
-                  key: 'main',
-                  label: '运维模式',
-                  icon: <Cpu className="h-3.5 w-3.5" />,
-                },
-                {
-                  key: 'pet',
-                  label: '营业模式',
-                  icon: <Sparkles className="h-3.5 w-3.5" />,
-                },
-              ]}
-            />
-
-            <span className="hidden lg:inline text-xs text-[var(--text-secondary)] truncate">
-              {currentMode === 'pet'
-                ? '营业：写社媒文案、回外网评论（物理隔离主机权限）'
-                : '运维：管主机、查日志、跑命令（高危操作自动送审）'}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {runningTask && (
+                <button
+                  type="button"
+                  onClick={() => void handleAbort(runningTask.id)}
+                  className="btn-danger-outline h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  中止任务 ({runningTask.step_count}/{runningTask.max_steps})
+                </button>
+              )}
+              {currentMode === 'main' && opsLivingCollapsed && (
+                <OpsLivingExpandButton onExpand={() => toggleOpsLivingPanel(false)} />
+              )}
+            </div>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {runningTask && (
-              <button
-                type="button"
-                onClick={() => void handleAbort(runningTask.id)}
-                className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Square className="h-2.5 w-2.5 fill-current" />
-                中止任务 ({runningTask.step_count}/{runningTask.max_steps})
-              </button>
-            )}
-            {currentMode === 'main' && opsLivingCollapsed && (
-              <OpsLivingExpandButton onExpand={() => toggleOpsLivingPanel(false)} />
-            )}
-          </div>
-        </div>
+        )}
 
         {/* Desktop Permanent Hero Mascot Strip on Pet Persona Chat Header (mobile keeps only top bar + messages + composer) */}
         {currentMode === 'pet' && (
@@ -1221,6 +1224,30 @@ export function ChatView({
                 : 'flex-1'
             }`}
           >
+            {/* Foreground Submission Card (top of Home chat area; zero placeholder when queue is empty) */}
+            {(pendingApprovals.length > 0 || focusApprovalId) && (
+              <div className="relative z-10 px-4 md:px-6 pt-3 shrink-0 empty:hidden">
+                <div
+                  className={`w-full mx-auto empty:hidden ${
+                    currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+                  }`}
+                >
+                  <SubmissionCard
+                    pendingApprovals={pendingApprovals}
+                    focusApprovalId={focusApprovalId}
+                    instantFocus={instantApprovalFocus}
+                    onDecided={async () => {
+                      onApprovalDecided();
+                      if (activeId) {
+                        await reloadSessionData(activeId, { clearLive: false });
+                      }
+                    }}
+                    onClearFocus={onClearApprovalFocus}
+                    onFallbackToHistory={onFallbackApprovalHistory}
+                  />
+                </div>
+              </div>
+            )}
 
           {/* Message Stream Container (relative wrapper for floating "有新消息 ↓" pill) */}
           <div className="relative z-10 flex-1 min-h-0 flex flex-col">
@@ -1373,103 +1400,6 @@ export function ChatView({
                             <span>发送中…</span>
                           </span>
                         )}
-                      </div>
-                    );
-                  })}
-
-                {/* Inline Pending Approval Cards */}
-                {!isLoading &&
-                  pendingInlineApprovals.map((apr) => {
-                    const isL3 = apr.risk_level === 'L3';
-                    const preview =
-                      typeof apr.payload.command === 'string'
-                        ? apr.payload.command
-                        : typeof apr.payload.text === 'string'
-                          ? apr.payload.text
-                          : JSON.stringify(apr.payload, null, 2);
-
-                    return (
-                      <div
-                        key={apr.id}
-                        data-inline-approval="true"
-                        className={`${
-                          isOpsSession ? 'max-w-[96%] md:max-w-[92%]' : 'ml-[38px] max-w-[88%]'
-                        } muse-card overflow-hidden`}
-                      >
-                        <div
-                          className={`h-1 w-full ${
-                            isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
-                          }`}
-                        />
-                        <div className="p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] flex-wrap">
-                              <AlertTriangle
-                                className={`h-4 w-4 ${
-                                  isL3 ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
-                                }`}
-                              />
-                              <span>{apr.title}</span>
-                              <span
-                                className={`text-[11px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] ${
-                                  isL3
-                                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                    : 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                                }`}
-                              >
-                                {isL3 ? 'L3 高危' : 'L2 外发'}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => onJumpApprovals(apr.id)}
-                              className="btn-tactile btn-touch px-2 rounded-[var(--radius-control)] text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0 inline-flex items-center"
-                            >
-                              去审批页编辑
-                            </button>
-                          </div>
-
-                          {isL3 ? (
-                            <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] px-3.5 py-2.5 font-mono text-xs text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto">
-                              $ {preview}
-                            </div>
-                          ) : (
-                            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
-                              {preview}
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={decidingId === apr.id}
-                              data-loading={decidingId === apr.id ? 'true' : undefined}
-                              onClick={() => void handleInlineDecision(apr.id, 'approve')}
-                              className="btn-approve ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {decidingId === apr.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Check className="h-3.5 w-3.5" />
-                              )}
-                              通过
-                            </button>
-                            <button
-                              type="button"
-                              disabled={decidingId === apr.id}
-                              data-loading={decidingId === apr.id ? 'true' : undefined}
-                              onClick={() => void handleInlineDecision(apr.id, 'reject')}
-                              className="btn-danger ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {decidingId === apr.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <X className="h-3.5 w-3.5" />
-                              )}
-                              拒绝
-                            </button>
-                          </div>
-                        </div>
                       </div>
                     );
                   })}
@@ -1743,13 +1673,51 @@ export function ChatView({
 
               <div className="px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
+                  {/* Explicit Persona Switcher in Composer (酷酷 / 抠抠 · Alt+S) */}
+                  <div
+                    role="group"
+                    aria-label="切换对话对象"
+                    data-persona-composer-switch="true"
+                    title="切换对话对象（Alt + S）"
+                    className="ops-chat-pill inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--bg-soft)] border border-[var(--border)] p-0.5 shrink-0"
+                  >
+                    <button
+                      type="button"
+                      data-persona-switch="main"
+                      aria-pressed={currentMode === 'main'}
+                      onClick={() => void handleSwitchMode('main')}
+                      className={`ops-chat-pill h-8 md:h-7 px-2.5 rounded-[var(--radius-pill)] text-[11.5px] inline-flex items-center gap-1 cursor-pointer ${
+                        currentMode === 'main'
+                          ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                      }`}
+                    >
+                      <Cpu className="h-3 w-3 shrink-0" />
+                      <span>酷酷</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-persona-switch="pet"
+                      aria-pressed={currentMode === 'pet'}
+                      onClick={() => void handleSwitchMode('pet')}
+                      className={`ops-chat-pill h-8 md:h-7 px-2.5 rounded-[var(--radius-pill)] text-[11.5px] inline-flex items-center gap-1 cursor-pointer ${
+                        currentMode === 'pet'
+                          ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <span>抠抠</span>
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     disabled={pendingAttachments.filter((p) => p.status !== 'error').length >= UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE}
                     onClick={() => fileInputRef.current?.click()}
                     title={`上传图片/视频/文件（最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个）`}
                     aria-label="添加附件"
-                    className="btn-icon ops-chat-pill h-10 w-10 md:h-9 md:w-9 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                    className="btn-icon ops-chat-pill h-9 w-9 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   >
                     <Paperclip className="h-4 w-4" />
                   </button>
@@ -1757,17 +1725,18 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={insertShellPrefix}
-                      className="btn-secondary ops-chat-pill h-10 md:h-7 px-3 md:px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="btn-secondary ops-chat-pill h-9 md:h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
-                      /shell 命令
+                      <span>/shell</span>
+                      <span className="hidden sm:inline">命令</span>
                     </button>
                   )}
                   {runningTask && (
                     <button
                       type="button"
                       onClick={() => void handleAbort(runningTask.id)}
-                      className="md:hidden btn-danger-outline ops-chat-pill h-10 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="md:hidden btn-danger-outline ops-chat-pill h-9 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Square className="h-2.5 w-2.5 fill-current" />
                       中止

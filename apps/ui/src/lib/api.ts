@@ -11,6 +11,7 @@ import type {
   LlmProviderPublicDto,
   LlmRole,
   LlmRoleRouteDto,
+  MemoryProseSnapshotDto,
   MessageDto,
   OpsAuditLogDto,
   OpsDailyNoteResultDto,
@@ -336,6 +337,14 @@ export const api = {
   listApprovals(status?: ApprovalStatus): Promise<ApprovalDto[]> {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return request(`/api/approvals${qs}`);
+  },
+
+  getApproval(id: string): Promise<ApprovalDto> {
+    return request(`/api/approvals/${encodeURIComponent(id)}`);
+  },
+
+  getMemoryProse(): Promise<MemoryProseSnapshotDto> {
+    return request('/api/memory/prose');
   },
 
   decideApproval(
