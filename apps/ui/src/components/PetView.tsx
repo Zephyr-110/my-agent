@@ -37,7 +37,6 @@ interface PetViewProps {
   onSubTabChange?: (tab: PetSubTab) => void;
   focusDraftId?: string | null;
   petBgId?: PetBackgroundId;
-  isPetTheme?: boolean;
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
   subscribeWs: WsSubscribeFn;
   onApprovalCreated: () => void;
@@ -60,7 +59,6 @@ export function PetView({
   onSubTabChange,
   focusDraftId,
   petBgId = 'default',
-  isPetTheme = true,
   onMissingPetBg,
   subscribeWs,
   onApprovalCreated,
@@ -804,16 +802,22 @@ export function PetView({
               className="btn-tactile muse-card w-full p-[var(--density-card-pad)] text-left flex flex-col sm:flex-row sm:items-center gap-4 hover:border-[var(--border-strong)] group cursor-pointer"
             >
               <div className="relative h-28 sm:h-24 w-full sm:w-44 shrink-0 rounded-[var(--radius-control)] border border-[var(--border)] overflow-hidden bg-[#faf6f0]">
-                <PetBackgroundLayer
-                  bgId={petBgId}
-                  isPetTheme={isPetTheme}
-                  forcePetPreview
-                  isActiveSurface={isActive && subTab === 'appearance'}
-                  onMissingBackground={onMissingPetBg}
-                />
-                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between pointer-events-none">
-                  <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
-                  <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+                <div
+                  data-theme="pet"
+                  data-pet-bg-preview="true"
+                  className="relative h-full w-full bg-[#faf6f0]"
+                >
+                  <PetBackgroundLayer
+                    bgId={petBgId}
+                    isPetTheme
+                    forcePetPreview
+                    isActiveSurface={isActive && subTab === 'appearance'}
+                    onMissingBackground={onMissingPetBg}
+                  />
+                  <div className="relative z-10 h-full p-2.5 flex flex-col justify-between pointer-events-none">
+                    <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
+                    <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+                  </div>
                 </div>
               </div>
 

@@ -152,13 +152,11 @@ export function App() {
   const activeTheme: AppTheme =
     tab === 'ops'
       ? 'ops'
-      : tab === 'pet'
-        ? 'pet'
-        : tab === 'chat'
-          ? chatMode === 'pet'
-            ? 'pet'
-            : 'ops'
-          : lastPersonaTheme;
+      : tab === 'chat'
+        ? chatMode === 'pet'
+          ? 'pet'
+          : 'ops'
+        : lastPersonaTheme;
 
   const activePersona = getPersonaIdentity(activeTheme);
 
@@ -542,8 +540,6 @@ export function App() {
       setTab(next);
       if (next === 'ops') {
         setLastPersonaTheme('ops');
-      } else if (next === 'pet') {
-        setLastPersonaTheme('pet');
       } else if (next === 'chat') {
         setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
       }
@@ -973,30 +969,35 @@ export function App() {
           {visitedTabs.includes('pet') && (
             <section
               aria-hidden={tab !== 'pet'}
-              data-surface="panel"
+              data-theme="ops"
+              data-pet-console-pane="true"
               data-pane-dir={tab === 'pet' ? pageDirection : undefined}
               data-pane-entering={enteringTab === 'pet' ? 'true' : undefined}
-              className={`page-pane ${tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'}`}
+              className={`page-pane bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
+                tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'
+              }`}
             >
-              <PetView
-                isActive={tab === 'pet'}
-                activeSubTab={petSubTab}
-                onSubTabChange={(sub) => {
-                  setFocusPetDraftId(null);
-                  handlePetSubTabChange(sub);
-                }}
-                focusDraftId={focusPetDraftId}
-                petBgId={petBgId}
-                isPetTheme={activeTheme === 'pet'}
-                onMissingPetBg={handleMissingPetBackground}
-                subscribeWs={subscribe}
-                onApprovalCreated={() => {
-                  setApprovalSignal((n) => n + 1);
-                  void refreshPendingCount();
-                }}
-                onDraftReviewsChanged={() => setDraftReviewSignal((n) => n + 1)}
-                onNavigateSettingsAppearance={() => handleInternalPath('/settings?section=appearance')}
-              />
+              <div aria-hidden="true" className="ops-canvas-grain" />
+              <div data-surface="panel" className="relative h-full">
+                <PetView
+                  isActive={tab === 'pet'}
+                  activeSubTab={petSubTab}
+                  onSubTabChange={(sub) => {
+                    setFocusPetDraftId(null);
+                    handlePetSubTabChange(sub);
+                  }}
+                  focusDraftId={focusPetDraftId}
+                  petBgId={petBgId}
+                  onMissingPetBg={handleMissingPetBackground}
+                  subscribeWs={subscribe}
+                  onApprovalCreated={() => {
+                    setApprovalSignal((n) => n + 1);
+                    void refreshPendingCount();
+                  }}
+                  onDraftReviewsChanged={() => setDraftReviewSignal((n) => n + 1)}
+                  onNavigateSettingsAppearance={() => handleInternalPath('/settings?section=appearance')}
+                />
+              </div>
             </section>
           )}
           {visitedTabs.includes('approvals') && (
