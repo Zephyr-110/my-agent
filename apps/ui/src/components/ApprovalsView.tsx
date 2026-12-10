@@ -253,7 +253,7 @@ export function ApprovalsView({
             </div>
           </div>
         ) : (
-          <div data-page-stagger-skip="true" className="space-y-4">
+          <div data-page-stagger-skip="true" data-mobile-solid-list="true" className="space-y-4">
             {visibleItems.map((item) => {
               const staggerIdx = staggerSlots.get(item.id);
               const isL3 = item.risk_level === 'L3';
@@ -295,8 +295,8 @@ export function ApprovalsView({
                   <div className="p-[var(--density-card-pad)] space-y-4">
                     {/* First-screen priority: Risk Level + Title + Impact Scope */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
                           {isL3 ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-xs font-semibold">
                               <ShieldAlert className="h-3.5 w-3.5" />
@@ -311,15 +311,15 @@ export function ApprovalsView({
                               外发确认（L2）
                             </span>
                           )}
-                          <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
+                          <h3 className="text-[16px] font-bold text-[var(--text-primary)] min-w-0 break-words [overflow-wrap:anywhere]">
                             {item.title}
                           </h3>
                         </div>
-                        <p className="text-xs text-[var(--text-secondary)]">
+                        <p className="text-xs text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
                           <span className="font-semibold text-[var(--text-primary)]">影响范围：</span>
                           {impactText}
                           {matchedRule && (
-                            <span className="ml-2 text-[var(--text-muted)] font-mono">
+                            <span className="ml-2 text-[var(--text-muted)] font-mono break-all">
                               （命中规则：{matchedRule}）
                             </span>
                           )}
@@ -407,7 +407,7 @@ export function ApprovalsView({
                             className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--primary)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
                           />
                         ) : (
-                          <p className="text-[14px] leading-[1.7] text-[var(--text-primary)] whitespace-pre-wrap">
+                          <p className="text-[14px] leading-[1.7] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                             {preview}
                           </p>
                         )}

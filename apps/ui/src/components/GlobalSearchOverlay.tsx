@@ -285,7 +285,7 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
                   )}
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {emptyCategoryLinks.map((entry) => {
                     const Icon = GROUP_META[entry.key].icon;
                     return (

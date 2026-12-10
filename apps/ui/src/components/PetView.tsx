@@ -405,7 +405,7 @@ export function PetView({
                 </div>
               )}
 
-              <div className="grid md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="muse-card p-[var(--density-card-pad)] space-y-3 min-w-0">
                   <div className="pet-display-title text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Sparkles className="h-4 w-4 text-[var(--primary)]" />
@@ -495,12 +495,12 @@ export function PetView({
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2 min-w-0">
                   <div className="text-xs font-semibold text-[var(--text-secondary)]">
                     脱敏素材池（{loading ? '…' : snippets.length}）
                   </div>
-                  <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
+                  <div data-mobile-solid-list="true" className="muse-card divide-y divide-[var(--border)] overflow-hidden">
                     {snippets.length === 0 ? (
                       <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                         暂无素材切片
@@ -508,7 +508,7 @@ export function PetView({
                     ) : (
                       snippets.map((sn) => (
                         <div key={sn.id} className="p-4 text-xs space-y-1.5">
-                          <p className="text-[var(--text-primary)] leading-relaxed">{sn.content}</p>
+                          <p className="text-[var(--text-primary)] leading-relaxed break-words [overflow-wrap:anywhere]">{sn.content}</p>
                           <div className="text-[11px] text-[var(--text-muted)] flex justify-between">
                             <span className="font-mono">{sn.source_ref || 'auto'}</span>
                             <span>{sn.is_used ? '已使用' : '待使用'}</span>
@@ -523,7 +523,7 @@ export function PetView({
                   <div className="text-xs font-semibold text-[var(--text-secondary)]">
                     发帖记录（{loading ? '…' : posts.length}）
                   </div>
-                  <div className="muse-card divide-y divide-[var(--border)] overflow-hidden">
+                  <div data-mobile-solid-list="true" className="muse-card divide-y divide-[var(--border)] overflow-hidden">
                     {posts.length === 0 ? (
                       <div className="p-7 text-center text-xs text-[var(--text-secondary)]">
                         暂无发帖记录
@@ -542,7 +542,7 @@ export function PetView({
                             </span>
                             <span className="text-[var(--text-muted)] font-mono">{p.status}</span>
                           </div>
-                          <p className="text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                          <p className="text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                             {p.content}
                           </p>
                         </div>
@@ -556,7 +556,7 @@ export function PetView({
 
           {/* Segment 2: 草稿审核 (Group 4: Ops <-> Pet Governance Channel migrated verbatim from OpsView) */}
           {subTab === 'reviews' && (
-            <div className="muse-card p-[var(--density-card-pad)] space-y-4">
+            <div data-mobile-solid-list="true" className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -712,12 +712,12 @@ export function PetView({
                           </span>
                         </div>
 
-                        <p className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                        <p className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                           {draft.content}
                         </p>
 
                         {draft.ops_comment && (
-                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
                             <strong className="text-[var(--text-primary)]">
                               运维点评（{draft.reviewer}）：
                             </strong>

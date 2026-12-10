@@ -739,7 +739,7 @@ export function SettingsView({
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   首次接入大模型 · 三步完成配置
                 </div>
-                <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
                     <div className="font-bold text-[var(--text-primary)]">1. 选服务商</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
@@ -762,7 +762,7 @@ export function SettingsView({
               </div>
             )}
 
-            <div className="grid lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
               {/* Form (3 cols wide for comfortable inputs & full protocol text) */}
               <form
                 onSubmit={handleSaveProvider}
@@ -791,7 +791,7 @@ export function SettingsView({
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       服务商名字
@@ -959,12 +959,12 @@ export function SettingsView({
                         }}
                         className="btn-tactile w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 cursor-pointer"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[var(--text-primary)] font-mono">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-xs font-bold text-[var(--text-primary)] font-mono truncate min-w-0">
                             {p.id}
                           </span>
                           <span
-                            className={`text-[11px] font-medium px-2 py-0.5 rounded-[var(--radius-pill)] ${
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded-[var(--radius-pill)] shrink-0 ${
                               p.has_key
                                 ? 'bg-[var(--success-soft)] text-[var(--success)]'
                                 : 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -1014,7 +1014,7 @@ export function SettingsView({
               </button>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {ROLES.map(({ role, title, desc, icon: Icon }) => {
                 const d = routeDrafts[role];
                 const update = (patch: Partial<typeof d>) =>

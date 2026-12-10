@@ -1307,7 +1307,7 @@ export function ChatView({
                         {opt.content.trim().length > 0 && (
                           <div
                             data-user-enter="true"
-                            className={`msg-user-enter max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words border ${
+                            className={`msg-user-enter max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] border ${
                               isFailed
                                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
                                 : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
@@ -1408,7 +1408,7 @@ export function ChatView({
                               $ {preview}
                             </div>
                           ) : (
-                            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
+                            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                               {preview}
                             </div>
                           )}

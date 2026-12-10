@@ -7,6 +7,7 @@ interface CopyButtonProps {
   label?: string;
   copiedLabel?: string;
   variant?: 'surface' | 'terminal';
+  badgeSide?: 'left' | 'right';
   className?: string;
   ariaLabel?: string;
 }
@@ -23,6 +24,7 @@ export function CopyButton({
   label = '复制',
   copiedLabel = '已复制',
   variant = 'surface',
+  badgeSide = 'left',
   className = '',
   ariaLabel,
 }: CopyButtonProps) {
@@ -61,16 +63,17 @@ export function CopyButton({
 
   return (
     <span className={`relative inline-flex items-center shrink-0 ${className}`}>
-      <span
-        role="status"
-        aria-live="polite"
-        aria-hidden={!copied}
-        className={`pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-0.5 text-[10.5px] font-medium leading-tight shadow-xs transition-opacity duration-150 ${badgeTone} ${
-          copied ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
-        {copiedLabel}
-      </span>
+      {copied && (
+        <span
+          role="status"
+          aria-live="polite"
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-0.5 text-[10.5px] font-medium leading-tight shadow-xs ${
+            badgeSide === 'right' ? 'left-full ml-1' : 'right-full mr-1'
+          } ${badgeTone}`}
+        >
+          {copiedLabel}
+        </span>
+      )}
       <button
         type="button"
         onClick={(e) => {

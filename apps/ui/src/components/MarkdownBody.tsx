@@ -111,7 +111,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
 
   return (
     <div
-      className={`min-w-0 max-w-full text-[14px] leading-[1.7] text-[var(--text-primary)] break-words ${className}`}
+      className={`min-w-0 max-w-full text-[14px] leading-[1.7] text-[var(--text-primary)] break-words [overflow-wrap:anywhere] ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}

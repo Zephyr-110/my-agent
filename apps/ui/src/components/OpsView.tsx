@@ -739,7 +739,7 @@ export function OpsView({
           {selectedCommitObj && (
             <p
               data-ops-snapshot-desc="true"
-              className="text-xs text-[var(--text-secondary)] bg-[var(--bg-soft)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 py-2 break-words"
+              className="text-xs text-[var(--text-secondary)] bg-[var(--bg-soft)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 py-2 break-words [overflow-wrap:anywhere]"
             >
               <span className="font-mono text-[var(--text-muted)] mr-1.5">
                 {selectedCommitObj.hash.slice(0, 7)}
@@ -771,7 +771,7 @@ export function OpsView({
             </span>
           </div>
 
-          <div className="muse-card overflow-hidden">
+          <div data-mobile-solid-list="true" className="muse-card overflow-hidden">
             {loading ? (
               <div className="p-4 space-y-2.5">
                 <div className="skeleton h-9 w-full rounded-[var(--radius-control)]" />

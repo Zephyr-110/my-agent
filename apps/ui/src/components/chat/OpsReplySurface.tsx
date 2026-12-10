@@ -143,6 +143,7 @@ export function OpsReplySurface({
             label="复制"
             copiedLabel="已复制"
             ariaLabel="复制回复原文"
+            badgeSide="right"
             className="ops-chat-pill"
           />
 

@@ -235,7 +235,7 @@ export function ToolCallCard({
                 {interimNotes.map((note, idx) => (
                   <p
                     key={`${keyPrefix}-note-${idx}`}
-                    className="text-[12px] text-[var(--text-secondary)] leading-relaxed px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 border border-[var(--border)]/70 whitespace-pre-wrap break-words"
+                    className="text-[12px] text-[var(--text-secondary)] leading-relaxed px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 border border-[var(--border)]/70 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                   >
                     {note}
                   </p>

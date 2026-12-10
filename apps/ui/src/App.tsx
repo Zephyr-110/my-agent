@@ -752,7 +752,7 @@ export function App() {
     <div
       data-theme={activeTheme}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
-      className="app-shell-viewport relative w-screen muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
+      className="app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
       {/* Unified Root Full-Screen Background Stage (300ms crossfade on Ops <-> Pet switch) */}
       <RootSceneStage

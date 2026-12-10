@@ -388,7 +388,7 @@ export function VaultPetView({
           <div className="space-y-5">
             {/* 4 Featured Cards with distinct icons, neutral tags, hover lift & clear CTA */}
             {loading ? (
-              <div className="grid sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {[0, 1, 2, 3].map((i) => (
                   <div key={i} className="muse-card p-[var(--density-card-pad)] space-y-2.5">
                     <div className="skeleton h-5 w-36 rounded-[var(--radius-pill)]" />
@@ -397,7 +397,7 @@ export function VaultPetView({
                 ))}
               </div>
             ) : (
-              <div className="grid sm:grid-cols-2 gap-3.5">
+              <div data-mobile-solid-list="true" className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {FEATURED_CARDS.filter((c) => memoryFiles.some((f) => f.path === c.path)).map(
                   (card) => {
                     const meta = describeVaultFile(card.path);
@@ -464,7 +464,10 @@ export function VaultPetView({
                 </span>
               </div>
 
-              <div className="muse-card p-[var(--density-card-pad)] grid sm:grid-cols-2 gap-2.5">
+              <div
+                data-mobile-solid-list="true"
+                className="muse-card p-[var(--density-card-pad)] grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
                 {loading ? (
                   <>
                     <div className="skeleton h-14 rounded-[var(--radius-control)]" />
@@ -482,7 +485,7 @@ export function VaultPetView({
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
+                        className="btn-tactile w-full min-w-0 min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <FileText className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -515,7 +518,10 @@ export function VaultPetView({
                   </span>
                 </div>
 
-                <div className="muse-card p-[var(--density-card-pad)] grid sm:grid-cols-2 gap-2.5">
+                <div
+                  data-mobile-solid-list="true"
+                  className="muse-card p-[var(--density-card-pad)] grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                >
                   {filteredSkillFiles.map((f) => {
                     const meta = describeVaultFile(f.path);
                     return (
@@ -523,7 +529,7 @@ export function VaultPetView({
                         key={f.path}
                         type="button"
                         onClick={() => void openDocument(f.path)}
-                        className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
+                        className="btn-tactile w-full min-w-0 min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Wand2 className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
@@ -550,7 +556,7 @@ export function VaultPetView({
 
         {/* Sub-tab 2: Skills Toggle Cards */}
         {subTab === 'skills' && (
-          <div className="space-y-3">
+          <div data-mobile-solid-list="true" className="space-y-3">
             {loading ? (
               <div className="space-y-3">
                 <div className="skeleton h-20 rounded-[var(--radius-card)]" />
@@ -570,7 +576,7 @@ export function VaultPetView({
                       <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
                         {s.mode === 'pet_social' ? '营业模式' : s.mode}
                       </span>
-                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                      <span className="text-[11px] font-mono text-[var(--text-muted)] break-words [overflow-wrap:anywhere]">
                         {s.name}
                       </span>
                     </div>
@@ -622,7 +628,7 @@ export function VaultPetView({
         {subTab === 'backup' && (
           <div className="muse-card p-[var(--density-card-pad)] space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] flex-wrap">
                   <HardDrive className="h-4 w-4 text-[var(--primary)]" />
                   <span>记忆与数据库备份</span>
@@ -637,7 +643,7 @@ export function VaultPetView({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                <p className="text-xs text-[var(--text-secondary)] mt-1 break-words [overflow-wrap:anywhere]">
                   最后一次成功时间：
                   <span className="font-mono font-semibold text-[var(--text-primary)] ml-1 tabular-nums">
                     {backupStatus?.last_success_at
@@ -726,7 +732,7 @@ export function VaultPetView({
 
             {showManifest && backupStatus?.last_manifest && (
               <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
-                <div className="text-[var(--text-secondary)]">
+                <div className="text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
                   <strong>严格排除项：</strong>
                   <span className="font-mono">
                     {backupStatus.last_manifest.excluded_paths.join(' · ')}
@@ -737,8 +743,8 @@ export function VaultPetView({
                 </div>
                 <div className="max-h-44 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] font-mono text-[11px]">
                   {backupStatus.last_manifest.files.map((f) => (
-                    <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
-                      <span title={f.path} className="truncate text-[var(--text-primary)]">
+                    <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2 min-w-0">
+                      <span title={f.path} className="truncate min-w-0 text-[var(--text-primary)]">
                         {truncatePathBySegments(f.path)}
                       </span>
                       <span className="text-[var(--text-muted)] shrink-0 tabular-nums">

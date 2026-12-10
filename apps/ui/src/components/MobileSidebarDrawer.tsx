@@ -294,6 +294,7 @@ export function MobileSidebarDrawer({
 
           <div
             ref={sessionListRef}
+            data-mobile-solid-list="true"
             data-scroll-fade={sessionFade}
             className="flex-1 overflow-y-auto p-2.5 space-y-1"
           >

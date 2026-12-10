@@ -2443,3 +2443,95 @@ Scope & Static Freeze: **纯前端时间维度与交互手感改造**，`apps/br
 - **冻结路径与 `UI_RULES.md` 自证**：
   - `git diff 03672e2 --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**。
   - 新建模块规模：`motionOrchestration.ts` 142 行（`≤ 250`）、`scrollMotion.ts` 144 行（`≤ 250`）、`RootSceneStage.tsx` 115 行（`≤ 350`）、`ChatSessionDrawer.tsx` 119 行（`≤ 350`）；本提交内 `App.tsx` 净减 **25 行**、`ChatView.tsx` 净减 **15 行**，其余豁免文件净增均 `≤ +15`（远低于 `+30` 红线）。
+
+
+---
+
+# WORKORDER-NOTES — 2026-12-10（前端工单 · 横滑根治 + 列表重影：补丁批第 5 条先行）
+
+Baseline: `19d61c4`  
+Revertability: **单提交独立成组**，可直接 `git revert <commit>` 整批回退至 `19d61c4`。  
+Scope & Red Lines: **仅改动 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/brain/**`、`packages/shared/**`、`ops-hand/**`、`apps/ui/src/index.css` 与 `apps/ui/src/fonts.css` **0 行改动**；未触碰其余 4 条待办（左滑关抽屉、绿灯呼吸、宠物页主题解绑、回话串脸）、场景层及人格逻辑；静态视觉除第 2 项明示的「移动端滚动列表面实心化（取既有 `var(--bg-card)` 实色、零新颜色/新圆角）」外与上版零差异。
+
+---
+
+## 1. 第 1 项：六页 × 13 子视图量宽前后对照表（无头 Chromium，含长路径/长 URL/长规则名压测）
+
+| 页面 / 子视图 | 视口 | 修前 `scrollW / clientW` | 修前横向可滚 / 犯人数 | 修后 `scrollW / clientW` | 修后横向可滚 / 犯人数 |
+| --- | --- | --- | --- | --- | --- |
+| `chat`（对话） | `390×844` | `390 / 390` | 否 / **1**（左侧复制徽标 `-34px` 出界） | `390 / 390` | 否 / **0** |
+| `pet:social`（宠物·社交） | `390×844` | `390 / 390`（卡内 `512 / 356`） | 否 / **2**（发帖长 URL 撑出） | `390 / 390` | 否 / **0** |
+| `pet:reviews`（宠物·草稿审核） | `390×844` | **`592 / 390`（`+202px`）** | **是** / **5** | **`390 / 390`** | **否 / 0** |
+| `pet:appearance`（宠物·背景） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `approvals`（审批） | `390×844` | `390 / 390`（卡内 `388 / 356`，规则 `right=405px`） | 否 / **8** | `390 / 390` | 否 / **0** |
+| `vault:vault`（记忆·档案列表） | `390×844` | **`756 / 390`（`+366px`）** | **是** / **12+**（整列卡片与右侧标签顶至 `741px`） | **`390 / 390`** | **否 / 0**（竖滚 `0→180→360→560→733` 全程 `scrollLeft = 0`） |
+| `vault:skills`（记忆·技能插槽） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `vault:backup`（记忆·备份清单） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `ops`（主机体检） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `settings:providers`（设置·凭证） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `settings:routes`（设置·路由） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `settings:appearance`（设置·外观） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| `settings:security`（设置·安全） | `390×844` | `390 / 390` | 否 / 0 | `390 / 390` | 否 / **0** |
+| 桌面六页全览（`chat`/`pet`/`approvals`/`vault`/`ops`/`settings`） | `1440×900` | 全部 `scrollW = clientW`（`pet:social` 有 2 处卡内长 URL 溢出） | 否 / 2 | 全部 `scrollW = clientW` | 否 / **0** |
+
+---
+
+## 2. 犯人按病根分类清单（实测定位 + 同类根治）
+
+| 病根类 | 页面与文件落点 | 具体元素与实测病灶 | 修法 |
+| --- | --- | --- | --- |
+| **A 类：响应式 `grid` 缺 `grid-cols-1` + 网格子项缺 `min-w-0`**（真机记忆页横滑头号元凶） | `VaultPetView.tsx:391,400,467,518`、`PetView.tsx:408,498`、`SettingsView.tsx:742,765,794,1017`、`GlobalSearchOverlay.tsx:288` | `<div className="grid sm:grid-cols-2">` 在 `<640px` 落入隐式 `auto` 列，最小列宽退化为最长文件名 `min-content`（记忆页实测整列撑至 `756px`、右侧标签顶到 `741px`）；子 `<button>` 缺 `min-w-0 w-full` | 全部响应式网格统一补 `grid-cols-1`；记忆档案/技能文档行按钮补 `w-full min-w-0`；设置页已保存服务商 ID 补 `min-w-0 truncate` |
+| **B 类：无空格长串（URL/规则名/标签/远端地址）在 `whitespace-pre-wrap` 或 flex 块内不断词** | `PetView.tsx:511,545,715,720`、`ApprovalsView.tsx:298,314,318,322,410`、`VaultPetView.tsx:573,625,640,729,741`、`ChatMessageItem.tsx:117`、`ChatView.tsx:1310,1411`、`ToolCallCard.tsx:238`、`OpsView.tsx:742`、`MarkdownBody.tsx:114` | `pet:reviews` 草稿 `<p>` 长 URL 把页面撑至 `592px`（`+202px`）；`pet:social` 发帖 `<p>` 撑出 `496px`；`approvals` L3 命中规则 `<span>` 越界至 `405px`、长标签标题 `346px > 324px` | 统一补 `break-words [overflow-wrap:anywhere]`（命中规则 `break-all`），审批头左列补 `flex-1 min-w-0`，备份远端与排除项补 `min-w-0 [overflow-wrap:anywhere]` |
+| **C 类：绝对定位悬浮徽标越出视口左缘** | `CopyButton.tsx:64-74`、`OpsReplySurface.tsx:141` | `OpsReplySurface` 底部操作条最左侧复制钮内 `absolute right-full` 的隐藏 `已复制` 徽标常驻伸出至 `left = -34px` | 仅在 `copied === true` 时挂载提示徽标；新增 `badgeSide?: 'left' \| 'right'`，`OpsReplySurface` 左侧首钮设为 `badgeSide="right"` |
+| **D 类：`100vw`（`w-screen`）外壳宽度隐患** | `App.tsx:755` | `.app-shell-viewport` 使用 `w-screen`（`100vw`） | 改为相对宽度 `w-full` |
+
+---
+
+## 3. 全站横向兜底与硬约束自证
+
+- **兜底落点（`apps/ui/src/motion.css`）**：
+  - `html, body, #root`：`max-width: 100%; overflow-x: clip;`
+  - `.page-pane`：`overflow-x: clip;`
+  - 垂直滚动窗格 `.overflow-y-auto:not(.overflow-x-auto):not(pre):not(textarea)`：`overflow-x: hidden;`（原仅写 `overflow-y: auto` 时按 CSS Overflow 规范计算为 `overflow-x: auto`，导致任何子元素撑宽即解锁页面横滚）。
+- **`position: sticky` 核验**：全仓 grep `sticky` 确认 `apps/ui/src/**` 当前 **0 处 `position: sticky`**，且非滚动祖先使用 `overflow-x: clip` 不会破坏未来引入的粘性定位。
+- **专用横滚容器保留自证（`390×844` 对话页实测）**：
+  - 代码块 `<pre>`：`scrollW = 1191 / clientW = 308`，`preScrolled: true`（内部横滚完好）；
+  - Markdown 表格包裹层 `.overflow-x-auto`：`scrollW = 1191 / clientW = 308`，`tblScrolled: true`（内部横滚完好）；
+  - 同时对话页本体 `docScrollW = 390`、`mainScrollW = 390`、`canScrollRight = false`。
+
+---
+
+## 4. 第 2 项：移动端滚动列表面实心化（根治滚动重影）
+
+- **落点（以语义属性 `data-mobile-solid-list="true"` 精准标记长列表容器，在 `motion.css` 通过 `@media (max-width: 767px)` 统一覆写为 `background-color: var(--bg-card) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;`）**：
+  1. 记忆档案列表 & 技能文档/技能插槽列：`apps/ui/src/components/VaultPetView.tsx`
+  2. 审批卡列：`apps/ui/src/components/ApprovalsView.tsx`
+  3. 命令审计行容器：`apps/ui/src/components/OpsView.tsx`（`#ops-audit`）
+  4. 会话列表容器：`apps/ui/src/components/MobileSidebarDrawer.tsx`、`apps/ui/src/components/chat/ChatSessionDrawer.tsx`
+  5. 宠物草稿审核列 & 素材/发帖列表：`apps/ui/src/components/PetView.tsx`
+- **前后同场景截图与计算样式实证（`vault:vault` `390×844`, `scrollTop = 360`）**：
+  - **修前（`ovf-before-vault-390.png`）**：列表横向溢至 `756px`（标签出屏），卡片半透明玻璃透出底层酷酷人脸与台灯，竖滚时背景动态+实时模糊触发 GPU 拖影；
+  - **修后（`ovf-after-vault-390.png`）**：所有卡片与标签整齐收束在 `390px` 内，列表面实心 `rgb(22, 20, 18)`（即运维 `--bg-card: #161412`）、`backdropFilter: "none"`，底层场景完全不透字、零残影；
+  - **宠物侧同规实证（`ovf-after-pet-reviews-390.png`）**：`theme: "pet"` 列表面实心 `rgb(255, 255, 255)`（即宠物 `--bg-card: #ffffff`）、`backdropFilter: "none"`，宠物配色零改动；
+  - **玻璃保留范围自证**：桌面 `1440×900` 记忆页卡片（`ovf-after-vault-desktop-1440.png`）维持 `color(srgb ... / 0.78)` 半透明玻璃不变；移动端设置页短页面板卡片维持 `0.78` 半透明、对话页气泡与抽屉/弹窗均未动。
+
+---
+
+## 5. 第 3 项：页面切换动画期间瞬时溢出排查
+
+- **实测结论**：**已查，无此问题**。
+  - 无头 Chromium `390×844` 在切页中帧（`t = 35ms`）实测：
+    - 前向（`chat → settings`，`transform: matrix(1, 0, 0, 1, 2.5069, 0)`）：`docScrollW = 390 / clientW = 390`；
+    - 后向（`settings → chat`，`transform: matrix(1, 0, 0, 1, -2.51333, 0)`）：`docScrollW = 390 / clientW = 390`。
+  - 原因：`<main>` 与其内层 `.relative.flex-1.overflow-hidden` 已严密裁剪滑入面板，未出现任何瞬时横向溢出，故未作多余改动。
+
+---
+
+## 6. 五项全绿与冻结自证
+
+- `pnpm check:boundaries`：**PASS**（scanned 151 files, 723 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 `12/12` matched）
+- `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 60 files, 0 warnings, 0 errors）
+- `pnpm build`：**PASS**（shared / brain / ui 全绿）
+- `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **5/5**、shared **3/3**、brain **46/46**；测试用 `.agent-data\tmp` 并在测后清理）
+- **冻结路径自证**：`git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**；全部豁免文件净增行数均 `≤ +6`（远低于 `+30` 红线）。
