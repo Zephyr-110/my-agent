@@ -267,14 +267,14 @@ export function ApprovalsView({
               return (
                 <article
                   key={item.id}
+                  data-approval-card={isL3 ? 'l3' : 'l2'}
                   className={`muse-card overflow-hidden transition ${
                     isFocused ? 'ring-2 ring-[var(--primary)]' : ''
                   }`}
                 >
                   <div
-                    className={`h-1.5 w-full ${
-                      isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'
-                    }`}
+                    data-approval-top-bar={isL3 ? 'l3' : 'l2'}
+                    className={`${isL3 ? 'h-1.5 bg-[var(--danger)]' : 'h-[2px] bg-[var(--warning)]'} w-full`}
                   />
 
                   <div className="p-[var(--density-card-pad)] space-y-4">
@@ -288,7 +288,10 @@ export function ApprovalsView({
                               高风险（L3）
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold">
+                            <span
+                              data-l2-tag="true"
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold"
+                            >
                               <AlertTriangle className="h-3.5 w-3.5" />
                               外发确认（L2）
                             </span>
@@ -308,14 +311,22 @@ export function ApprovalsView({
                         </p>
                       </div>
 
-                      <span className={`text-xs px-2.5 py-0.5 rounded-[var(--radius-pill)] font-medium shrink-0 ${statusMeta.tone}`}>
-                        {statusMeta.text}
-                      </span>
+                      {(isL3 || !isPending) && (
+                        <span className={`text-xs px-2.5 py-0.5 rounded-[var(--radius-pill)] font-medium shrink-0 ${statusMeta.tone}`}>
+                          {statusMeta.text}
+                        </span>
+                      )}
                     </div>
 
-                    {/* Command or Social Post Content */}
+                    {/* Command or Social Post Content (L2 flattens nested inner box to avoid frame-in-frame noise) */}
                     {isSocial ? (
-                      <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3">
+                      <div
+                        className={
+                          isL3
+                            ? 'rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3'
+                            : 'border-t border-[var(--border)]/70 pt-3.5 space-y-3'
+                        }
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
                             <PetAvatar variant="badge" size="sm" />

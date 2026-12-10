@@ -79,12 +79,14 @@ export function OpsReplySurface({
       className="ops-turn-group w-full min-w-0 flex flex-col items-start gap-2"
     >
       {hasTools && (
-        <ToolCallCard
-          tools={tools}
-          shellOutput={shellOutput}
-          interimNotes={interimNotes}
-          keyPrefix={keyPrefix}
-        />
+        <div className={`w-full ${animateEntrance ? 'msg-assistant-enter' : ''}`}>
+          <ToolCallCard
+            tools={tools}
+            shellOutput={shellOutput}
+            interimNotes={interimNotes}
+            keyPrefix={keyPrefix}
+          />
+        </div>
       )}
 
       {showBubble && (
@@ -94,7 +96,7 @@ export function OpsReplySurface({
             subagentHeader ? 'border-l-2 border-l-[var(--primary)]' : ''
           } ${streaming ? 'ops-ai-bubble-streaming' : ''} ${
             animateEntrance || streaming ? 'msg-assistant-enter' : ''
-          }`}
+          } ${animateEntrance && hasTools ? 'msg-stagger-1' : ''}`}
         >
           {(subagentHeader || systemLabel) && (
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--border)]/60 text-[11.5px]">

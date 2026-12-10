@@ -521,7 +521,7 @@ export function OpsView({
               )}
               <div className="min-w-0">
                 <div
-                  className={`text-[15px] font-bold ${
+                  className={`text-[15px] font-bold tabular-nums ${
                     hasAlert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
                   }`}
                 >
@@ -529,7 +529,7 @@ export function OpsView({
                     ? `发现资源超标：${alerts.join('、')} 超过 ${THRESHOLD_PCT}%`
                     : `一切正常 · ${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}`}
                 </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
                   {hasAlert
                     ? `${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}，建议在对话中排查高占用进程`
                     : `CPU、内存、磁盘均在安全阈值（< ${THRESHOLD_PCT}%）以内`}
@@ -611,7 +611,7 @@ export function OpsView({
               )}
               {backupBadge.text}
             </span>
-            <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
               最近成功：
               {backupStatus?.last_success_at
                 ? new Date(backupStatus.last_success_at).toLocaleString()

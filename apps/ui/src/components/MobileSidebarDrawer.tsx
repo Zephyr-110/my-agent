@@ -124,14 +124,14 @@ export function MobileSidebarDrawer({
           <div className="flex items-center gap-2.5 min-w-0">
             <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
             <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5">
+              <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
                 <span
                   data-persona-brand-name="mobile"
-                  className="pet-display-title text-[15px] font-bold text-[var(--text-primary)] leading-tight"
+                  className="pet-display-title ops-display-brand text-[15px] font-bold text-[var(--text-primary)] leading-tight"
                 >
                   {activePersona.name}
                 </span>
-                <span className="text-xs font-mono text-[var(--text-muted)]">
+                <span className="ops-display-kicker text-[11px] font-mono text-[var(--text-muted)]">
                   {activePersona.badgeTag}
                 </span>
               </div>

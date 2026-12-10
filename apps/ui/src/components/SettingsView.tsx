@@ -930,7 +930,7 @@ export function SettingsView({
 
               {/* Saved Providers List (2 cols) */}
               <div className="lg:col-span-2 min-w-0 muse-card p-[var(--density-card-pad)] space-y-3">
-                <div className="text-sm font-bold text-[var(--text-primary)]">
+                <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
                   已保存的服务商（{loading ? '…' : providers.length}）
                 </div>
                 {loading ? (
@@ -1200,7 +1200,7 @@ export function SettingsView({
               <div className="space-y-3 pt-2 border-t border-[var(--border)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--text-primary)]">
+                    <div className="text-xs font-bold text-[var(--text-primary)] tabular-nums">
                       自定义背景画廊（{customBgs.length} / {UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS}）
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
@@ -1482,7 +1482,7 @@ export function SettingsView({
 
             <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div>
-                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5 tabular-nums">
                   <Laptop className="h-4 w-4 text-[var(--success)]" />
                   已登录设备（{loading ? '…' : authSessions.length}）
                 </div>

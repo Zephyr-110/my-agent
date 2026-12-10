@@ -629,7 +629,7 @@ export function VaultPetView({
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">
                   最后一次成功时间：
-                  <span className="font-mono font-semibold text-[var(--text-primary)] ml-1">
+                  <span className="font-mono font-semibold text-[var(--text-primary)] ml-1 tabular-nums">
                     {backupStatus?.last_success_at
                       ? new Date(backupStatus.last_success_at).toLocaleString()
                       : '暂无成功记录'}
@@ -683,14 +683,14 @@ export function VaultPetView({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                   <div className="text-[11px] text-[var(--text-muted)]">记忆 / 索引</div>
-                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5 tabular-nums">
                     {backupStatus.last_manifest.counts.memory_files} 份 · INDEX{' '}
                     {backupStatus.last_manifest.counts.index_lines} 行
                   </div>
                 </div>
                 <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                   <div className="text-[11px] text-[var(--text-muted)]">宠物素材 / 会话</div>
-                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5 tabular-nums">
                     {backupStatus.last_manifest.counts.pet_snippets} 条 ·{' '}
                     {backupStatus.last_manifest.counts.sessions} 会话
                   </div>
@@ -706,7 +706,7 @@ export function VaultPetView({
                 </div>
                 <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 min-w-0">
                   <div className="text-[11px] text-[var(--text-muted)]">快照耗时 / 加密</div>
-                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5">
+                  <div className="font-mono font-semibold text-[var(--text-primary)] mt-0.5 tabular-nums">
                     {backupStatus.last_manifest.duration_ms}ms ·{' '}
                     {backupStatus.last_manifest.db_encrypted ? 'DB 已加密' : '私有库明文'}
                   </div>
@@ -729,7 +729,7 @@ export function VaultPetView({
                   {backupStatus.last_manifest.files.map((f) => (
                     <div key={f.path} className="px-3 py-1.5 flex items-center justify-between gap-2">
                       <span className="truncate text-[var(--text-primary)]">{f.path}</span>
-                      <span className="text-[var(--text-muted)] shrink-0">
+                      <span className="text-[var(--text-muted)] shrink-0 tabular-nums">
                         {f.size_bytes} B · {f.sha256.slice(0, 10)}
                       </span>
                     </div>
@@ -849,7 +849,7 @@ export function VaultPetView({
             {drawerPath === 'memories/INDEX.md' && drawerMode === 'edit' && (
               <div className="px-5 py-1.5 bg-[var(--bg-soft)] border-b border-[var(--border)] flex items-center justify-between text-[11px] font-mono">
                 <span className="text-[var(--text-secondary)]">常驻索引硬上限</span>
-                <span className={lineCount > 200 ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}>
+                <span className={`tabular-nums ${lineCount > 200 ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>
                   {lineCount} / 200 lines
                 </span>
               </div>

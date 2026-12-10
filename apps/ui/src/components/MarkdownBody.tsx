@@ -350,7 +350,7 @@ export function SegmentedBubbles({
   onNavigate,
   streaming = false,
   animateEntrance = false,
-  staggerMs = 55,
+  staggerMs = 40,
 }: SegmentedMarkdownProps) {
   const segments = useMemo(() => splitMarkdownSegments(content), [content]);
   const shouldAnimate = animateEntrance || streaming;

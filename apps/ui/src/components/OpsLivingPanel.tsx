@@ -305,9 +305,12 @@ export function OpsLivingPanel({
           collapsed ? 'opacity-0 translate-x-3' : 'opacity-100 translate-x-0'
         }`}
       >
-        <div className="flex items-center justify-between px-0.5 text-[10.5px] font-mono text-[var(--text-muted)] tracking-wider">
-          <span>要紧事</span>
-          <span>OPS BRIEF</span>
+        <div
+          data-ops-display-spot="brief-header"
+          className="flex items-center justify-between px-0.5 text-[10.5px] text-[var(--text-muted)]"
+        >
+          <span className="font-semibold tracking-[0.06em]">要紧事</span>
+          <span className="ops-display-kicker">OPS BRIEF</span>
         </div>
 
         {/* 1. Pending Approvals Summary (strictly split by persona: Ops L3 danger vs Pet L2 warning) */}

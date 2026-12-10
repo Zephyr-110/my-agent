@@ -790,6 +790,9 @@ export function App() {
           opsSurfaceContext={opsSurfaceContext}
           isPetDefaultBg={petBgId === 'default'}
         />
+        {activeTheme === 'ops' && (
+          <div aria-hidden="true" data-ops-grain="true" className="ops-canvas-grain" />
+        )}
       </div>
 
       {/* Global Toast Overlay (top-centered below header/mode bar so it never occludes composer or mode switch) */}
@@ -811,14 +814,14 @@ export function App() {
         <div className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]">
           <PetAvatar persona={activeTheme} variant="badge" size="sm" state={petState} />
           <div className="min-w-0">
-            <div className="flex items-baseline gap-1.5">
+            <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
               <span
                 data-persona-brand-name="desktop"
-                className="pet-display-title text-[16px] font-bold text-[var(--text-primary)] leading-tight"
+                className="pet-display-title ops-display-brand text-[16px] font-bold text-[var(--text-primary)] leading-tight"
               >
                 {activePersona.name}
               </span>
-              <span className="text-xs font-mono text-[var(--text-muted)]">
+              <span className="ops-display-kicker text-[11px] font-mono text-[var(--text-muted)]">
                 {activePersona.badgeTag}
               </span>
             </div>
@@ -1016,6 +1019,7 @@ export function App() {
             <section
               aria-hidden={tab !== 'ops'}
               data-surface="panel"
+              data-ops-short-scrim="true"
               className={`page-pane ${tab === 'ops' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <OpsView
@@ -1053,6 +1057,7 @@ export function App() {
             <section
               aria-hidden={tab !== 'settings'}
               data-surface="panel"
+              data-ops-short-scrim="true"
               className={`page-pane ${tab === 'settings' ? 'page-pane-active' : 'page-pane-inactive'}`}
             >
               <SettingsView

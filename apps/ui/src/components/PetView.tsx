@@ -562,7 +562,7 @@ export function PetView({
                     遵循 <code className="font-mono">public-memory.md</code> 边界，不开直连；运维侧先过审点评，公开发布仍需主人终审（不自动发布）
                   </p>
                 </div>
-                <span className="text-xs font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+                <span className="text-xs font-mono tabular-nums px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
                   待运维点评 {pendingDraftCount} / {petDrafts.length}
                 </span>
               </div>

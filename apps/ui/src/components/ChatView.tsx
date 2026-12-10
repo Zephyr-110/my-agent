@@ -1174,7 +1174,7 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => void handleAbort(runningTask.id)}
-                className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-danger-outline h-10 md:h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
                 中止任务 ({runningTask.step_count}/{runningTask.max_steps})
@@ -1574,7 +1574,7 @@ export function ChatView({
                       )}
                       {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
                     </button>
-                    <span className="text-xs text-[var(--text-secondary)]">
+                    <span className="text-xs text-[var(--text-secondary)] tabular-nums">
                       已完成本阶段 {waitingContinueTask.step_count} / {waitingContinueTask.max_steps}{' '}
                       轮，点击或回复「继续」即可续跑
                     </span>

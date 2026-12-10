@@ -89,7 +89,7 @@ export function ChatMessageItem({
             />
           </div>
           <div className="flex items-center gap-1 px-1">
-            <span className="text-[11px] font-mono text-[var(--text-secondary)]">{timestampLabel}</span>
+            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
             <CopyButton
               text={m.content}
               label="复制"
@@ -200,7 +200,7 @@ export function ChatMessageItem({
           </div>
 
           <div className="flex items-center gap-1 px-1">
-            <span className="text-[11px] font-mono text-[var(--text-secondary)]">{timestampLabel}</span>
+            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
             <CopyButton text={m.content} label="复制" copiedLabel="已复制" ariaLabel="复制消息原文" />
           </div>
         </div>
@@ -238,7 +238,7 @@ export function ChatMessageItem({
         />
 
         <div className="flex items-center gap-1 px-1">
-          <span className="text-[11px] font-mono text-[var(--text-secondary)]">{timestampLabel}</span>
+          <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
           <CopyButton text={m.content} label="复制" copiedLabel="已复制" ariaLabel="复制助手回复原文" />
         </div>
       </div>

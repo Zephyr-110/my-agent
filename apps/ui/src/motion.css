@@ -57,27 +57,39 @@
 }
 
 /* ============================================================================
- * Item 1: Scene Ambient Breathing Overlay
- * - (a) Lamp-region radial warm glow breathing 0.25 <-> 0.40 on a 5s cycle
- * - (b) Faint diagonal light band sweeping across every 24s (20-30s)
- * - (c) Subtle whole-scene +/-3% brightness breathing (0 * 1.03 = 0: pure-black preserved)
+ * Item 1 / Craft Batch Item 4: Slow Ambient Breathing Overlay (12-20s calm cycles)
+ * - (a) Lamp-region radial warm glow breathing 0.27 <-> 0.345 on a 16s cycle (halved swing)
+ * - (b) Faint diagonal light band sweeping gently once every 60s with long quiet dwell
+ * - (c) Subtle whole-scene +/-1.5% brightness breathing on an 18s cycle (halved swing)
  * ============================================================================ */
 
 @keyframes ambient-lamp-breathe {
   0%,
   100% {
-    opacity: 0.25;
+    opacity: 0.27;
   }
   50% {
-    opacity: 0.4;
+    opacity: 0.345;
   }
 }
 
 @keyframes ambient-diagonal-sweep {
   0% {
+    opacity: 0;
     transform: translate3d(-115%, -14%, 0) rotate(-18deg);
   }
+  4% {
+    opacity: 1;
+  }
+  18% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 0;
+    transform: translate3d(125%, 14%, 0) rotate(-18deg);
+  }
   100% {
+    opacity: 0;
     transform: translate3d(125%, 14%, 0) rotate(-18deg);
   }
 }
@@ -85,22 +97,22 @@
 @keyframes ambient-scene-breathe {
   0%,
   100% {
-    filter: brightness(0.97);
+    filter: brightness(0.985);
   }
   50% {
-    filter: brightness(1.03);
+    filter: brightness(1.015);
   }
 }
 
 .ambient-scene-breathe {
-  animation: ambient-scene-breathe 14s ease-in-out infinite;
+  animation: ambient-scene-breathe 18s ease-in-out infinite;
 }
 
 .ambient-lamp-glow {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  animation: ambient-lamp-breathe 5s ease-in-out infinite;
+  animation: ambient-lamp-breathe 16s ease-in-out infinite;
   will-change: opacity;
 }
 
@@ -130,8 +142,8 @@
   width: 46%;
   height: 170%;
   pointer-events: none;
-  animation: ambient-diagonal-sweep 24s linear infinite;
-  will-change: transform;
+  animation: ambient-diagonal-sweep 60s linear infinite;
+  will-change: transform, opacity;
 }
 
 [data-ambient-theme='ops'] .ambient-light-sweep {
@@ -362,7 +374,7 @@
 @keyframes msg-user-enter {
   0% {
     opacity: 0;
-    transform: translate3d(8px, 0, 0);
+    transform: translate3d(5px, 0, 0);
   }
   100% {
     opacity: 1;
@@ -373,7 +385,7 @@
 @keyframes msg-assistant-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.988);
+    transform: translate3d(0, 5px, 0) scale(0.992);
   }
   100% {
     opacity: 1;
@@ -417,6 +429,14 @@
   animation: msg-assistant-enter 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
     both;
   will-change: transform, opacity;
+}
+
+.msg-stagger-1 {
+  animation-delay: 40ms;
+}
+
+.msg-stagger-2 {
+  animation-delay: 80ms;
 }
 
 .msg-assistant-enter::before {
@@ -692,7 +712,9 @@
   background-color: color-mix(in srgb, var(--bg-card) 88%, transparent);
   border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
   border-radius: var(--radius-bubble);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 238, 0.045),
+    0 4px 20px rgba(0, 0, 0, 0.36);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
@@ -769,6 +791,66 @@
   border: 1px solid var(--border-strong);
 }
 
+/* ============================================================================
+ * Craft Batch Item 2 & 3: Ops Static Neutral Grain + Short-Page Warm Scrim
+ * - Neutral gray tileable SVG feTurbulence (180px, 2.6% opacity, overlay blend)
+ * - Strictly Ops-only, static (zero animation), layered above canvas / below z-10 panels
+ * - 13-16% warm-black gradient scrim on short Ops pages (OpsView & SettingsView only)
+ * ============================================================================ */
+
+[data-theme='ops'] .ops-canvas-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.026;
+  mix-blend-mode: overlay;
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+[data-theme='ops'] [data-ops-short-scrim='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 11, 10, 0.16) 0%,
+    rgba(12, 11, 10, 0.13) 55%,
+    rgba(12, 11, 10, 0.16) 100%
+  );
+}
+
+[data-theme='ops'] [data-ops-short-scrim='true'] > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ============================================================================
+ * Craft Batch Item 5: Display Typography (strictly 3 Ops showcase spots only)
+ * (a) Kuku OPS wordmark  (b) OPS BRIEF section kicker  (c) PageHeader h2 title
+ * ============================================================================ */
+
+[data-theme='ops'] .ops-display-brand {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+[data-theme='ops'] .ops-display-kicker {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+}
+
+[data-theme='ops'] .ops-display-heading {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
 .ops-action-bar {
   opacity: 0.78;
   transition: opacity 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
@@ -832,6 +914,11 @@
   .msg-assistant-enter,
   .msg-assistant-enter::before {
     animation: none !important;
+  }
+
+  .msg-stagger-1,
+  .msg-stagger-2 {
+    animation-delay: 0ms !important;
   }
 
   .msg-assistant-enter::before {
