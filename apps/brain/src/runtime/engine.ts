@@ -26,7 +26,7 @@ import {
 import { type TurnHook, TurnHookRegistry } from './turn-hooks.js';
 
 const DEFAULT_MAIN_MAX_STEPS = 30;
-const DEFAULT_SUBAGENT_MAX_STEPS = 50;
+export const DEFAULT_SUBAGENT_MAX_STEPS = 50;
 const DEFAULT_CONTINUE_EXTRA_TURNS = 30;
 const SAME_ERROR_CIRCUIT_THRESHOLD = 3;
 const LOOP_SIG_WINDOW = 12;
@@ -99,12 +99,55 @@ function isHandTransportFailure(msg: string): boolean {
   return /ops-hand 未启动|ops-hand 请求超时|ops-hand 连接异常|ops-hand closed connection/i.test(msg);
 }
 
-interface RecordedToolCall {
+export interface RecordedToolCall {
   tool: string;
   input: Record<string, unknown>;
   status: 'completed' | 'error' | 'waiting_approval';
   summary: string;
   approval_id?: string;
+  shell_exit_code?: number;
+}
+
+const SHELL_TOOL_NAMES = new Set(['exec_shell']);
+
+function extractShellExitCode(output: unknown): number | undefined {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return undefined;
+  const raw = (output as Record<string, unknown>).exit_code;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+}
+
+function isShellCallFailed(call: RecordedToolCall): boolean {
+  if (call.status === 'error') return true;
+  return typeof call.shell_exit_code === 'number' && call.shell_exit_code !== 0;
+}
+
+function buildShellFailureSig(call: RecordedToolCall): string {
+  const rawCmd = typeof call.input.command === 'string' ? call.input.command : '';
+  const compactCmd = rawCmd.replace(/\s+/g, ' ').trim().slice(0, 80) || 'unknown';
+  if (typeof call.shell_exit_code === 'number') {
+    return `exec_shell:exit_${call.shell_exit_code}:${compactCmd}`;
+  }
+  return `exec_shell:error:${compactCmd}`;
+}
+
+/**
+ * Evaluates whether a subagent task ended on an unrecovered shell failure.
+ * - All shell calls failed (exit_code !== 0 or error) -> FAILED with stable signature.
+ * - Final shell call failed without a subsequent successful shell recovery -> FAILED.
+ * - Mid-task shell call failed but a later shell call succeeded (exit_code === 0) -> NOT failed.
+ */
+export function evaluateSubagentShellFailure(
+  recordedToolCalls: RecordedToolCall[]
+): { failed: boolean; errorSig: string | null } {
+  const shellCalls = recordedToolCalls.filter((t) => SHELL_TOOL_NAMES.has(t.tool));
+  if (shellCalls.length === 0) {
+    return { failed: false, errorSig: null };
+  }
+  const lastShell = shellCalls[shellCalls.length - 1]!;
+  if (!isShellCallFailed(lastShell)) {
+    return { failed: false, errorSig: null };
+  }
+  return { failed: true, errorSig: buildShellFailureSig(lastShell) };
 }
 
 interface ToolResultPartItem {
@@ -524,16 +567,30 @@ export class RuntimeEngine {
     ];
     const remainingToolCalls: QueuedToolCall[] = checkpoint.remainingToolCalls ?? [];
 
+    const resumedRespOk =
+      input.approved &&
+      toolOutput &&
+      typeof toolOutput === 'object' &&
+      'ok' in (toolOutput as Record<string, unknown>)
+        ? Boolean((toolOutput as { ok?: unknown }).ok)
+        : input.approved;
+    const resumedShellExitCode =
+      input.approved && SHELL_TOOL_NAMES.has(pending.toolName)
+        ? extractShellExitCode((toolOutput as { data?: unknown } | null)?.data)
+        : undefined;
     const resumedToolCalls: RecordedToolCall[] = [
       ...(checkpoint.recordedToolCalls ?? []),
       {
         tool: pending.toolName,
         input: pending.input,
-        status: input.approved ? 'completed' : 'error',
+        status: resumedRespOk ? 'completed' : 'error',
         summary: input.approved
-          ? `Approved (${input.approvalId}) & executed`
+          ? resumedRespOk
+            ? `Approved (${input.approvalId}) & executed`
+            : `Approved (${input.approvalId}) but execution failed`
           : `Rejected (${input.approvalId}): ${input.reason ?? 'user denied'}`,
         approval_id: input.approvalId,
+        ...(resumedShellExitCode !== undefined ? { shell_exit_code: resumedShellExitCode } : {}),
       },
     ];
 
@@ -861,14 +918,23 @@ export class RuntimeEngine {
               t.status === 'error' &&
               (isHmacOrTokenFailure(t.summary) || isHandTransportFailure(t.summary))
           );
+          const subagentShellFailure =
+            session.kind === 'subagent'
+              ? evaluateSubagentShellFailure(recordedToolCalls)
+              : { failed: false, errorSig: null };
           const finalStatus =
-            hadFatalHandErr || (allToolsFailed && session.kind === 'subagent')
+            hadFatalHandErr ||
+            (session.kind === 'subagent' && (allToolsFailed || subagentShellFailure.failed))
               ? 'FAILED'
               : 'COMPLETED';
 
           const persistedBody =
             `${visionNoticePrefix}${finalText}` ||
-            (finalStatus === 'FAILED' ? '工具执行全部失败，任务中止。' : '（已完成）');
+            (finalStatus === 'FAILED'
+              ? subagentShellFailure.failed
+                ? `子任务 shell 命令执行失败（${subagentShellFailure.errorSig ?? 'exit_code != 0'}），任务中止。`
+                : '工具执行全部失败，任务中止。'
+              : '（已完成）');
 
           // Final assistant response
           this.db.addMessage({
@@ -880,12 +946,19 @@ export class RuntimeEngine {
           });
           const finished = this.db.updateTask(task.id, {
             status: finalStatus,
+            ...(subagentShellFailure.failed && subagentShellFailure.errorSig
+              ? { last_error_sig: subagentShellFailure.errorSig }
+              : {}),
             result_summary: persistedBody.slice(0, 500),
             checkpoint_json: null,
           })!;
           this.broadcastTaskStatus(
             finished,
-            finalStatus === 'FAILED' ? 'Failed due to tool errors' : 'Completed'
+            finalStatus === 'FAILED'
+              ? subagentShellFailure.failed && subagentShellFailure.errorSig
+                ? `Failed (${subagentShellFailure.errorSig})`
+                : 'Failed due to tool errors'
+              : 'Completed'
           );
 
           // Post-turn hooks (e.g. Ops -> Pet sanitized snippet feed via boundary/pet-boundary)
@@ -1088,11 +1161,15 @@ export class RuntimeEngine {
         const output = await executor(tc.input, tc.toolCallId);
         this.db.updateTask(task.id, { last_error_sig: null, same_error_count: 0 });
         const summaryStr = JSON.stringify(output).slice(0, 160);
+        const shellExitCode = SHELL_TOOL_NAMES.has(tc.toolName)
+          ? extractShellExitCode(output)
+          : undefined;
         recordedToolCalls.push({
           tool: tc.toolName,
           input: tc.input,
           status: 'completed',
           summary: summaryStr,
+          ...(shellExitCode !== undefined ? { shell_exit_code: shellExitCode } : {}),
         });
         this.wsHub.broadcast({
           type: 'chat.tool_call',

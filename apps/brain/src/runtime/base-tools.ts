@@ -4,6 +4,7 @@ import type { LlmRouter } from '../adapters/llm.js';
 import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { AgentDatabase } from '../memory/db.js';
 import { type VaultManager, extractIndexEntry } from '../memory/vault.js';
+import { DEFAULT_SUBAGENT_MAX_STEPS } from './engine.js';
 import type { RegisteredTool } from './tool-registry.js';
 
 /**
@@ -124,8 +125,7 @@ export function createBaseTools(deps: {
       scope: 'ops',
       buildDefinition: () =>
         tool({
-          description:
-            'Spawn a background Sub-agent with isolated context and 15-step budget for long-running troubleshooting or multi-step work.',
+          description: `Spawn a background Sub-agent with isolated context and ${DEFAULT_SUBAGENT_MAX_STEPS}-step budget (configurable via SUBAGENT_MAX_STEPS) for long-running troubleshooting or multi-step work.`,
           inputSchema: z.object({
             goal: z.string(),
             mode: z.enum(['ops', 'assistant']).optional(),
