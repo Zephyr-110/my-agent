@@ -1,8 +1,23 @@
 import type { Hono } from 'hono';
 import { PatchSkillBodySchema, PutVaultFileBodySchema } from '@my-agent/shared';
+import { getOrCreateAboutYouProseSnapshot } from '../../memory/dreaming.js';
 import type { BrainAppDeps } from '../auth-helpers.js';
 
 export function registerVaultRoutes(app: Hono, deps: BrainAppDeps): void {
+  // --- 2.4c Read-Only "About You" Prose Memory Snapshot (never writes back to Vault) ---
+  app.get('/api/memory/prose', async (c) => {
+    try {
+      const snapshot = await getOrCreateAboutYouProseSnapshot({
+        vault: deps.vault,
+        llm: deps.llm,
+      });
+      return c.json({ ok: true, data: snapshot });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: { code: 'INTERNAL_ERROR', message: msg } }, 500);
+    }
+  });
+
   // --- 2.5 Vault & Skills ---
   app.get('/api/vault/files', (c) => {
     return c.json({

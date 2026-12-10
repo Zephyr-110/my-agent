@@ -6,6 +6,7 @@ import {
   ReviewPetDraftBodySchema,
   ScheduledTaskPersonaSchema,
 } from '@my-agent/shared';
+import { buildOpsRollbackApprovalCopy } from '../../approval/copy.js';
 import { computeParamsSha256 } from '../../approval/hmac.js';
 import { runNightlyDreaming } from '../../memory/dreaming.js';
 import type { BrainAppDeps } from '../auth-helpers.js';
@@ -48,10 +49,16 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
       op: 'rollback',
       ...(parsed.data.commit_hash ? { commit_hash: parsed.data.commit_hash } : {}),
     };
+    const copy = buildOpsRollbackApprovalCopy({
+      commitHash: parsed.data.commit_hash,
+      reason: parsed.data.reason,
+    });
     const approval = await deps.approvals.createPending({
       category: 'ops_shell',
       riskLevel: 'L3',
       title: `/etc 配置回滚 (${parsed.data.commit_hash ?? 'HEAD~1'})`,
+      summary: copy.summary,
+      suggestion: copy.suggestion,
       payload: {
         action: 'backup.etckeeper',
         params,

@@ -47,6 +47,8 @@ export class ApprovalService {
     category: ApprovalCategory;
     riskLevel: RiskLevel;
     title: string;
+    summary?: string | null;
+    suggestion?: string | null;
     payload: Record<string, unknown>;
     paramsSha256?: string | null;
   }): Promise<ApprovalDto> {
@@ -55,6 +57,8 @@ export class ApprovalService {
       category: input.category,
       riskLevel: input.riskLevel,
       title: input.title,
+      summary: input.summary ?? null,
+      suggestion: input.suggestion ?? null,
       payload: input.payload,
       paramsSha256: input.paramsSha256 ?? null,
     });

@@ -10,6 +10,18 @@ export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
     return c.json({ ok: true, data: approvals });
   });
 
+  app.get('/api/approvals/:id', (c) => {
+    const id = c.req.param('id');
+    const approval = deps.db.getApproval(id);
+    if (!approval) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Approval not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: approval });
+  });
+
   app.post('/api/approvals/:id/decide', async (c) => {
     const id = c.req.param('id');
     const parsed = DecideApprovalBodySchema.safeParse(await c.req.json().catch(() => ({})));

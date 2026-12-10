@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { MemoryProseSnapshotDto } from '@my-agent/shared';
 import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
@@ -11,15 +12,220 @@ import { todayDateString, yesterdayDateString } from '../utils/id.js';
 
 const execFileAsync = promisify(execFile);
 
+export const ABOUT_YOU_SNAPSHOT_TITLE = '我对你的了解';
+const inFlightProseByPath = new Map<string, Promise<MemoryProseSnapshotDto>>();
+
 export interface DreamingResult {
   date: string;
   snippetsCreated: number;
   mediaCleaned: number;
   indexUpdated: boolean;
+  proseUpdated?: boolean;
   gitCommitted: boolean;
   backupOk?: boolean;
   backupError?: string | null;
   summary: string;
+}
+
+/**
+ * Derived read-only prose snapshot path stored OUTSIDE `memories/` (Vault):
+ * - Physically prevents write-back into Vault files or `INDEX.md`
+ * - Unreachable by `PUT /api/vault/file` and Pet mode allowlist
+ */
+export function getAboutYouSnapshotPath(vault: VaultManager): string {
+  return path.join(path.dirname(vault.memoriesDir), 'snapshots', 'about-you.json');
+}
+
+export function readAboutYouProseSnapshot(vault: VaultManager): MemoryProseSnapshotDto | null {
+  const filePath = getAboutYouSnapshotPath(vault);
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<MemoryProseSnapshotDto>;
+    if (
+      typeof raw.title === 'string' &&
+      typeof raw.content === 'string' &&
+      raw.content.trim().length > 0 &&
+      typeof raw.updated_at === 'number' &&
+      (raw.source === 'dreaming' || raw.source === 'on_demand') &&
+      (raw.generated_by === 'llm' || raw.generated_by === 'fallback')
+    ) {
+      return raw as MemoryProseSnapshotDto;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function collectProseSourceMaterial(vault: VaultManager): {
+  userBullets: string[];
+  recentDailyBullets: string[];
+  dreamSummary: string;
+  rawContext: string;
+} {
+  const userMd = safeRead(vault, 'USER.md');
+  const indexMd = safeRead(vault, 'INDEX.md');
+  const dreamMd = safeRead(vault, DREAMING_LATEST_MEMORY_PATH);
+  const projectMd = safeRead(vault, 'projects/my-agent.md');
+
+  const extractBullets = (md: string, max: number): string[] =>
+    md
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- '))
+      .map((l) =>
+        l
+          .replace(/^-\s*(\[[^\]]+\]\s*)?/, '')
+          .replace(/`([^`]+)`/g, '$1')
+          .trim()
+      )
+      .filter(Boolean)
+      .slice(0, max);
+
+  const userBullets = extractBullets(userMd, 8);
+  const dailyDir = path.join(vault.memoriesDir, 'daily');
+  const recentDailyParts: string[] = [];
+  const recentDailyBullets: string[] = [];
+  if (fs.existsSync(dailyDir)) {
+    const dailyFiles = fs
+      .readdirSync(dailyDir)
+      .filter((f) => f.endsWith('.md'))
+      .sort()
+      .slice(-3)
+      .reverse();
+    for (const f of dailyFiles) {
+      const content = safeRead(vault, `daily/${f}`);
+      if (content.trim()) {
+        recentDailyParts.push(`### ${f.replace(/\.md$/, '')}\n${content.slice(0, 1600)}`);
+        recentDailyBullets.push(...extractBullets(content, 4));
+      }
+    }
+  }
+
+  const dreamSummaryMatch = dreamMd.match(/整合结论：(.+)/);
+  const dreamSummary = dreamSummaryMatch?.[1]?.trim() ?? '';
+
+  const rawContext = [
+    userMd ? `## USER.md\n${userMd.slice(0, 2000)}` : '',
+    dreamMd ? `## 最近整理\n${dreamMd.slice(0, 1200)}` : '',
+    recentDailyParts.length > 0 ? `## 近期日记\n${recentDailyParts.join('\n\n')}` : '',
+    indexMd ? `## 记忆索引\n${indexMd.slice(0, 1600)}` : '',
+    projectMd ? `## 主线项目\n${projectMd.slice(0, 1200)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return {
+    userBullets,
+    recentDailyBullets: recentDailyBullets.slice(0, 6),
+    dreamSummary,
+    rawContext,
+  };
+}
+
+function buildFallbackProse(material: ReturnType<typeof collectProseSourceMaterial>): string {
+  const paragraphs: string[] = [];
+
+  if (material.userBullets.length > 0) {
+    const profileLine = material.userBullets.slice(0, 4).join('；');
+    paragraphs.push(
+      `从长期记录来看，你目前的画像与习惯很清晰：${profileLine}。你做事偏重直接落地与可控边界，不喜欢多余的仪式感，更在意结果干净、上下文精简。`
+    );
+  } else {
+    paragraphs.push(
+      '你正在自托管一台个人智能体控制台，把日常主机运维与对外互动拆在清晰边界内运转。随着之后的对话与夜间整理，这里会慢慢沉淀出更立体的了解。'
+    );
+  }
+
+  if (material.dreamSummary || material.recentDailyBullets.length > 0) {
+    const recentPieces = [
+      material.dreamSummary,
+      ...material.recentDailyBullets.slice(0, 3),
+    ].filter(Boolean);
+    paragraphs.push(
+      `最近这段时间，你投入精力的重点围绕着几件具体的事展开：${recentPieces.join('；')}。整体节奏稳定，遇到需要确认的高危变动都会先留快照、再按步推进。`
+    );
+  } else {
+    paragraphs.push(
+      '近期还没有积累新的每日日记条目。每晚夜间整理（Dreaming）会安静回顾当天的对话与记录，把值得记住的习惯和进展凝成新的段落更新到这里。'
+    );
+  }
+
+  paragraphs.push(
+    '这份印象快照只供回顾阅读，不会反向改写你的原始记忆档案；如果你想核对或增删底层事实，可以直接穿透到后台的 Vault 原始文件里查看。'
+  );
+
+  return paragraphs.join('\n\n');
+}
+
+export async function generateAboutYouProseSnapshot(params: {
+  vault: VaultManager;
+  llm?: LlmRouter;
+  source: 'dreaming' | 'on_demand';
+}): Promise<MemoryProseSnapshotDto> {
+  const material = collectProseSourceMaterial(params.vault);
+  let content = '';
+  let generatedBy: 'llm' | 'fallback' = 'fallback';
+
+  if (params.llm && params.llm.hasConfiguredRole('memory_dream') && material.rawContext.trim()) {
+    try {
+      const res = await params.llm.generateTextForRole('memory_dream', {
+        system:
+          '你是主人的长期私人助理。请根据提供的只读记忆档案，以第二人称「你」写一篇温和、克制、真诚的中文散文《我对你的了解》（3-4 个自然段，约 260-450 字）。严禁使用项目符号列表、严禁编造档案中不存在的事实、严禁出现任何密钥/Token/IP/路径或空洞套话。直接输出散文正文。',
+        prompt: material.rawContext.slice(0, 10_000),
+      });
+      const cleaned = res.text.replace(/^#+\s*我对你的了解\s*\n+/, '').trim();
+      if (cleaned.length >= 40) {
+        content = cleaned;
+        generatedBy = 'llm';
+      }
+    } catch {
+      // Deterministic grounded fallback below
+    }
+  }
+
+  if (!content) {
+    content = buildFallbackProse(material);
+    generatedBy = 'fallback';
+  }
+
+  const snapshot: MemoryProseSnapshotDto = {
+    title: ABOUT_YOU_SNAPSHOT_TITLE,
+    content,
+    updated_at: Date.now(),
+    source: params.source,
+    generated_by: generatedBy,
+  };
+
+  const targetPath = getAboutYouSnapshotPath(params.vault);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, targetPath);
+
+  return snapshot;
+}
+
+export async function getOrCreateAboutYouProseSnapshot(params: {
+  vault: VaultManager;
+  llm?: LlmRouter;
+}): Promise<MemoryProseSnapshotDto> {
+  const existing = readAboutYouProseSnapshot(params.vault);
+  if (existing) return existing;
+
+  const targetPath = getAboutYouSnapshotPath(params.vault);
+  const running = inFlightProseByPath.get(targetPath);
+  if (running) return running;
+
+  const promise = generateAboutYouProseSnapshot({
+    vault: params.vault,
+    llm: params.llm,
+    source: 'on_demand',
+  }).finally(() => {
+    inFlightProseByPath.delete(targetPath);
+  });
+  inFlightProseByPath.set(targetPath, promise);
+  return promise;
 }
 
 /**
@@ -139,6 +345,18 @@ export async function runNightlyDreaming(params: {
   params.vault.rebuildIndex();
   const mediaCleaned = params.vault.cleanupOldMedia(7);
 
+  let proseUpdated = false;
+  try {
+    await generateAboutYouProseSnapshot({
+      vault: params.vault,
+      llm: params.llm,
+      source: 'dreaming',
+    });
+    proseUpdated = true;
+  } catch {
+    // Non-fatal: never block nightly backup or index rebuild
+  }
+
   let gitCommitted = false;
   let backupOk: boolean | undefined;
   let backupError: string | null = null;
@@ -157,6 +375,7 @@ export async function runNightlyDreaming(params: {
     snippetsCreated,
     mediaCleaned,
     indexUpdated: true,
+    proseUpdated,
     gitCommitted,
     ...(backupOk !== undefined ? { backupOk, backupError } : {}),
     summary,

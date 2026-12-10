@@ -104,9 +104,12 @@ export class PetPersonaService {
       content,
     });
 
+    const platformLabel = input.platform === 'douyin' ? '抖音' : 'X';
     const approval = await this.port.requestDraftApproval({
       category: 'social_reply',
       title: `宠物日常动态草稿 (${input.platform.toUpperCase()})`,
+      summary: `抠抠写好了一条 ${platformLabel} 日常动态草稿，等你点点头再发出去`,
+      suggestion: '只用了脱敏后的小机房日常切片，没碰任何服务器隐私～觉得语气顺眼就直接批准吧。',
       payload: {
         post_id: post.id,
         snippet_id: chosenSnippet?.id ?? null,
@@ -179,10 +182,13 @@ ${recentSnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存
       content,
     });
 
+    const platformLabel = platform === 'douyin' ? '抖音' : 'X';
     const approval = await this.port.requestDraftApproval({
       taskId: input.taskId ?? null,
       category: 'social_promo',
       title: `宠物吐槽接单广子草稿 (${platform.toUpperCase()})`,
+      summary: `抠抠替你起草了一条 ${platformLabel} 吐槽接单软广，等你过目`,
+      suggestion: '按你的接单名片和近期脱敏切片写的，一边吐槽你抠内存一边夸你交付稳～满意就批准发出去帮我攒电费钱！',
       payload: {
         post_id: post.id,
         platform,
@@ -232,9 +238,13 @@ ${recentSnippets.join('\n') || '最近在给自己的 2C4G 小服务器扣内存
       content: reply,
     });
 
+    const platformLabel = input.platform === 'douyin' ? '抖音' : 'X';
+    const safeAuthor = this.port.sanitizeText(input.author).slice(0, 48);
     const approval = await this.port.requestDraftApproval({
       category: 'social_reply',
       title: `外网互动回复草稿 (${input.platform.toUpperCase()} @${input.author})`,
+      summary: `抠抠拟好了一条回复 @${safeAuthor} 的 ${platformLabel} 评论草稿`,
+      suggestion: '外网评论只按普通聊天回复，没有泄露任何主机或隐私信息；看看口吻自然不自然再决定要不要发～',
       payload: {
         post_id: post.id,
         platform: input.platform,

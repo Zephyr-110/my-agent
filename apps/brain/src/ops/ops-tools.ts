@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { HandClientLike } from '../adapters/hand-client.js';
+import { buildOpsShellApprovalCopy } from '../approval/copy.js';
 import { computeParamsSha256 } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
@@ -48,11 +49,18 @@ export function createOpsTools(deps: {
         if (resp.requires_approval) {
           const rule = resp.error?.rule ?? 'l3_guard';
           const detail = resp.error?.message ?? 'Matched L3 high-risk rule';
+          const copy = buildOpsShellApprovalCopy({
+            rule,
+            command: String(params.command),
+            detail,
+          });
           const approval = await deps.approvals.createPending({
             taskId: task.id,
             category: 'ops_shell',
             riskLevel: 'L3',
             title: `L3 高危运维命令 (${rule})`,
+            summary: copy.summary,
+            suggestion: copy.suggestion,
             payload: {
               action: 'shell.exec',
               command: params.command,

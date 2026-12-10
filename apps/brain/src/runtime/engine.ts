@@ -9,6 +9,7 @@ import {
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
+import { buildOpsShellApprovalCopy } from '../approval/copy.js';
 import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { WsHub } from '../gateway/ws-hub.js';
@@ -1333,11 +1334,14 @@ export class RuntimeEngine {
     if (resp.requires_approval) {
       const rule = resp.error?.rule ?? 'l3_guard';
       const detail = resp.error?.message ?? 'L3 high-risk shell command intercepted';
+      const copy = buildOpsShellApprovalCopy({ rule, command, detail });
       const approval = await this.approvals.createPending({
         taskId: task.id,
         category: 'ops_shell',
         riskLevel: 'L3',
         title: `L3 高危命令拦截 (${rule})`,
+        summary: copy.summary,
+        suggestion: copy.suggestion,
         payload: {
           action: 'shell.exec',
           command,

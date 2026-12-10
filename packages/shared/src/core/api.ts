@@ -164,6 +164,8 @@ export const ApprovalDtoSchema = z.object({
   category: ApprovalCategorySchema,
   risk_level: RiskLevelSchema,
   title: z.string(),
+  summary: z.string().nullable().optional(),
+  suggestion: z.string().nullable().optional(),
   payload: z.record(z.string(), z.unknown()),
   params_sha256: z.string().nullable(),
   status: ApprovalStatusSchema,
@@ -172,6 +174,15 @@ export const ApprovalDtoSchema = z.object({
   decided_at: z.number().nullable(),
 });
 export type ApprovalDto = z.infer<typeof ApprovalDtoSchema>;
+
+export const MemoryProseSnapshotDtoSchema = z.object({
+  title: z.string(),
+  content: z.string(),
+  updated_at: z.number(),
+  source: z.enum(['dreaming', 'on_demand']),
+  generated_by: z.enum(['llm', 'fallback']),
+});
+export type MemoryProseSnapshotDto = z.infer<typeof MemoryProseSnapshotDtoSchema>;
 
 export const VaultFileEntrySchema = z.object({
   path: z.string(),

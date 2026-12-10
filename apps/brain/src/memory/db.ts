@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS approvals (
   category        TEXT NOT NULL CHECK (category IN ('ops_shell', 'social_promo', 'social_reply', 'other')),
   risk_level      TEXT NOT NULL CHECK (risk_level IN ('L2', 'L3')),
   title           TEXT NOT NULL,
+  summary         TEXT,
+  suggestion      TEXT,
   payload_json    TEXT NOT NULL,
   params_sha256   TEXT,
   status          TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXPIRED')),
@@ -276,6 +278,17 @@ export class AgentDatabase {
     this.migrateTasksStatusConstraint();
     this.migrateMessagesAttachmentsColumn();
     this.migrateRoleRoutesVisionColumn();
+    this.migrateApprovalsSuggestionColumns();
+  }
+
+  private migrateApprovalsSuggestionColumns(): void {
+    const cols = this.sqlite.prepare('PRAGMA table_info(approvals)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'summary')) {
+      this.sqlite.exec('ALTER TABLE approvals ADD COLUMN summary TEXT;');
+    }
+    if (!cols.some((c) => c.name === 'suggestion')) {
+      this.sqlite.exec('ALTER TABLE approvals ADD COLUMN suggestion TEXT;');
+    }
   }
 
   private migrateMessagesAttachmentsColumn(): void {
@@ -739,6 +752,8 @@ export class AgentDatabase {
     category: ApprovalCategory;
     riskLevel: RiskLevel;
     title: string;
+    summary?: string | null;
+    suggestion?: string | null;
     payload: Record<string, unknown>;
     paramsSha256?: string | null;
   }): ApprovalDto {
@@ -747,9 +762,9 @@ export class AgentDatabase {
     this.sqlite
       .prepare(
         `INSERT INTO approvals (
-          id, task_id, category, risk_level, title, payload_json,
+          id, task_id, category, risk_level, title, summary, suggestion, payload_json,
           params_sha256, status, decision_note, created_at, decided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL, ?, NULL)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL, ?, NULL)`
       )
       .run(
         id,
@@ -757,6 +772,8 @@ export class AgentDatabase {
         input.category,
         input.riskLevel,
         input.title,
+        input.summary ?? null,
+        input.suggestion ?? null,
         JSON.stringify(input.payload),
         input.paramsSha256 ?? null,
         now
@@ -772,13 +789,23 @@ export class AgentDatabase {
   }
 
   listApprovals(status?: ApprovalStatus, limit = 50): ApprovalDto[] {
-    const rows = status
-      ? (this.sqlite
-          .prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC LIMIT ?')
-          .all(status, limit) as Array<Record<string, unknown>>)
-      : (this.sqlite
-          .prepare('SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?')
-          .all(limit) as Array<Record<string, unknown>>);
+    const rows =
+      status === 'PENDING'
+        ? (this.sqlite
+            .prepare(
+              `SELECT * FROM approvals
+               WHERE status = ?
+               ORDER BY CASE risk_level WHEN 'L3' THEN 0 ELSE 1 END ASC, created_at ASC
+               LIMIT ?`
+            )
+            .all(status, limit) as Array<Record<string, unknown>>)
+        : status
+          ? (this.sqlite
+              .prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+              .all(status, limit) as Array<Record<string, unknown>>)
+          : (this.sqlite
+              .prepare('SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?')
+              .all(limit) as Array<Record<string, unknown>>);
     return rows.map((r) => this.mapApprovalRow(r));
   }
 
@@ -853,6 +880,8 @@ export class AgentDatabase {
       category: row.category as ApprovalCategory,
       risk_level: row.risk_level as RiskLevel,
       title: String(row.title),
+      summary: row.summary ? String(row.summary) : null,
+      suggestion: row.suggestion ? String(row.suggestion) : null,
       payload,
       params_sha256: row.params_sha256 ? String(row.params_sha256) : null,
       status: row.status as ApprovalStatus,

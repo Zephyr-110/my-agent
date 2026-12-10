@@ -19,6 +19,8 @@ export interface RequestPetDraftApprovalInput {
   taskId?: string | null;
   category: PetDraftApprovalCategory;
   title: string;
+  summary?: string | null;
+  suggestion?: string | null;
   payload: Record<string, unknown>;
 }
 

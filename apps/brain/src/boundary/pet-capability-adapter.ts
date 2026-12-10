@@ -72,6 +72,8 @@ export class PetCapabilityAdapter implements PetCapabilityPort {
       category: input.category,
       riskLevel: 'L2',
       title: input.title,
+      summary: input.summary ?? null,
+      suggestion: input.suggestion ?? null,
       payload: input.payload,
     });
   }
