@@ -2535,3 +2535,139 @@ Scope & Red Lines: **仅改动 `apps/ui/**` + `WORKORDER-NOTES.md`**；`apps/bra
 - `pnpm build`：**PASS**（shared / brain / ui 全绿）
 - `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **5/5**、shared **3/3**、brain **46/46**；测试用 `.agent-data\tmp` 并在测后清理）
 - **冻结路径自证**：`git diff --stat -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**；全部豁免文件净增行数均 `≤ +6`（远低于 `+30` 红线）。
+
+---
+
+# 前端工单 · 补丁批余下四条（2026-12-10）：关抽屉手势 / 绿灯呼吸 / 宠物页主题解绑 / 回话串脸
+
+- **仓库基线**：`f138037`
+- **提交拆解（4 笔独立可单独 revert 提交）**：
+  1. `abe0b51` — 第 1 条：移动端边栏轴向锁定左滑关闭 + 遮罩层左滑手势 + `mobileSwipe` 单元测试
+  2. `6f49217` — 第 2 条：顶栏健康静息绿点 3s 微呼吸动画 + `prefers-reduced-motion` 静止兜底
+  3. `0329dac` — 第 3 条：宠物页从全局主题强制表摘除 + `data-theme="ops"` 子树作用域固定为运维台（保留外观预览框奶油宠物内容）
+  4. 本笔提交 — 第 4 条：双模式会话抽屉隔离 + 消息/输入区身份按会话 `kind` 绑定 + 跨模式入口先切模式 + `WORKORDER-NOTES.md`
+
+---
+
+## 1. 第 1 条：边栏左滑关不回去
+
+- **落点**：
+  - `apps/ui/src/lib/mobileSwipe.ts`（重写为显式方向锁定状态机 `createSwipeTracker` + `advanceHorizontalSwipe`）
+  - `apps/ui/src/components/MobileSidebarDrawer.tsx`（`<aside>` 与右侧遮罩 `div[data-mobile-drawer-backdrop="true"]` 共享同一套 `onTouchStart/Move/End/Cancel` 处理；抽屉开合动效 `drawer-left-enter/exit` 260ms 与 `overlay-backdrop-enter/exit` 200ms 零改动）
+  - `apps/ui/src/App.tsx`（左边缘右滑呼出复用同一方向锁定状态机，保持双向手势一致）
+  - `apps/ui/tests/mobileSwipe.test.mjs`（新增 5 项单测）
+- **新判定参数对照**：
+
+| 参数 | 旧值 | 新值 | 说明 |
+| --- | --- | --- | --- |
+| 横向锁定起点阈值 `SWIPE_LOCK_START_PX` | 无（每帧重算累计斜率） | `12px` | 向目标方向位移 ≥12px 且满足轴比即锁定 `horizontal`，后续竖向漂移不再取消 |
+| 轴向优势比 `SWIPE_LOCK_AXIS_RATIO` | `1.25`（仅终点判定） | `1.2` | `|dx| > |dy| × 1.2` 锁横向；`|dy| > |dx| × 1.2` 且 `|dy| ≥ 16px` 锁竖向取消 |
+| 竖向取消阈值 `SWIPE_VERTICAL_CANCEL_PX` | `28px`（且在关闭前判定，误吃斜滑） | `16px`（仅未锁定且竖移显著占优时触发） | 保护面板内会话列表竖向滚动不被误关 |
+| 打开/关闭触发距离 `SWIPE_OPEN/CLOSE_MIN_DX_PX` | `48px` / `48px` | `48px` / `48px` | 沿用现行量级 |
+
+- **全站其余抽屉/弹层手势审计**：
+
+| 组件 | 路径 | 关闭交互现状 | 本批处理 |
+| --- | --- | --- | --- |
+| 移动主导航与会话抽屉 (`MobileSidebarDrawer`) | `apps/ui/src/components/MobileSidebarDrawer.tsx` | 有左滑手势（原仅挂 `<aside>` 且易被竖移误取消） | **已修**：轴向锁定 + 遮罩区接管左滑 |
+| 桌面会话列表抽屉 (`ChatSessionDrawer`) | `apps/ui/src/components/chat/ChatSessionDrawer.tsx` | 仅桌面 `hidden md:flex`，点击 × / 选中会话 / Esc 关闭（无触摸手势） | 不伪造手势，保持现状 |
+| 记忆文档右侧抽屉 (`VaultPetView`) | `apps/ui/src/components/VaultPetView.tsx` | 仅点击遮罩 / × 按钮 / Esc 关闭（无触摸手势） | 不伪造手势，保持现状 |
+| 全局搜索浮层 (`GlobalSearchOverlay`) | `apps/ui/src/components/GlobalSearchOverlay.tsx` | 仅点击「取消」/ Esc 关闭（无触摸手势） | 不伪造手势，保持现状 |
+| 大图预览弹窗 (`ImageLightbox`) | `apps/ui/src/components/ChatAttachments.tsx` | 仅点击遮罩 / × 按钮 / Esc 关闭（无触摸手势） | 不伪造手势，保持现状 |
+
+- **无头移动端（`390×844` + CDP `Input.dispatchTouchEvent`）四组触摸验证结果**：
+  - (a) 面板上纯左滑 `(230,320) → (150,320)`：**关闭（`closed: true`）**
+  - (b) 面板上带 30° 竖直漂移左滑 `(240,300) → (162,345)`（`atan2(45,78) = 30.0°`）：**关闭（`closed: true`）**
+  - (c) 面板内会话列表竖滚 `(140,660) → (134,430)`：**不误关（`stayedOpen: true`），列表原生滚动 `scrollTop: 0 → 215`（`scrollHeight: 660, clientHeight: 402`）**
+  - (d) 右侧遮罩区左滑 `(358,340) → (274,354)`（位于 `292px` 抽屉外）：**关闭（`closed: true`）**
+
+---
+
+## 2. 第 2 条：绿灯呼吸
+
+- **落点**：
+  - `apps/ui/src/motion.css`：新增 `@keyframes status-dot-breathe` 与 `.status-dot-breathe`，并入 `@media (prefers-reduced-motion: reduce)` 静止塌缩块
+  - `apps/ui/src/App.tsx`：`statusDotColor` 仅在「`connected && headerTurnState === 'idle'`」健康静息分支附加 `status-dot-breathe`，且仅作用于顶栏状态胶囊这一个状态点（`data-status-dot="true"`）
+- **呼吸参数**：
+  - 周期与缓动：`3s ease-in-out infinite`
+  - `0%, 100%`：`opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 30%, transparent)`
+  - `50%`：`opacity: 0.75; box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 0%, transparent)`
+  - 降级：`prefers-reduced-motion: reduce` 下 `animation: none !important; opacity: 1 !important; box-shadow: none !important;`
+- **无头 Chromium 实测与两帧截图证据（真实 WebSocket 连接下）**：
+  - 运维主题健康静息 `t = 0ms`（`patch-item2-dot-t0.png`）：`hasBreatheClass: true`、`animationName: "status-dot-breathe"`、`animationDuration: "3s"`、`opacity: 0.820`、`boxShadow: ... 0px 0px 0px 0.84px`、`backgroundColor: rgb(52, 211, 153)`
+  - 运维主题健康静息 `t = 1500ms`（`patch-item2-dot-t1500.png`）：`opacity: 0.913`、`boxShadow: ... 0px 0px 0px 1.95px`（光晕与透明度同步涨落可测可见，静帧克制不刺眼）
+  - 营业主题健康静息：`hasBreatheClass: true`、`animationName: "status-dot-breathe"`、`backgroundColor: rgb(42, 133, 86)`（两主题共用顶栏、绿点原色不变）
+  - 非静息态自证：推送 WS `RUNNING` → `working`（`animate-pulse`，`hasBreatheClass: false`）；推送 WS `FAILED` → `alert`（`bg-[var(--danger)]`，`hasBreatheClass: false`）；清错恢复 `idle` → `hasBreatheClass: true`
+  - `prefers-reduced-motion: reduce` 模拟：`animationName: "none"`、`boxShadow: "none"`、`opacity: 1`
+
+---
+
+## 3. 第 3 条：宠物页主题解绑（控制台钉运维面）
+
+- **落点**：
+  - `apps/ui/src/App.tsx`：
+    - `activeTheme` 与 `navigateTab` 摘除 `tab === 'pet'` 强制项（保留 `tab === 'ops'` 强制 `'ops'` 与审批/记忆/设置跟随 `lastPersonaTheme` 不动）；进入宠物页不再触发全局主题切换或 300ms 模式切换大时刻动画；
+    - 宠物页 `<section>` 落 `data-theme="ops"` 与 `data-pet-console-pane="true"`，内嵌 `.ops-canvas-grain` 与 `<div data-surface="panel">` 子容器（保证既有 `[data-theme='ops'] [data-surface='panel'] .muse-card` 后代选择器完整命中）。
+  - `apps/ui/src/motion.css`（处理两条漏入嵌套 `[data-theme='ops']` 子树的级联规则）：
+    1. `[data-theme='pet'] .pet-display-title`：外层壳为 `data-theme="pet"` 时会通过祖先匹配把圆体 `PetDisplayRound` 与蜜桃投影漏进宠物页标题与「起草抠抠日常」→ 新增 `[data-theme='ops'] .pet-display-title` 显式归零为 `var(--font-ui)` + `text-shadow: none`；
+    2. `index.css` 未分层 `.page-pane { background-color: transparent }`：在 Tailwind v4 级联中优先级高于 `@layer utilities` 的 `bg-[var(--bg-canvas)]`，导致营业模式进宠物页时底层宠物奶油房间场景透出并淹没浅色标题 → 新增未分层规则 `.page-pane[data-pet-console-pane='true'] { background-color: var(--bg-canvas); background-image: var(--canvas-glow); color: var(--text-primary); }`，使宠物页恒为实色暖黑运维控制台桌底（绝不铺宠物生活场景）。
+    - `html, body, #root` 级规则核查：`--font-ui` 在双主题完全一致，`color-scheme: dark` 与滚动条 token 均已在 `[data-theme='ops']` 子树重新定义，无其他 `html` 级规则泄露。
+  - `apps/ui/src/components/PetView.tsx`：「背景与外观」预览框内层容器落 `data-theme="pet"` 与 `data-pet-bg-preview="true"`，并以 `isPetTheme` + `forcePetPreview` 渲染 `PetBackgroundLayer`，使抠抠的奶油场景与当前预设/自定义背景照常作为**内容预览**呈现。
+- **三路径无头实测与计算样式对照（`1440×900`）**：
+
+| 路径 | 截图 | 全局 `html[data-theme]` / 标题 / 侧栏 | 宠物页 pane 计算样式（`--bg-canvas` / `--bg-card` / `--primary` / `--text-primary` / 主按钮 / 卡片圆角 / 标题字体与投影） |
+| --- | --- | --- | --- |
+| (a) 运维模式 → 宠物页 | `patch-item3-ops-to-pet-1440.png` | `ops` / `酷酷 · OPS` / 暗灰侧栏，`switchingAttr: null` | `paneBg: rgb(12,11,10)`、`#0c0b0a` / `#161412` / `#f2efe9` / `#edeae4` / 按钮 `rgb(242,239,233)`+`rgb(20,18,16)` / 圆角 `0px` / `Inter` + `text-shadow: none` |
+| (b) 营业模式 → 宠物页（状态与社交 / 背景与外观） | `patch-item3-pet-to-pet-social-1440.png`、`patch-item3-pet-to-pet-appearance-1440.png` | `pet` / `抠抠 · Coco` / 奶油侧栏，**零切模式动画** | pane 内全部 token 与计算样式与路径 (a) **逐像素一致**；背景预览框 `[data-pet-bg-preview="true"]` 尺寸 `174×94`、`data-theme="pet"`、底色 `rgb(250,246,240)`、`pet-bg-peach-cloud` `display: block` 正常渲染 |
+| (c) 宠物页 → 对话页（营业模式） | `patch-item3-pet-back-to-chat-1440.png` | `pet` / `抠抠 · Coco` | `chatSection` 无 `data-theme` 残留，`--bg-canvas: #faf6f0` 完整恢复奶油对话面 |
+
+---
+
+## 4. 第 4 条：回话串脸（会话隔离的前端修复）
+
+- **新增纯逻辑模块与单测**：
+  - `apps/ui/src/lib/sessionIsolation.ts`：`sessionKindToChatMode`、`sessionKindToPersona`、`isSessionInChatMode`、`filterSessionsForChatMode`、`findPreferredSessionForMode`、`resolveSessionTarget`、`resolveChatSessionPresentation`
+  - `apps/ui/tests/sessionIsolation.test.mjs`（新增 4 项单测）
+- **跨模式打开会话入口全仓审计清单**：
+
+| 入口 | 改造前现状 | 改造后改法 |
+| --- | --- | --- |
+| 桌面会话抽屉 (`ChatSessionDrawer.tsx`) | 混列全部 `main`/`pet`/`subagent`/`heartbeat`，任意模式下可直接点开异模式会话 | 按 `chatMode` 严格过滤（`pet` 只列 `kind === 'pet'`；`main` 列 `kind !== 'pet'`），徽标保留；桌面「全部会话」计数同步为当前模式过滤数；点击新建同步切模式 |
+| 移动左侧边栏会话列表 (`MobileSidebarDrawer.tsx`) | 混列全部会话 | 按 `chatMode` 严格过滤，计数与列表一致，徽标保留；点击会话经 `handleSidebarSelectSession` 同步模式与 `overrideTheme` |
+| 全局搜索跳会话 (`GlobalSearchOverlay.tsx` → `App.tsx` `handleInternalPath('/chat?session=...')`) | 仅设 `activeChatSessionId` 后切去 `chat`，**未切 `chatMode` 与 `lastPersonaTheme`**，且 `navigateTab` 闭包旧 `chatMode` 会覆写主题 | `GlobalSearchOverlay` 拉取会话后经 `onSessionsLoaded` 同步最新会话缓存；`handleInternalPath` 查到会话 `kind` 后先同步 `setChatMode` 并经 `navigateTab(..., { overrideTheme })` 原子切模式再打开 |
+| 浏览器历史/深链 (`App.tsx` `onPopState` & 冷启 `/chat?session=...`) | 冷启默认 `chatMode='pet'`，`listSessions()` 与 `onPopState` 只改 `activeChatSessionId` 未切模式 | 冷启 `listSessions()` 与 `onPopState` 均经 `resolveSessionTarget` 按目标会话 `kind` 先同步 `chatMode` 与 `lastPersonaTheme` |
+| 聊天内 Markdown 站内链接 (`MarkdownBody.tsx` → `onNavigatePath`) | 走 `App.tsx` `handleInternalPath`（此前未切模式） | 自动继承 `handleInternalPath` 的先切模式逻辑 |
+| 审批页 / 主机体检 / 宠物页 / 运维右栏快捷跳转 | 仅跳 `/approvals`、`/ops#health`、`/pet?tab=reviews`、`/vault?tab=backup`，无直开会话入口 | 经审计确认无异模式会话直开路径 |
+| 历史/脏状态兜底（旧 `activeId` 指向异 `kind` 或会话刚切换尚未拉完消息） | 切换首帧曾短暂以新模式渲染旧会话消息，或 `activeSession` 未加载时默认回落 `'main'` | `ChatView` 追踪 `loadedSession` 与 `chatMode` prop，经 `resolveChatSessionPresentation` 在 `loadedSession.id !== activeId` 或 `session.kind` 与 `chatMode` 不一致时显示骨架并立即 `onChatModeChange` 归位，零帧串脸、零白屏 |
+
+- **`ChatView.tsx` 逐处 `persona` / `currentMode` 落点审计结论**：
+
+| 位置（`ChatView.tsx`） | 分类 | 绑定来源 | 结论 |
+| --- | --- | --- | --- |
+| `ChatSessionDrawer` 过滤列表 & 桌面「全部会话」计数 | 当前模式容器 | `currentMode` | 仅列当前模式会话（`modeFilteredSessions`） |
+| 顶部 `SegmentedTabs` 模式切换条 & 模式说明文案 | 页面环境 | `currentMode` | 保持原样 |
+| 桌面宠物 Hero 条 (`PetAvatar persona="pet"`) | 页面环境 | `currentMode === 'pet'` | 保持原样 |
+| 桌面运维左右分栏宽度、`OpsLivingPanel` & 展开按钮 | 页面环境 | `currentMode === 'main'` | 保持原样 |
+| `ChatEmptyState`（空态头像/标题/快捷语） | **当前会话身份** | `sessionPersona`（源自 `activeSession.kind`） | 已改按会话归属 |
+| `ChatMessageItem`（每条消息的 `persona`、`sessionKind`、重试按钮判定） | **当前会话身份** | `sessionPersona` + `activeSession?.kind` | 已改按会话归属（并附 `data-msg-persona` / `data-session-kind`） |
+| 行内待审批卡左缩进 & 续跑按钮左缩进 | **当前会话身份** | `isOpsSession` | 已改按会话归属 |
+| 实时思考指示器 (`OpsThinkingPill` vs `PetAvatar`) | **当前会话身份** | `isOpsSession` / `sessionPersona` | 已改按会话归属 |
+| 实时流式回复 (`OpsReplySurface` vs `PetAvatar` + 发言人名 + 模式标签) | **当前会话身份** | `isOpsSession` / `sessionPersona` / `sessionIdentity.name` | 已改按会话归属 |
+| 输入框 `placeholder`、`/shell 命令` 芯片、发送星星特效 (`SendSparkles`) | **当前会话身份** | `sessionIdentity.composerPlaceholder` / `isOpsSession` / `sessionPersona === 'pet'` | 已改按会话归属 |
+
+- **无头双模式实测结果**：
+  - 运维模式桌面抽屉（`patch-item4-ops-drawer-1440.png`）& 移动抽屉：`total: 14`，**`petCount: 0`**，`kinds: ["main", "subagent", "heartbeat"]`，消息 `persona: "ops"`，输入框提示 `向酷酷发消息或输入 /shell…`
+  - 营业模式桌面抽屉（`patch-item4-pet-drawer-1440.png`）& 移动抽屉：`total: 2`，**`nonPetCount: 0`**，`kinds: ["pet"]`，消息 `persona: "pet"`，输入框提示 `和抠抠聊点什么…`
+  - 运维模式下经全局搜索搜索「晚安文案」点开 `sess-pet-1`（`patch-item4-search-jump-pet-1440.png`）：落地时 `rootTheme: "pet"`、`title: "抠抠 · Coco"`、`activeSessionKind: "pet"`、`sessionPersona: "pet"`、消息全部 `persona: "pet"` 且显示「抠抠」、输入框提示 `和抠抠聊点什么…`
+  - 冷启深链 `/chat?session=sess-sub-1` → 落地 `ops` 模式 + `后台子代理`；冷启深链 `/chat?session=sess-pet-2` → 落地 `pet` 模式 + 抠抠消息
+
+---
+
+## 5. 五项全绿与冻结红线自证
+
+- `pnpm check:boundaries`：**PASS**（scanned 152 files, 728 imports, 0 violations; `R1/R2/R3/R5: 0`; R4 `12/12` matched）
+- `pnpm typecheck`：**PASS**（shared / brain / ui 全部 0 错误）
+- `pnpm --filter @my-agent/ui lint`：**PASS**（`oxlint`, 63 files, 0 warnings, 0 errors）
+- `pnpm build`：**PASS**（shared / brain / ui 全绿）
+- `pnpm --filter @my-agent/ui test` + `pnpm test`：**PASS**（UI **14/14**、shared **3/3**、brain **46/46**；测试临时目录 `.agent-data\tmp` 已清理）
+- **红线自证**：`git diff --stat f138037..HEAD -- apps/brain packages/shared ops-hand apps/ui/src/index.css apps/ui/src/fonts.css` → **空（0 行改动）**；各笔提交中所有豁免文件净增行数均严格 `≤ +30`。

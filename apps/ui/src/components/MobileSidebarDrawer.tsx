@@ -12,6 +12,7 @@ import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
 import type { TabKey } from '../lib/routes';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
+import { filterSessionsForChatMode } from '../lib/sessionIsolation';
 import { PetAvatar } from './PetAvatar';
 
 export interface MobileNavItem {
@@ -108,9 +109,13 @@ export function MobileSidebarDrawer({
   const activePersona = getPersonaIdentity(activeTheme);
   const drawer = useAnimatedPresence(open, 260);
   const sessionListRef = useRef<HTMLDivElement>(null);
-  const sessionIds = useMemo(() => sessions.map((s) => s.id), [sessions]);
+  const visibleSessions = useMemo(
+    () => filterSessionsForChatMode(sessions, chatMode),
+    [sessions, chatMode]
+  );
+  const sessionIds = useMemo(() => visibleSessions.map((s) => s.id), [visibleSessions]);
   const sessionStagger = useOnceSeenStagger(sessionIds, drawer.mounted && !loadingSessions);
-  const sessionFade = useScrollEdgeFade(sessionListRef, `${sessions.length}:${drawer.mounted}`);
+  const sessionFade = useScrollEdgeFade(sessionListRef, `${visibleSessions.length}:${drawer.mounted}`);
 
   if (!drawer.mounted) return null;
 
@@ -271,7 +276,7 @@ export function MobileSidebarDrawer({
             <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
               会话列表
               <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
-                {loadingSessions ? '…' : sessions.length}
+                {loadingSessions ? '…' : visibleSessions.length}
               </span>
             </span>
             <div className="flex items-center gap-1">
@@ -306,14 +311,15 @@ export function MobileSidebarDrawer({
             ref={sessionListRef}
             data-mobile-solid-list="true"
             data-scroll-fade={sessionFade}
+            data-session-drawer-mode={chatMode}
             className="flex-1 overflow-y-auto p-2.5 space-y-1"
           >
-            {sessions.length === 0 && !loadingSessions ? (
+            {visibleSessions.length === 0 && !loadingSessions ? (
               <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
                 暂无会话，点击上方新建
               </div>
             ) : (
-              sessions.map((s) => {
+              visibleSessions.map((s) => {
                 const active = s.id === activeSessionId;
                 const staggerIdx = sessionStagger.get(s.id);
                 return (
@@ -321,6 +327,8 @@ export function MobileSidebarDrawer({
                     key={s.id}
                     type="button"
                     data-press-surface="row"
+                    data-session-item-id={s.id}
+                    data-session-kind={s.kind}
                     data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
                     style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
                     onClick={() => {

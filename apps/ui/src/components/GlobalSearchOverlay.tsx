@@ -23,6 +23,7 @@ interface GlobalSearchOverlayProps {
   open: boolean;
   onClose: () => void;
   onSelectPath: (path: string) => void;
+  onSessionsLoaded?: (sessions: SessionDto[]) => void;
 }
 
 function HighlightedText({ text, query }: { text: string; query: string }) {
@@ -60,7 +61,12 @@ const GROUP_META: Record<
 
 const QUICK_TERMS = ['备份', '背景', '模型凭证', '安全与设备'];
 
-export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearchOverlayProps) {
+export function GlobalSearchOverlay({
+  open,
+  onClose,
+  onSelectPath,
+  onSessionsLoaded,
+}: GlobalSearchOverlayProps) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
@@ -87,6 +93,9 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
       .then(([sessionList, vaultData, draftList]) => {
         if (cancelled) return;
         setSessions(sessionList);
+        if (sessionList.length > 0) {
+          onSessionsLoaded?.(sessionList);
+        }
         setVaultFiles(vaultData.files.filter((f) => f.kind === 'file'));
         setPendingDrafts(draftList);
       })
@@ -96,7 +105,7 @@ export function GlobalSearchOverlay({ open, onClose, onSelectPath }: GlobalSearc
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, onSessionsLoaded]);
 
   // Match ChatView mobile soft-keyboard behavior: track visualViewport so overlay stays above keyboard & bottom nav
   useEffect(() => {

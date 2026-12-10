@@ -66,6 +66,10 @@ import {
   syncBrowserPath,
   type TabKey,
 } from './lib/routes';
+import {
+  findPreferredSessionForMode,
+  resolveSessionTarget,
+} from './lib/sessionIsolation';
 import type { AppTheme } from './lib/theme';
 import { useAgentWebSocket } from './lib/ws';
 
@@ -118,6 +122,12 @@ export function App() {
   const [lastPersonaTheme, setLastPersonaTheme] = useState<AppTheme>(
     initialRoute.tab === 'ops' ? 'ops' : 'pet'
   );
+  const activeChatSessionIdRef = useRef(activeChatSessionId);
+  const tabRef = useRef(tab);
+  useEffect(() => {
+    activeChatSessionIdRef.current = activeChatSessionId;
+    tabRef.current = tab;
+  }, [activeChatSessionId, tab]);
 
   // Redirect legacy /vault/pet* or /vault?tab=pet URLs to canonical /pet (no 404)
   useEffect(() => {
@@ -218,9 +228,15 @@ export function App() {
         if (cancelled) return;
         setSessions(list);
         if (list.length > 0) {
-          setActiveChatSessionId((prev) =>
-            prev && list.some((s) => s.id === prev) ? prev : list[0]!.id
-          );
+          const currentId = activeChatSessionIdRef.current;
+          const resolvedId =
+            currentId && list.some((s) => s.id === currentId) ? currentId : list[0]!.id;
+          if (resolvedId !== currentId) setActiveChatSessionId(resolvedId);
+          const resolved = resolveSessionTarget(list, resolvedId);
+          if (resolved) {
+            setChatMode(resolved.mode);
+            if (tabRef.current === 'chat') setLastPersonaTheme(resolved.theme);
+          }
         }
       })
       .catch(() => {})
@@ -534,11 +550,13 @@ export function App() {
   };
 
   const navigateTab = useCallback(
-    (next: TabKey, options: { syncUrl?: boolean } = {}) => {
+    (next: TabKey, options: { syncUrl?: boolean; overrideTheme?: AppTheme } = {}) => {
       setFocusApprovalId(null);
       setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
       setTab(next);
-      if (next === 'ops') {
+      if (options.overrideTheme) {
+        setLastPersonaTheme(options.overrideTheme);
+      } else if (next === 'ops') {
         setLastPersonaTheme('ops');
       } else if (next === 'chat') {
         setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
@@ -575,14 +593,10 @@ export function App() {
 
   const handleSidebarSelectSession = useCallback(
     (sessionId: string) => {
+      const resolved = resolveSessionTarget(sessions, sessionId);
+      if (resolved) setChatMode(resolved.mode);
       setActiveChatSessionId(sessionId);
-      const found = sessions.find((s) => s.id === sessionId);
-      if (found) {
-        const mode: 'main' | 'pet' = found.kind === 'pet' ? 'pet' : 'main';
-        setChatMode(mode);
-        setLastPersonaTheme(mode === 'pet' ? 'pet' : 'ops');
-      }
-      navigateTab('chat');
+      navigateTab('chat', { overrideTheme: resolved?.theme });
     },
     [navigateTab, sessions]
   );
@@ -598,8 +612,7 @@ export function App() {
         setSessions(list);
         setActiveChatSessionId(created.id);
         setChatMode(kind);
-        setLastPersonaTheme(kind === 'pet' ? 'pet' : 'ops');
-        navigateTab('chat');
+        navigateTab('chat', { overrideTheme: kind === 'pet' ? 'pet' : 'ops' });
       } catch {
         showGlobalNotice('新建会话失败，请稍后重试');
       }
@@ -609,14 +622,13 @@ export function App() {
 
   const handleSidebarSwitchMode = useCallback(
     async (kind: 'main' | 'pet') => {
-      setChatMode(kind);
-      setLastPersonaTheme(kind === 'pet' ? 'pet' : 'ops');
-      const target = sessions.find((s) => s.kind === kind);
+      const nextTheme: AppTheme = kind === 'pet' ? 'pet' : 'ops';
+      const target = findPreferredSessionForMode(sessions, kind);
       if (target) {
+        setChatMode(kind);
+        setLastPersonaTheme(nextTheme);
         setActiveChatSessionId(target.id);
-        if (tab === 'ops' || tab === 'pet') {
-          navigateTab('chat');
-        }
+        if (tab === 'ops' || tab === 'pet') navigateTab('chat', { overrideTheme: nextTheme });
       } else {
         await handleSidebarCreateSession(kind);
       }
@@ -632,25 +644,19 @@ export function App() {
   const handleInternalPath = useCallback(
     (path: string) => {
       const parsed = parseDeepLink(path);
-      if (parsed.settingsSection) {
-        setSettingsSection(parsed.settingsSection);
-      }
-      if (parsed.petSubTab) {
-        setPetSubTab(parsed.petSubTab);
-      }
-      if (parsed.vaultSubTab) {
-        setVaultSubTab(parsed.vaultSubTab);
-      }
-      if (parsed.sessionId) {
-        setActiveChatSessionId(parsed.sessionId);
-      }
+      if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
+      if (parsed.petSubTab) setPetSubTab(parsed.petSubTab);
+      if (parsed.vaultSubTab) setVaultSubTab(parsed.vaultSubTab);
+      const targetSession = resolveSessionTarget(sessions, parsed.sessionId);
+      if (targetSession) setChatMode(targetSession.mode);
+      if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
       if (parsed.opsAnchor) {
         setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
       }
       if (parsed.vaultFilePath) {
         setVaultFileReq((prev) => ({ path: parsed.vaultFilePath ?? null, nonce: prev.nonce + 1 }));
       }
-      navigateTab(parsed.tab, { syncUrl: false });
+      navigateTab(parsed.tab, { syncUrl: false, overrideTheme: targetSession?.theme });
       setFocusApprovalId(parsed.approvalId);
       setFocusPetDraftId(parsed.petDraftId ?? null);
       syncBrowserPath(
@@ -665,7 +671,7 @@ export function App() {
         'replace'
       );
     },
-    [navigateTab]
+    [navigateTab, sessions]
   );
 
   useEffect(() => {
@@ -673,9 +679,9 @@ export function App() {
       const parsed = parseDeepLink();
       if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
       if (parsed.petSubTab) setPetSubTab(parsed.petSubTab);
-      if (parsed.vaultSubTab) {
-        setVaultSubTab(parsed.vaultSubTab);
-      }
+      if (parsed.vaultSubTab) setVaultSubTab(parsed.vaultSubTab);
+      const targetSession = resolveSessionTarget(sessions, parsed.sessionId);
+      if (targetSession) setChatMode(targetSession.mode);
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
       if (parsed.opsAnchor) {
         setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
@@ -683,16 +689,14 @@ export function App() {
       if (parsed.vaultFilePath) {
         setVaultFileReq((prev) => ({ path: parsed.vaultFilePath ?? null, nonce: prev.nonce + 1 }));
       }
-      navigateTab(parsed.tab, { syncUrl: false });
+      navigateTab(parsed.tab, { syncUrl: false, overrideTheme: targetSession?.theme });
       setFocusApprovalId(parsed.approvalId);
       setFocusPetDraftId(parsed.petDraftId ?? null);
-      if (parsed.redirectPath) {
-        syncBrowserPath(parsed.redirectPath, 'replace');
-      }
+      if (parsed.redirectPath) syncBrowserPath(parsed.redirectPath, 'replace');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [navigateTab]);
+  }, [navigateTab, sessions]);
 
   const { direction: pageDirection, enteringTab } = usePageNavigationMotion(tab);
   const personaSwitch = usePersonaSwitchMotion(activeTheme, 300);
@@ -946,6 +950,7 @@ export function App() {
                 onSessionsSync={setSessions}
                 activeSessionId={activeChatSessionId}
                 onActiveSessionIdChange={setActiveChatSessionId}
+                chatMode={chatMode}
                 onChatModeChange={handleChatModeChange}
                 petState={petState}
                 sessionTurnAvatarState={sessionTurnAvatarState}
@@ -1109,6 +1114,7 @@ export function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectPath={handleInternalPath}
+        onSessionsLoaded={setSessions}
       />
     </div>
   );

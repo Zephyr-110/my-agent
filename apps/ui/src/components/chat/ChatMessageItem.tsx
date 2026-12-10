@@ -54,7 +54,7 @@ export function ChatMessageItem({
     const [, taskId, status, body] = subagentMatch;
     if (isOps) {
       return (
-        <div data-msg-id={m.id}>
+        <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''}>
           <OpsReplySurface
             content={body ?? ''}
             keyPrefix={m.id}
@@ -68,7 +68,7 @@ export function ChatMessageItem({
       );
     }
     return (
-      <div data-msg-id={m.id} className="flex items-start gap-2.5">
+      <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
         <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
         <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
           <div
@@ -138,7 +138,7 @@ export function ChatMessageItem({
 
   if (isOps) {
     return (
-      <div data-msg-id={m.id}>
+      <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''}>
         <OpsReplySurface
           content={m.content}
           keyPrefix={m.id}
@@ -164,7 +164,7 @@ export function ChatMessageItem({
 
   if (!isGroupedAssistantReply) {
     return (
-      <div data-msg-id={m.id} className="flex items-start gap-2.5">
+      <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
         <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
         <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
           {persistedTools.length > 0 && (
@@ -209,7 +209,7 @@ export function ChatMessageItem({
   }
 
   return (
-    <div data-msg-id={m.id} className="flex items-start gap-2.5">
+    <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
       <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-0.5" />
       <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
         <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">

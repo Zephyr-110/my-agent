@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -38,7 +38,12 @@ import {
 import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
 import { createSmoothBottomFollower } from '../lib/scrollMotion';
-import type { AppTheme } from '../lib/theme';
+import {
+  filterSessionsForChatMode,
+  findPreferredSessionForMode,
+  resolveChatSessionPresentation,
+  sessionKindToChatMode,
+} from '../lib/sessionIsolation';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -91,6 +96,7 @@ interface ChatViewProps {
   onActiveSessionIdChange?: (sessionId: string) => void;
   externalSessions?: SessionDto[];
   onSessionsSync?: (updater: SessionDto[] | ((prev: SessionDto[]) => SessionDto[])) => void;
+  chatMode?: 'main' | 'pet';
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   sessionTurnAvatarState?: PetAvatarState | null;
@@ -146,6 +152,7 @@ export function ChatView({
   onActiveSessionIdChange,
   externalSessions,
   onSessionsSync,
+  chatMode,
   onChatModeChange,
   petState,
   sessionTurnAvatarState = null,
@@ -187,6 +194,8 @@ export function ChatView({
     setStoredOpsLivingPanelCollapsed(next);
   }, []);
   const [messages, setMessages] = useState<MessageDto[]>([]);
+  const [loadedSession, setLoadedSession] = useState<SessionDto | null>(null);
+  const [failedSessionId, setFailedSessionId] = useState<string | null>(null);
   const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [sessionApprovals, setSessionApprovals] = useState<ApprovalDto[]>([]);
@@ -342,6 +351,8 @@ export function ChatView({
       if (!sid) return;
       const data = await api.getSessionMessages(sid, 30);
       if (activeIdRef.current !== sid) return;
+      setLoadedSession(data.session);
+      setFailedSessionId(null);
       const wasStreamingLive = hadLiveStreamRef.current;
       if (options.replace) {
         setMessages(data.messages);
@@ -430,6 +441,8 @@ export function ChatView({
       })
       .then((data) => {
         if (cancelled) return;
+        setLoadedSession(data.session);
+        setFailedSessionId(null);
         setLocalSessions((prev) =>
           prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
         );
@@ -452,7 +465,9 @@ export function ChatView({
         setLiveTools([]);
         setLiveShell(null);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) { setFailedSessionId(activeId); setMessages([]); }
+      })
       .finally(() => {
         if (!cancelled) setLoadingMessages(false);
       });
@@ -461,18 +476,23 @@ export function ChatView({
     };
   }, [activeId, onSessionsSync, resetPendingDelta]);
 
-  const activeSession = sessions.find((s) => s.id === activeId);
-  const currentMode: 'main' | 'pet' = activeSession?.kind === 'pet' ? 'pet' : 'main';
+  const { activeSession, currentMode, sessionPersona, isOpsSession, isSessionPending } =
+    resolveChatSessionPresentation({ activeId, sessions, loadedSession, failedSessionId, chatMode });
+  const sessionIdentity = getPersonaIdentity(sessionPersona);
+  const modeFilteredSessions = useMemo(
+    () => filterSessionsForChatMode(sessions, currentMode),
+    [sessions, currentMode]
+  );
   const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING') ?? null;
   const activeTurnTask =
     runningTask ?? tasks.find((t) => t.status === 'WAITING_APPROVAL') ?? null;
   const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
   const pendingInlineApprovals = sessionApprovals.filter((a) => a.status === 'PENDING');
 
-  // Notify App.tsx whenever active session mode resolves/changes
+  // Reconcile App mode whenever activeSession resolves (guards stale persisted/URL mode mismatch)
   useEffect(() => {
     if (!activeSession) return;
-    onChatModeChange?.(activeSession.kind === 'pet' ? 'pet' : 'main');
+    onChatModeChange?.(sessionKindToChatMode(activeSession.kind));
   }, [activeSession, onChatModeChange]);
 
   // Report live active server task back to App.tsx turn state machine
@@ -559,7 +579,7 @@ export function ChatView({
   }, [isStreamingTail]);
 
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
-  const isLoading = loadingInitial || loadingMessages;
+  const isLoading = loadingInitial || loadingMessages || isSessionPending;
 
   // Synchronous pre-paint layout effect:
   // 1) Initial / session-switch instant bottom anchoring (first frame, zero animation)
@@ -751,9 +771,6 @@ export function ChatView({
     scrollToBottomInstant();
   };
 
-  const mainSession = sessions.find((s) => s.kind === 'main');
-  const petSession = sessions.find((s) => s.kind === 'pet');
-
   const handleFilesSelected = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
@@ -912,7 +929,7 @@ export function ChatView({
     setSendFeedbackActive(false);
     window.requestAnimationFrame(() => {
       setSendFeedbackActive(true);
-      if (currentMode === 'pet') setSendBurstId(nextBurstId);
+      if (sessionPersona === 'pet') setSendBurstId(nextBurstId);
     });
     sendFeedbackTimerRef.current = window.setTimeout(() => setSendFeedbackActive(false), 340);
     if (textOverride === undefined) {
@@ -988,14 +1005,22 @@ export function ChatView({
     );
     const list = await api.listSessions();
     updateSessions(list);
+    onChatModeChange?.(kind);
     setActiveId(created.id);
     setShowSessionsDrawer(false);
   };
 
+  const handleSelectSession = (sessionId: string) => {
+    const found = sessions.find((s) => s.id === sessionId);
+    if (found) onChatModeChange?.(sessionKindToChatMode(found.kind));
+    setActiveId(sessionId);
+  };
+
   const handleSwitchMode = async (kind: 'main' | 'pet') => {
     if (kind === currentMode) return;
-    const target = kind === 'main' ? mainSession : petSession;
+    const target = findPreferredSessionForMode(sessions, kind);
     if (target) {
+      onChatModeChange?.(kind);
       setActiveId(target.id);
     } else {
       await handleCreateSession(kind);
@@ -1071,12 +1096,12 @@ export function ChatView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isActive, showSessionsDrawer]);
 
-  const chatPersona: AppTheme = currentMode === 'pet' ? 'pet' : 'ops';
-  const isOpsChat = chatPersona === 'ops';
-  const chatIdentity = getPersonaIdentity(chatPersona);
-
   return (
-    <div className="h-full flex overflow-hidden relative">
+    <div
+      data-active-session-kind={activeSession?.kind ?? ''}
+      data-session-persona={sessionPersona}
+      className="h-full flex overflow-hidden relative"
+    >
       {/* Mode Switch Toast (below desktop mode bar & mobile header so it never occludes controls) */}
       {modeToast && (
         <div
@@ -1092,9 +1117,10 @@ export function ChatView({
       <ChatSessionDrawer
         open={showSessionsDrawer}
         loading={loadingInitial}
+        chatMode={currentMode}
         sessions={sessions}
         activeId={activeId}
-        onSelect={setActiveId}
+        onSelect={handleSelectSession}
         onCreate={(kind) => void handleCreateSession(kind)}
         onClose={() => setShowSessionsDrawer(false)}
       />
@@ -1121,7 +1147,7 @@ export function ChatView({
                   showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
                 }`}
               >
-                {loadingInitial ? '…' : sessions.length}
+                {loadingInitial ? '…' : modeFilteredSessions.length}
               </span>
             </button>
 
@@ -1243,7 +1269,7 @@ export function ChatView({
                   sessionTurnAvatarState !== 'awake' &&
                   sessionTurnAvatarState !== 'thinking' && (
                     <ChatEmptyState
-                      persona={chatPersona}
+                      persona={sessionPersona}
                       petState={petState}
                       onQuickSend={(text) => void handleSend(text)}
                     />
@@ -1259,7 +1285,7 @@ export function ChatView({
                         ? sessionTurnAvatarState
                         : 'idle';
                     let retryPrompt: string | null = null;
-                    if (isOpsChat && isLatestAssistant) {
+                    if (isOpsSession && isLatestAssistant) {
                       for (let i = msgIndex - 1; i >= 0; i -= 1) {
                         if (messages[i]!.role === 'user' && messages[i]!.content.trim()) {
                           retryPrompt = messages[i]!.content;
@@ -1271,7 +1297,7 @@ export function ChatView({
                       <ChatMessageItem
                         key={m.id}
                         message={m}
-                        persona={chatPersona}
+                        persona={sessionPersona}
                         sessionKind={activeSession?.kind}
                         isNewlyAnimated={animatedMsgIds.has(m.id)}
                         msgAvatarState={msgAvatarState}
@@ -1367,7 +1393,7 @@ export function ChatView({
                         key={apr.id}
                         data-inline-approval="true"
                         className={`${
-                          isOpsChat ? 'max-w-[96%] md:max-w-[92%]' : 'ml-[38px] max-w-[88%]'
+                          isOpsSession ? 'max-w-[96%] md:max-w-[92%]' : 'ml-[38px] max-w-[88%]'
                         } muse-card overflow-hidden`}
                       >
                         <div
@@ -1455,7 +1481,7 @@ export function ChatView({
                   liveTools.length === 0 &&
                   !liveShell &&
                   liveInterimNotes.length === 0 &&
-                  (isOpsChat ? (
+                  (isOpsSession ? (
                     <OpsThinkingPill phase={sessionTurnAvatarState} />
                   ) : (
                     <div
@@ -1463,7 +1489,7 @@ export function ChatView({
                       className="bubble-enter flex items-start gap-2.5 py-0.5"
                     >
                       <PetAvatar
-                        persona={chatPersona}
+                        persona={sessionPersona}
                         variant="hero"
                         size="sm"
                         state={sessionTurnAvatarState}
@@ -1473,7 +1499,7 @@ export function ChatView({
 
                 {/* Live Streaming Assistant Turn (Ops: unified flagship rounded surface; Pet: grouped multi-bubble) */}
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) &&
-                  (isOpsChat ? (
+                  (isOpsSession ? (
                     <OpsReplySurface
                       content={streamDraft}
                       keyPrefix="live"
@@ -1486,7 +1512,7 @@ export function ChatView({
                   ) : (
                   <div className="flex items-start gap-2.5">
                     <PetAvatar
-                      persona={chatPersona}
+                      persona={sessionPersona}
                       variant="badge"
                       state={sessionTurnAvatarState ?? 'working'}
                       size="xs"
@@ -1495,10 +1521,10 @@ export function ChatView({
                     <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
                       <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
                         <span className="font-semibold text-[var(--text-secondary)]">
-                          {activeSession?.kind === 'subagent' ? '后台子代理' : chatIdentity.name}
+                          {activeSession?.kind === 'subagent' ? '后台子代理' : sessionIdentity.name}
                         </span>
                         <span>·</span>
-                        <span>{currentMode === 'pet' ? '营业模式' : '运维模式'}</span>
+                        <span>{sessionPersona === 'pet' ? '营业模式' : '运维模式'}</span>
                       </div>
 
                       {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
@@ -1544,7 +1570,7 @@ export function ChatView({
 
                 {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
                 {!isLoading && waitingContinueTask && !runningTask && (
-                  <div className={`${isOpsChat ? '' : 'ml-[38px]'} flex flex-wrap items-center gap-2.5 pt-1`}>
+                  <div className={`${isOpsSession ? '' : 'ml-[38px]'} flex flex-wrap items-center gap-2.5 pt-1`}>
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
@@ -1711,7 +1737,7 @@ export function ChatView({
                     void handleSend();
                   }
                 }}
-                placeholder={chatIdentity.composerPlaceholder}
+                placeholder={sessionIdentity.composerPlaceholder}
                 className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto"
               />
 
@@ -1727,7 +1753,7 @@ export function ChatView({
                   >
                     <Paperclip className="h-4 w-4" />
                   </button>
-                  {currentMode === 'main' && (
+                  {isOpsSession && (
                     <button
                       type="button"
                       onClick={insertShellPrefix}
@@ -1750,7 +1776,7 @@ export function ChatView({
                 </div>
 
                 <span className="relative inline-flex shrink-0">
-                  {currentMode === 'pet' && sendBurstId > 0 && (
+                  {sessionPersona === 'pet' && sendBurstId > 0 && (
                     <SendSparkles
                       burstId={sendBurstId}
                       onComplete={(id) => setSendBurstId((prev) => (prev === id ? 0 : prev))}
