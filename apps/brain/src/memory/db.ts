@@ -726,6 +726,11 @@ export class AgentDatabase {
     return rows.map(({ checkpoint_json: _cp, ...dto }) => dto);
   }
 
+  runInTransaction<T>(fn: () => T): T {
+    const tx = this.sqlite.transaction(fn);
+    return tx();
+  }
+
   // --- Approvals ---
 
   createApproval(input: {
@@ -788,6 +793,24 @@ export class AgentDatabase {
       )
       .all(sessionId, limit) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapApprovalRow(r));
+  }
+
+  findPendingApprovalByPostId(postId: string): ApprovalDto | null {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT * FROM approvals
+         WHERE status = 'PENDING'
+           AND category IN ('social_reply', 'social_promo', 'other')
+         ORDER BY created_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const approval = this.mapApprovalRow(row);
+      if (approval.payload.post_id === postId) {
+        return approval;
+      }
+    }
+    return null;
   }
 
   updateApprovalDecision(input: {
@@ -953,6 +976,19 @@ export class AgentDatabase {
       : (this.sqlite
           .prepare('SELECT * FROM social_posts ORDER BY created_at DESC LIMIT ?')
           .all(limit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapSocialPostRow(r));
+  }
+
+  listDraftSocialPostsWithoutReview(): SocialPostDto[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT p.*
+         FROM social_posts p
+         LEFT JOIN pet_draft_reviews r ON r.post_id = p.id
+         WHERE p.status = 'DRAFT' AND r.id IS NULL
+         ORDER BY p.created_at ASC`
+      )
+      .all() as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapSocialPostRow(r));
   }
 

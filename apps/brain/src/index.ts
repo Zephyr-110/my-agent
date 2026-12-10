@@ -10,6 +10,7 @@ import { WebAdapter } from './adapters/web.js';
 import { hmacSecretFingerprint } from './approval/hmac.js';
 import { ApprovalService } from './approval/service.js';
 import { PetCapabilityAdapter } from './boundary/pet-capability-adapter.js';
+import { backfillMissingPetDraftReviews } from './boundary/pet-draft-backfill.js';
 import { type BrainConfig, loadConfig } from './config.js';
 import {
   type BrainAppDeps,
@@ -71,6 +72,7 @@ export function bootstrapBrain(
   vault.ensureInitialized();
   seedSkillsFromDir(config.seedSkillsDir, config.opsSkillsDir);
   db.ensureDefaultSessions();
+  backfillMissingPetDraftReviews({ db, vault });
 
   const skills = new SkillRegistry(config.skillsDir, {
     opsSkillsDir: config.opsSkillsDir,
