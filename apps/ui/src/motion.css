@@ -1479,6 +1479,29 @@ body,
 }
 
 /* ============================================================================
+ * Patch Batch Item 2 (2026-12-10): Healthy-Idle Status Dot Breathe
+ * - Strictly applied ONLY to connected + idle topbar status capsule dot
+ * - 3s ease-in-out heartbeat cadence: opacity 1 <-> 0.75 synced with 3px <-> 0px
+ *   low-alpha var(--success) halo; adapts identically to Ops & Pet themes
+ * ============================================================================ */
+
+@keyframes status-dot-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 30%, transparent);
+  }
+  50% {
+    opacity: 0.75;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 0%, transparent);
+  }
+}
+
+.status-dot-breathe {
+  animation: status-dot-breathe 3s ease-in-out infinite;
+}
+
+/* ============================================================================
  * Global Reduced-Motion Fallback (static, zero continuous motion)
  * ============================================================================ */
 
@@ -1505,6 +1528,12 @@ body,
   .ambient-scene-breathe {
     animation: none !important;
     filter: none !important;
+  }
+
+  .status-dot-breathe {
+    animation: none !important;
+    opacity: 1 !important;
+    box-shadow: none !important;
   }
 
   .ambient-lamp-glow {

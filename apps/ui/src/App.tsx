@@ -527,7 +527,7 @@ export function App() {
           : headerTurnState === 'sleeping'
             ? 'bg-[var(--sleeping)]'
             : connected
-              ? 'bg-[var(--success)]'
+              ? 'bg-[var(--success)] status-dot-breathe'
               : 'bg-[var(--text-muted)]';
 
   const handleLogout = async () => {
@@ -908,7 +908,10 @@ export function App() {
                       : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <span className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`} />
+              <span
+                data-status-dot="true"
+                className={`h-2 w-2 rounded-full shrink-0 ${statusDotColor}`}
+              />
               <span className="truncate">{statusText}</span>
             </button>
           </div>
