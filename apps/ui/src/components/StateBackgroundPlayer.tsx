@@ -165,8 +165,8 @@ export interface StateBackgroundPlayerProps {
   surfaceContext?: StateBackgroundSurfaceContext;
   /** Optional viewport-relative rect constraining the nook+character stage (used by desktop split living zone) */
   stageBounds?: StateBackgroundStageBounds | null;
-  /** Compositing style: dark-cutout blend (default) or full-frame warm vignette */
-  presentation?: 'blend-dark' | 'full-frame-vignette';
+  /** Compositing style: dark-cutout blend (default), full-frame warm vignette, or full-frame dark scene */
+  presentation?: 'blend-dark' | 'full-frame-vignette' | 'full-frame-dark';
   /** Optional mapped continuous state name for personas with custom state vocabularies */
   targetState?: string | null;
   /** Optional monotonic one-shot event pulse (plays once then returns to idle) */
@@ -190,6 +190,8 @@ const SCENE_VERTICAL_MASK =
   'linear-gradient(to bottom, transparent 0%, #000 16%, #000 88%, transparent 100%)';
 const SCENE_SPLIT_FOUR_WAY_MASK =
   'linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%), linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)';
+const DARK_FULL_FRAME_WATERMARK_VIGNETTE =
+  'radial-gradient(ellipse 22% 28% at 91% 85%, rgba(12, 11, 10, 0.98) 0%, rgba(12, 11, 10, 0.96) 44%, rgba(12, 11, 10, 0.72) 68%, rgba(12, 11, 10, 0) 100%)';
 const PURE_BLACK_STATIC_GLOW =
   'radial-gradient(ellipse 56% 48% at 50% 52%, rgba(242, 239, 233, 0.045) 0%, rgba(255, 214, 165, 0.032) 38%, rgba(12, 11, 10, 0) 74%)';
 
@@ -220,9 +222,11 @@ export function StateBackgroundPlayer({
   overlay,
 }: StateBackgroundPlayerProps) {
   const isFullFrame = presentation === 'full-frame-vignette';
+  const isFullFrameDark = presentation === 'full-frame-dark';
   const resolvedMode: StateBackgroundMode = !enabled ? 'off' : (mode ?? 'nook');
   const isPlayerEnabled = resolvedMode !== 'off';
-  const showNookScene = !isFullFrame && resolvedMode === 'nook' && Boolean(sceneUrl);
+  const showNookScene = !isFullFrame && !isFullFrameDark && resolvedMode === 'nook' && Boolean(sceneUrl);
+  const showDarkFallbackScene = isFullFrameDark && resolvedMode === 'nook' && Boolean(sceneUrl);
 
   const pageVisible = useDocumentVisible();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -474,6 +478,100 @@ export function StateBackgroundPlayer({
       className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[var(--bg-canvas)]"
     >
       <div className="absolute overflow-hidden" style={stageStyle}>
+        {isFullFrameDark ? (
+          <>
+            <div
+              className="absolute overflow-hidden"
+              style={
+                isSplitStage
+                  ? {
+                      width: '100%',
+                      aspectRatio: '16 / 9',
+                      left: '50%',
+                      top: '52%',
+                      transform: 'translate(-50%, -50%)',
+                      maskImage: SCENE_SPLIT_FOUR_WAY_MASK,
+                      WebkitMaskImage: SCENE_SPLIT_FOUR_WAY_MASK,
+                      maskComposite: 'intersect',
+                      WebkitMaskComposite: 'source-in',
+                    }
+                  : {
+                      inset: 0,
+                      maskImage: SCENE_VERTICAL_MASK,
+                      WebkitMaskImage: SCENE_VERTICAL_MASK,
+                    }
+              }
+            >
+              {showDarkFallbackScene && (
+                <img
+                  src={sceneUrl}
+                  alt=""
+                  decoding="async"
+                  className="absolute inset-0 h-full w-full object-cover object-center select-none"
+                  style={{
+                    opacity: hasFirstFrame && !prefersReducedMotion ? 0 : 1,
+                    filter: isSleepingActive ? 'brightness(0.72)' : 'brightness(1)',
+                    transition: prefersReducedMotion
+                      ? 'none'
+                      : `opacity ${CROSSFADE_MS}ms ease, filter ${CROSSFADE_MS}ms ease`,
+                  }}
+                />
+              )}
+              {([0, 1] as const).map((slotIdx) => {
+                const slot = state.slots[slotIdx];
+                const isActiveSlot = hasFirstFrame && state.activeSlot === slotIdx;
+                return (
+                  <video
+                    key={slotIdx}
+                    ref={(el) => {
+                      videoRefs.current[slotIdx] = el;
+                    }}
+                    src={slot.src ?? undefined}
+                    muted
+                    playsInline
+                    loop={slot.loop}
+                    preload="auto"
+                    disablePictureInPicture
+                    disableRemotePlayback
+                    onError={() => {
+                      if (slot.src) onPlaybackError?.();
+                    }}
+                    onLoadedData={() => {
+                      if (slot.clipId && slot.clipId === stagedClipIdRef.current) {
+                        commitSlotActivation(slotIdx);
+                      }
+                    }}
+                    onEnded={() => {
+                      if (prefersReducedMotion || slot.loop || !slot.clipId) return;
+                      if (state.activeSlot === slotIdx) {
+                        dispatch({ type: 'clip_ended', clipId: slot.clipId });
+                      }
+                    }}
+                    className={
+                      isSplitStage
+                        ? 'absolute inset-0 h-full w-full object-cover object-center'
+                        : 'absolute inset-0 h-full w-full object-cover object-[56%_50%]'
+                    }
+                    style={{
+                      opacity: isActiveSlot ? 1 : 0,
+                      filter: isSleepingActive ? 'brightness(0.72)' : 'brightness(1)',
+                      transition: prefersReducedMotion
+                        ? 'none'
+                        : `opacity ${CROSSFADE_MS}ms ease, filter ${CROSSFADE_MS}ms ease`,
+                    }}
+                  />
+                );
+              })}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{ background: DARK_FULL_FRAME_WATERMARK_VIGNETTE }}
+              />
+            </div>
+            <div className="absolute inset-0" style={{ background: localReadabilityGradient }} />
+          </>
+        ) : (
+        <>
         {/* Isolated compositing layer so Layer 2 `mix-blend-mode: screen` blends directly onto Layer 1 */}
         <div
           className="absolute"
@@ -591,6 +689,8 @@ export function StateBackgroundPlayer({
           <FullFrameStateOverlay surfaceContext={surfaceContext} overlay={overlay} />
         ) : (
           <div className="absolute inset-0" style={{ background: localReadabilityGradient }} />
+        )}
+        </>
         )}
       </div>
     </div>

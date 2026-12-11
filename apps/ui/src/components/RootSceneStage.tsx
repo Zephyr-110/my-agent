@@ -96,6 +96,7 @@ export function RootSceneStage({
             manifestUrl={opsManifestUrl}
             sceneUrl={opsSceneUrl}
             mode={opsBgMode}
+            presentation="full-frame-dark"
             turnPhase={turnPhase}
             isSleeping={isSleeping}
             enabled={opsBgMode !== 'off'}

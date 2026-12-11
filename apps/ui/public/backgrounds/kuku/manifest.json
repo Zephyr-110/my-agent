@@ -12,41 +12,39 @@
       "intro": null,
       "introDuration": null,
       "loop": "kuku-idle-loop.webm",
-      "loopDuration": 4.71,
+      "loopDuration": 8,
       "loopMode": "loop"
     },
     "thinking": {
       "ambient": true,
-      "intro": "kuku-thinking-intro.webm",
-      "introDuration": 1,
+      "intro": null,
+      "introDuration": null,
       "loop": "kuku-thinking-loop.webm",
-      "loopDuration": 6.67,
-      "loopMode": "pingpong"
+      "loopDuration": 8,
+      "loopMode": "loop"
     },
     "working": {
       "ambient": true,
-      "intro": "kuku-working-intro.webm",
-      "introDuration": 0.92,
+      "intro": null,
+      "introDuration": null,
       "loop": "kuku-working-loop.webm",
-      "loopDuration": 5.83,
-      "loopMode": "loop",
-      "crossfadeMs": 83
+      "loopDuration": 8,
+      "loopMode": "loop"
     },
     "sleeping": {
       "ambient": true,
-      "intro": "kuku-sleeping-intro.webm",
-      "introDuration": 2.71,
+      "intro": null,
+      "introDuration": null,
       "loop": "kuku-sleeping-loop.webm",
-      "loopDuration": 5.04,
-      "loopMode": "loop",
-      "crossfadeMs": 83
+      "loopDuration": 8,
+      "loopMode": "loop"
     },
     "waiting": {
       "ambient": false,
       "intro": null,
       "introDuration": null,
       "loop": "kuku-waiting-loop.webm",
-      "loopDuration": 5.92,
+      "loopDuration": 8,
       "loopMode": "pingpong"
     },
     "error": {
@@ -54,26 +52,24 @@
       "intro": null,
       "introDuration": null,
       "loop": "kuku-error-loop.webm",
-      "loopDuration": 5.46,
+      "loopDuration": 8,
       "loopMode": "loop"
     },
     "wake": {
       "ambient": false,
-      "intro": "kuku-wake-intro.webm",
-      "introDuration": 1.42,
-      "loop": null,
-      "loopDuration": null,
-      "loopMode": null
+      "intro": null,
+      "introDuration": null,
+      "loop": "kuku-wake-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
     },
     "done": {
       "ambient": false,
-      "intro": "kuku-done-intro.webm",
-      "introDuration": 2.5,
+      "intro": null,
+      "introDuration": null,
       "loop": "kuku-done-loop.webm",
-      "loopDuration": 6.58,
-      "loopMode": "pingpong",
-      "wink": "kuku-done-wink.webm",
-      "winkDuration": 2.13
+      "loopDuration": 8,
+      "loopMode": "loop"
     }
   }
 }
