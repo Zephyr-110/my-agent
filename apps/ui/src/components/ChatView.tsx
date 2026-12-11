@@ -58,7 +58,7 @@ import { ChatSessionDrawer } from './chat/ChatSessionDrawer';
 import { OpsReplySurface, OpsThinkingPill } from './chat/OpsReplySurface';
 import { SendSparkles } from './chat/SendSparkles';
 import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
-import { SubmissionCard } from './home/SubmissionCard';
+import { SubmissionCard, type SubmissionDecisionInfo } from './home/SubmissionCard';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
 import { PetAvatar } from './PetAvatar';
@@ -91,7 +91,7 @@ interface ChatViewProps {
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: (approvalId?: string) => void;
   onNavigatePath: (path: string) => void;
-  onApprovalDecided: () => void;
+  onApprovalDecided: (info?: SubmissionDecisionInfo) => void;
   activeSessionId?: string;
   onActiveSessionIdChange?: (sessionId: string) => void;
   externalSessions?: SessionDto[];
@@ -409,11 +409,15 @@ export function ChatView({
         if (cancelled) return;
         updateSessions(list);
         if (list.length > 0) {
-          const preferred =
-            findPreferredSessionForMode(list, initialChatModeRef.current ?? 'main') ?? list[0]!;
-          setActiveId((prev) =>
-            prev && list.some((s) => s.id === prev) ? prev : preferred.id
-          );
+          const desiredMode = initialChatModeRef.current ?? 'main';
+          const preferred = findPreferredSessionForMode(list, desiredMode);
+          if (preferred) {
+            setActiveId((prev) =>
+              prev && list.some((s) => s.id === prev) ? prev : preferred.id
+            );
+          } else {
+            setLoadingMessages(false);
+          }
         } else {
           setLoadingMessages(false);
         }
@@ -1236,8 +1240,8 @@ export function ChatView({
                     pendingApprovals={pendingApprovals}
                     focusApprovalId={focusApprovalId}
                     instantFocus={instantApprovalFocus}
-                    onDecided={async () => {
-                      onApprovalDecided();
+                    onDecided={async (info) => {
+                      onApprovalDecided(info);
                       if (activeId) {
                         await reloadSessionData(activeId, { clearLive: false });
                       }

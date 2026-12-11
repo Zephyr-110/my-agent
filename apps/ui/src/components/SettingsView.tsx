@@ -54,6 +54,8 @@ import {
 } from '../lib/uploadValidation';
 import type { SettingsSection } from '../lib/routes';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
+import type { DefaultPersonaMode, PetStateBackgroundMode } from '../lib/petStateBackground';
+import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
@@ -68,6 +70,10 @@ interface SettingsViewProps {
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
   opsBgMode?: OpsBackgroundMode;
   onOpsBgModeChange?: (mode: OpsBackgroundMode) => void;
+  defaultPersona?: DefaultPersonaMode;
+  onDefaultPersonaChange?: (mode: DefaultPersonaMode) => void;
+  petStateBgMode?: PetStateBackgroundMode;
+  onPetStateBgModeChange?: (mode: PetStateBackgroundMode) => void;
   isPetTheme?: boolean;
 }
 
@@ -294,6 +300,10 @@ export function SettingsView({
   onMissingPetBg,
   opsBgMode = 'nook',
   onOpsBgModeChange,
+  defaultPersona = 'main',
+  onDefaultPersonaChange,
+  petStateBgMode = 'animated',
+  onPetStateBgModeChange,
   isPetTheme = true,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
@@ -1128,6 +1138,12 @@ export function SettingsView({
         {/* Section 3: Pet Theme & Switchable Backgrounds (Pet Persona Only) */}
         {section === 'appearance' && (
           <div className="space-y-4">
+            <DefaultPersonaCard
+              defaultPersona={defaultPersona}
+              onDefaultPersonaChange={(next) => onDefaultPersonaChange?.(next)}
+              petStateBgMode={petStateBgMode}
+              onPetStateBgModeChange={(next) => onPetStateBgModeChange?.(next)}
+            />
             <div className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>

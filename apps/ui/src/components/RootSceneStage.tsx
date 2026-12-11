@@ -1,5 +1,7 @@
 import type { OpsBackgroundMode } from '../lib/opsStateBackground';
 import type { PetBackgroundId } from '../lib/petBackgrounds';
+import type { PetStateBackgroundMode } from '../lib/petStateBackground';
+import type { StateBgEventPulse } from '../lib/stateBackgroundQueue';
 import type { AppTheme } from '../lib/theme';
 import type { TurnPhase } from '../lib/turnStateMachine';
 import { AmbientSceneOverlay } from './AmbientSceneOverlay';
@@ -16,6 +18,10 @@ interface RootSceneStageProps {
   authed: boolean;
   petBgId: PetBackgroundId;
   onMissingPetBackground: (missingId: PetBackgroundId) => void;
+  petStateBgMode: PetStateBackgroundMode;
+  petTargetState: string;
+  petEventPulse: StateBgEventPulse | null;
+  isKoukouSleeping: boolean;
   opsManifestUrl: string;
   opsSceneUrl: string;
   opsBgMode: OpsBackgroundMode;
@@ -39,6 +45,10 @@ export function RootSceneStage({
   authed,
   petBgId,
   onMissingPetBackground,
+  petStateBgMode,
+  petTargetState,
+  petEventPulse,
+  isKoukouSleeping,
   opsManifestUrl,
   opsSceneUrl,
   opsBgMode,
@@ -73,6 +83,13 @@ export function RootSceneStage({
             isPetTheme
             isActiveSurface={authed && isActiveLayer}
             onMissingBackground={onMissingPetBackground}
+            stateBgMode={petStateBgMode}
+            turnPhase={turnPhase}
+            isSleeping={isSleeping}
+            targetState={petTargetState}
+            eventPulse={petEventPulse}
+            isKoukouSleeping={isKoukouSleeping}
+            surfaceContext={opsSurfaceContext === 'panel' ? 'panel' : 'chat-full'}
           />
         ) : (
           <StateBackgroundPlayer
@@ -92,7 +109,7 @@ export function RootSceneStage({
           opsBgMode={opsBgMode}
           opsStageBounds={opsSurfaceContext === 'chat-desktop-split' ? opsStageBounds : null}
           opsSurfaceContext={opsSurfaceContext}
-          isPetDefaultBg={petBgId === 'default'}
+          isPetDefaultBg={petBgId === 'default' && petStateBgMode !== 'animated'}
         />
         {theme === 'ops' && (
           <div aria-hidden="true" data-ops-grain="true" className="ops-canvas-grain" />

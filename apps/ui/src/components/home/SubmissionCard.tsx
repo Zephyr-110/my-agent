@@ -14,13 +14,19 @@ import {
   resolveSubmissionCopy,
   sortPendingApprovalsForDelivery,
 } from '../../lib/submissionQueue';
+import type { AppTheme } from '../../lib/theme';
 import { PetAvatar } from '../PetAvatar';
+
+export interface SubmissionDecisionInfo {
+  decision: 'approve' | 'reject';
+  deliverer: AppTheme;
+}
 
 interface SubmissionCardProps {
   pendingApprovals: ApprovalDto[];
   focusApprovalId?: string | null;
   instantFocus?: boolean;
-  onDecided: () => void | Promise<void>;
+  onDecided: (info?: SubmissionDecisionInfo) => void | Promise<void>;
   onFallbackToHistory?: (approvalId: string) => void;
   onClearFocus?: () => void;
 }
@@ -115,7 +121,7 @@ export function SubmissionCard({
       if (isFocused) {
         onClearFocus?.();
       }
-      await onDecided();
+      await onDecided({ decision, deliverer: copy.deliverer });
     } catch (err) {
       setDecisionError(
         err instanceof Error && err.message.trim()

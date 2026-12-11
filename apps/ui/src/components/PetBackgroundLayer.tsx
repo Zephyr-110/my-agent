@@ -7,6 +7,19 @@ import {
   type PetBackgroundId,
 } from '../lib/petBackgrounds';
 
+import {
+  isSaveDataEnabled,
+  PET_STATE_BG_MANIFEST_URL,
+  type PetStateBackgroundMode,
+} from '../lib/petStateBackground';
+import type { StateBgEventPulse } from '../lib/stateBackgroundQueue';
+import type { TurnPhase } from '../lib/turnStateMachine';
+import { PetSleepingZzz } from './pet/PetSleepingZzz';
+import {
+  StateBackgroundPlayer,
+  type StateBackgroundSurfaceContext,
+} from './StateBackgroundPlayer';
+
 interface PetBackgroundLayerProps {
   bgId: PetBackgroundId;
   /** True only when this component is mounted inside the currently active pet background surface */
@@ -17,6 +30,14 @@ interface PetBackgroundLayerProps {
   forcePetPreview?: boolean;
   /** Invoked when a custom uploaded background 404s so clients silently fall back to default */
   onMissingBackground?: (missingBgId: PetBackgroundId) => void;
+  /** Koukou animated state background mode (`animated` by default on live stage; `off` in mini previews) */
+  stateBgMode?: PetStateBackgroundMode;
+  turnPhase?: TurnPhase;
+  isSleeping?: boolean;
+  targetState?: string | null;
+  eventPulse?: StateBgEventPulse | null;
+  isKoukouSleeping?: boolean;
+  surfaceContext?: StateBackgroundSurfaceContext;
 }
 
 /**
@@ -39,9 +60,18 @@ export function PetBackgroundLayer({
   isPetTheme,
   forcePetPreview = false,
   onMissingBackground,
+  stateBgMode = 'off',
+  turnPhase = 'idle',
+  isSleeping = false,
+  targetState = 'idle',
+  eventPulse = null,
+  isKoukouSleeping = false,
+  surfaceContext = 'chat-full',
 }: PetBackgroundLayerProps) {
   const pageVisible = useDocumentVisible();
   const prefersReducedMotion = usePrefersReducedMotion();
+  const [videoFailed, setVideoFailed] = useState(false);
+  const saveDataEnabled = isSaveDataEnabled();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null);
   const reportedMissingRef = useRef<string | null>(null);
@@ -49,7 +79,19 @@ export function PetBackgroundLayer({
   const customUploadId = extractCustomBgUploadId(bgId);
   const apiPath = customUploadId ? `/api/uploads/${encodeURIComponent(customUploadId)}` : null;
   const themeEligible = isPetTheme || forcePetPreview;
+  const canPlayStateVideo =
+    isPetTheme &&
+    !forcePetPreview &&
+    bgId === 'default' &&
+    stateBgMode === 'animated' &&
+    !prefersReducedMotion &&
+    !saveDataEnabled &&
+    !videoFailed;
   const shouldRenderLayer = themeEligible && (bgId !== 'default' || forcePetPreview);
+
+  const handleVideoError = useCallback(() => {
+    setVideoFailed(true);
+  }, []);
 
   const media = useAuthenticatedMediaUrl(shouldRenderLayer && apiPath ? apiPath : null);
   const hasCapturedFrame = Boolean(media.url && capturedUrl === media.url);
@@ -94,6 +136,24 @@ export function PetBackgroundLayer({
     },
     [media.url]
   );
+
+  if (canPlayStateVideo) {
+    return (
+      <StateBackgroundPlayer
+        manifestUrl={PET_STATE_BG_MANIFEST_URL}
+        presentation="full-frame-vignette"
+        turnPhase={turnPhase}
+        isSleeping={isSleeping}
+        targetState={targetState}
+        eventPulse={eventPulse}
+        enabled
+        isActiveSurface={isActiveSurface}
+        surfaceContext={surfaceContext}
+        onPlaybackError={handleVideoError}
+        overlay={isKoukouSleeping ? <PetSleepingZzz /> : null}
+      />
+    );
+  }
 
   if (!shouldRenderLayer) return null;
 

@@ -10,6 +10,7 @@ import {
 import type { WsClientMessage } from '@my-agent/shared';
 import type { OpsBackgroundMode } from '../../lib/opsStateBackground';
 import type { PetBackgroundId } from '../../lib/petBackgrounds';
+import type { DefaultPersonaMode, PetStateBackgroundMode } from '../../lib/petStateBackground';
 import type {
   ConsoleSection,
   OpsAnchor,
@@ -52,6 +53,10 @@ interface ConsoleScreenViewProps {
   onMissingPetBg: (missingId: PetBackgroundId) => void;
   opsBgMode: OpsBackgroundMode;
   onOpsBgModeChange: (nextMode: OpsBackgroundMode) => void;
+  defaultPersona: DefaultPersonaMode;
+  onDefaultPersonaChange: (nextMode: DefaultPersonaMode) => void;
+  petStateBgMode: PetStateBackgroundMode;
+  onPetStateBgModeChange: (nextMode: PetStateBackgroundMode) => void;
 }
 
 const CONSOLE_TABS: Array<SegmentedTabItem<ConsoleSection>> = [
@@ -96,6 +101,10 @@ export function ConsoleScreenView({
   onMissingPetBg,
   opsBgMode,
   onOpsBgModeChange,
+  defaultPersona,
+  onDefaultPersonaChange,
+  petStateBgMode,
+  onPetStateBgModeChange,
 }: ConsoleScreenViewProps) {
   const isVaultSection = section === 'vault' || section === 'skills' || section === 'backup';
 
@@ -186,6 +195,10 @@ export function ConsoleScreenView({
               onMissingPetBg={onMissingPetBg}
               opsBgMode={opsBgMode}
               onOpsBgModeChange={onOpsBgModeChange}
+              defaultPersona={defaultPersona}
+              onDefaultPersonaChange={onDefaultPersonaChange}
+              petStateBgMode={petStateBgMode}
+              onPetStateBgModeChange={onPetStateBgModeChange}
               isPetTheme={false}
             />
           </div>

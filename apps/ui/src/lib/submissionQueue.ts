@@ -1,6 +1,7 @@
 import type { ApprovalDto } from '@my-agent/shared';
-import type { ChatPersonaMode } from './sessionIsolation';
-import type { AppTheme } from './theme';
+import { getStoredDefaultPersona } from './petStateBackground.ts';
+import type { ChatPersonaMode } from './sessionIsolation.ts';
+import type { AppTheme } from './theme.ts';
 
 const LAST_PERSONA_STORAGE_KEY = 'my_agent_last_persona_mode_v1';
 
@@ -11,7 +12,7 @@ export function getStoredChatPersonaMode(): ChatPersonaMode {
   } catch {
     // Ignore storage failures in restricted WebViews
   }
-  return 'main';
+  return getStoredDefaultPersona();
 }
 
 export function setStoredChatPersonaMode(mode: ChatPersonaMode): void {

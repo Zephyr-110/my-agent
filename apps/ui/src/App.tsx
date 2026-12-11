@@ -44,6 +44,8 @@ import {
   formatTurnSummaryForPersona,
   getPersonaIdentity,
 } from './lib/persona';
+import { getStoredDefaultPersona } from './lib/petStateBackground';
+import { usePetBackgroundSignals } from './lib/usePetBackgroundSignals';
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
   deriveAvatarState,
@@ -152,11 +154,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Pet-only switchable background (persisted in localStorage + server sync)
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
-  // Ops-only background mode: nook (default) / pure-black / off (localStorage persisted per zero-backend freeze)
   const [opsBgMode, setOpsBgMode] = useState<OpsBackgroundMode>(() => getStoredOpsBgMode());
-  // Desktop wide-screen right living zone rect reported by OpsLivingPanel inside ChatView
+  const [petDraftingActive, setPetDraftingActive] = useState(false);
+  const [petHappySeq, setPetHappySeq] = useState(0);
   const [opsStageBounds, setOpsStageBounds] = useState<StateBackgroundStageBounds | null>(null);
 
   // Real-event turn state machine & persona-split approval summary (zero client-side fake timers)
@@ -244,10 +245,10 @@ export function App() {
         setSessions(list);
         if (list.length > 0) {
           const currentId = activeChatSessionIdRef.current;
-          const preferred = findPreferredSessionForMode(list, chatModeRef.current) ?? list[0]!;
+          const preferred = findPreferredSessionForMode(list, chatModeRef.current);
           const resolvedId =
-            currentId && list.some((s) => s.id === currentId) ? currentId : preferred.id;
-          if (resolvedId !== currentId) setActiveChatSessionId(resolvedId);
+            currentId && list.some((s) => s.id === currentId) ? currentId : preferred?.id ?? '';
+          if (resolvedId && resolvedId !== currentId) setActiveChatSessionId(resolvedId);
           const resolved = resolveSessionTarget(list, resolvedId);
           if (resolved) {
             setChatMode(resolved.mode);
@@ -519,6 +520,11 @@ export function App() {
   );
 
   const { connected, send, subscribe } = useAgentWebSocket(authed, handleWsEvent);
+  const petBgSignals = usePetBackgroundSignals({
+    authed, turnState, isSleeping, chatMode, sessions,
+    pendingPetApprovalCount: approvalSummary.petCount, petDraftingActive,
+    petHappyTriggerCount: petHappySeq, subscribeWs: subscribe,
+  });
 
   const petState: PetAvatarState = deriveAvatarState(turnState, {
     pendingApprovalsCount: pendingCount,
@@ -791,6 +797,11 @@ export function App() {
     return (
       <LoginGate
         onAuthenticated={() => {
+          const preferred = getStoredDefaultPersona();
+          setStoredChatPersonaMode(preferred);
+          setChatMode(preferred);
+          setLastPersonaTheme(preferred === 'pet' ? 'pet' : 'ops');
+          if (!initialRoute.sessionId) setActiveChatSessionId('');
           setAuthed(true);
           setLoginHandover(true);
           setLastActivityAt(Date.now());
@@ -840,6 +851,10 @@ export function App() {
         authed={authed}
         petBgId={petBgId}
         onMissingPetBackground={handleMissingPetBackground}
+        petStateBgMode={petBgSignals.petStateBgMode}
+        petTargetState={petBgSignals.targetState}
+        petEventPulse={petBgSignals.eventPulse}
+        isKoukouSleeping={petBgSignals.isKoukouSleeping}
         opsManifestUrl={OPS_STATE_BG_MANIFEST_URL}
         opsSceneUrl={OPS_STATE_BG_SCENE_URL}
         opsBgMode={opsBgMode}
@@ -998,8 +1013,9 @@ export function App() {
                     navigateConsole('approvals', approvalId ?? null);
                   }}
                   onNavigatePath={handleInternalPath}
-                  onApprovalDecided={() => {
+                  onApprovalDecided={(info) => {
                     setApprovalSignal((n) => n + 1);
+                    if (info?.decision === 'approve' && info.deliverer === 'pet') setPetHappySeq((n) => n + 1);
                     void refreshPendingCount();
                   }}
                 />
@@ -1035,6 +1051,8 @@ export function App() {
                       void refreshPendingCount();
                     }}
                     onDraftReviewsChanged={() => setDraftReviewSignal((n) => n + 1)}
+                    onDraftingChange={setPetDraftingActive}
+                    onPetDraftApproved={() => setPetHappySeq((n) => n + 1)}
                     onNavigateSettingsAppearance={() =>
                       handleInternalPath('/settings?section=appearance')
                     }
@@ -1092,6 +1110,10 @@ export function App() {
                   onMissingPetBg={handleMissingPetBackground}
                   opsBgMode={opsBgMode}
                   onOpsBgModeChange={handleOpsBgModeChange}
+                  defaultPersona={petBgSignals.defaultPersona}
+                  onDefaultPersonaChange={petBgSignals.setDefaultPersona}
+                  petStateBgMode={petBgSignals.petStateBgMode}
+                  onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
                 />
               </section>
             )}

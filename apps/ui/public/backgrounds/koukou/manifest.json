@@ -1,0 +1,75 @@
+{
+  "persona": "koukou",
+  "displayName": "抠抠",
+  "role": "pet",
+  "format": "webm/vp9",
+  "resolution": "960x540",
+  "fps": 24,
+  "audio": false,
+  "states": {
+    "idle": {
+      "ambient": true,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-idle-loop.webm",
+      "loopDuration": 5.5,
+      "loopMode": "loop"
+    },
+    "diary": {
+      "ambient": true,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-diary-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    },
+    "thinking": {
+      "ambient": true,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-thinking-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    },
+    "sleeping": {
+      "ambient": true,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-sleeping-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    },
+    "waiting": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-waiting-loop.webm",
+      "loopDuration": 4.92,
+      "loopMode": "pingpong"
+    },
+    "happy": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-happy-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    },
+    "wake": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-wake-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    },
+    "error": {
+      "ambient": false,
+      "intro": null,
+      "introDuration": null,
+      "loop": "koukou-error-loop.webm",
+      "loopDuration": 8,
+      "loopMode": "loop"
+    }
+  }
+}

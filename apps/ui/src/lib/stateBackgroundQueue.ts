@@ -33,7 +33,19 @@ export interface QueuedStateClip {
   loop: boolean;
 }
 
-export type ActiveBgGroup = 'idle' | 'sleeping' | 'wake' | 'thinking' | 'working' | 'done';
+export type ActiveBgGroup =
+  | 'idle'
+  | 'sleeping'
+  | 'wake'
+  | 'thinking'
+  | 'working'
+  | 'done'
+  | (string & {});
+
+export interface StateBgEventPulse {
+  stateName: string;
+  seq: number;
+}
 
 export interface StateBgQueueState {
   current: QueuedStateClip | null;
@@ -41,18 +53,56 @@ export interface StateBgQueueState {
   activeGroup: ActiveBgGroup;
   lastTurnPhase: TurnPhase;
   lastIsSleeping: boolean;
+  lastTargetState?: string | null;
+  lastEventSeq?: number;
   seq: number;
 }
 
 export interface StateBgInput {
   turnPhase: TurnPhase;
   isSleeping: boolean;
+  /** Optional persona-mapped continuous state name; when set, bypasses default turnPhase mapping */
+  targetState?: string | null;
+  /** Optional monotonic one-shot event pulse (plays once then queue returns to `idle`) */
+  eventPulse?: StateBgEventPulse | null;
 }
 
 export function resolveManifestClipUrl(manifestUrl: string, fileName: string): string {
   const slashIdx = manifestUrl.lastIndexOf('/');
   const baseDir = slashIdx >= 0 ? manifestUrl.slice(0, slashIdx + 1) : '/';
   return `${baseDir}${fileName}`;
+}
+
+const manifestCache = new Map<string, StateBackgroundManifest>();
+const manifestInFlight = new Map<string, Promise<StateBackgroundManifest | null>>();
+
+export async function loadStateBackgroundManifest(
+  manifestUrl: string
+): Promise<StateBackgroundManifest | null> {
+  const cached = manifestCache.get(manifestUrl);
+  if (cached) return cached;
+  const pending = manifestInFlight.get(manifestUrl);
+  if (pending) return pending;
+
+  const task = fetch(manifestUrl)
+    .then((res) => {
+      if (!res.ok) return null;
+      return res.json() as Promise<StateBackgroundManifest>;
+    })
+    .then((data) => {
+      if (data && typeof data === 'object' && data.states && typeof data.states === 'object') {
+        manifestCache.set(manifestUrl, data);
+        return data;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      manifestInFlight.delete(manifestUrl);
+    });
+
+  manifestInFlight.set(manifestUrl, task);
+  return task;
 }
 
 function makeClip(
@@ -134,6 +184,46 @@ function buildDoneToIdleClips(
   return { clips, nextSeq: idle.nextSeq };
 }
 
+function buildAnyStateLoopClips(
+  manifest: StateBackgroundManifest,
+  stateName: string,
+  startSeq: number
+): { clips: QueuedStateClip[]; nextSeq: number } {
+  const entry = manifest.states[stateName] ?? manifest.states.idle;
+  const resolvedName = manifest.states[stateName] ? stateName : 'idle';
+  if (!entry) return { clips: [], nextSeq: startSeq };
+  const clips: QueuedStateClip[] = [];
+  let seq = startSeq;
+  if (entry.intro) {
+    seq += 1;
+    clips.push(makeClip(seq, resolvedName, 'intro', entry.intro, false));
+  }
+  if (entry.loop) {
+    seq += 1;
+    clips.push(makeClip(seq, resolvedName, 'loop', entry.loop, true));
+  }
+  return { clips, nextSeq: seq };
+}
+
+function buildOneShotToIdleClips(
+  manifest: StateBackgroundManifest,
+  stateName: string,
+  startSeq: number,
+  followUpState = 'idle'
+): { clips: QueuedStateClip[]; nextSeq: number } {
+  const entry = manifest.states[stateName];
+  const clips: QueuedStateClip[] = [];
+  let seq = startSeq;
+  const oneShotFile = entry?.intro ?? entry?.loop ?? null;
+  if (oneShotFile) {
+    seq += 1;
+    clips.push(makeClip(seq, stateName, entry?.intro ? 'intro' : 'loop', oneShotFile, false));
+  }
+  const followUp = buildAnyStateLoopClips(manifest, followUpState, seq);
+  clips.push(...followUp.clips);
+  return { clips, nextSeq: followUp.nextSeq };
+}
+
 function activateClips(
   prev: StateBgQueueState,
   group: ActiveBgGroup,
@@ -141,11 +231,14 @@ function activateClips(
   nextSeq: number,
   input: StateBgInput
 ): StateBgQueueState {
+  const eventSeq = input.eventPulse ? input.eventPulse.seq : prev.lastEventSeq;
   if (clips.length === 0) {
     return {
       ...prev,
       lastTurnPhase: input.turnPhase,
       lastIsSleeping: input.isSleeping,
+      lastTargetState: input.targetState ?? prev.lastTargetState,
+      lastEventSeq: eventSeq,
     };
   }
   return {
@@ -154,6 +247,8 @@ function activateClips(
     activeGroup: group,
     lastTurnPhase: input.turnPhase,
     lastIsSleeping: input.isSleeping,
+    lastTargetState: input.targetState ?? null,
+    lastEventSeq: eventSeq,
     seq: nextSeq,
   };
 }
@@ -181,8 +276,22 @@ export function createInitialStateBgQueue(
     activeGroup: 'idle',
     lastTurnPhase: input.turnPhase,
     lastIsSleeping: input.isSleeping,
+    lastTargetState: input.targetState ?? null,
+    lastEventSeq: input.eventPulse?.seq ?? 0,
     seq: 0,
   };
+
+  if (input.targetState !== undefined || input.eventPulse !== undefined) {
+    if (input.eventPulse && input.eventPulse.seq > 0 && manifest.states[input.eventPulse.stateName]) {
+      const built = buildOneShotToIdleClips(manifest, input.eventPulse.stateName, 0);
+      if (built.clips.length > 0) {
+        return activateClips(empty, input.eventPulse.stateName, built.clips, built.nextSeq, input);
+      }
+    }
+    const desired = input.targetState && manifest.states[input.targetState] ? input.targetState : 'idle';
+    const built = buildAnyStateLoopClips(manifest, desired, 0);
+    return activateClips(empty, desired, built.clips, built.nextSeq, input);
+  }
 
   if (input.turnPhase === 'received') {
     const built = buildWakeToThinkingClips(manifest, 0);
@@ -229,6 +338,45 @@ export function reduceStateBgOnInput(
   input: StateBgInput,
   manifest: StateBackgroundManifest
 ): StateBgQueueState {
+  if (input.targetState !== undefined || input.eventPulse !== undefined) {
+    const prevEventSeq = state.lastEventSeq ?? 0;
+    const incomingPulse = input.eventPulse ?? null;
+    const desired = input.targetState && manifest.states[input.targetState] ? input.targetState : 'idle';
+
+    if (incomingPulse && incomingPulse.seq > prevEventSeq && manifest.states[incomingPulse.stateName]) {
+      const built = buildOneShotToIdleClips(manifest, incomingPulse.stateName, state.seq);
+      return activateClips(state, incomingPulse.stateName, built.clips, built.nextSeq, input);
+    }
+
+    if (state.current && state.lastTargetState === desired) {
+      return state;
+    }
+
+    const isOneShotInFlight = Boolean(state.current && !state.current.loop && state.queue.length > 0);
+    if (isOneShotInFlight) {
+      if (desired === 'idle') {
+        return { ...state, lastTurnPhase: input.turnPhase, lastIsSleeping: input.isSleeping, lastTargetState: desired };
+      }
+      if (state.current?.stateName === 'wake' && desired === 'thinking') {
+        const followUp = buildAnyStateLoopClips(manifest, 'thinking', state.seq);
+        return {
+          ...state,
+          queue: followUp.clips,
+          seq: followUp.nextSeq,
+          lastTurnPhase: input.turnPhase,
+          lastIsSleeping: input.isSleeping,
+          lastTargetState: desired,
+        };
+      }
+    }
+
+    if (state.activeGroup === desired && state.current) {
+      return { ...state, lastTurnPhase: input.turnPhase, lastIsSleeping: input.isSleeping, lastTargetState: desired };
+    }
+    const built = buildAnyStateLoopClips(manifest, desired, state.seq);
+    return activateClips(state, desired, built.clips, built.nextSeq, input);
+  }
+
   if (
     state.current &&
     state.lastTurnPhase === input.turnPhase &&
@@ -344,21 +492,11 @@ export function reduceStateBgOnInput(
 export function reduceStateBgOnClipEnded(state: StateBgQueueState): StateBgQueueState {
   if (state.queue.length === 0) return state;
   const [next, ...rest] = state.queue;
-  let nextGroup: ActiveBgGroup = state.activeGroup;
-  if (next!.stateName === 'thinking') {
-    nextGroup = 'thinking';
-  } else if (next!.stateName === 'idle') {
-    nextGroup = 'idle';
-  } else if (next!.stateName === 'working') {
-    nextGroup = 'working';
-  } else if (next!.stateName === 'sleeping') {
-    nextGroup = 'sleeping';
-  }
   return {
     ...state,
     current: next!,
     queue: rest,
-    activeGroup: nextGroup,
+    activeGroup: next!.stateName,
   };
 }
 

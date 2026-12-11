@@ -41,6 +41,8 @@ interface PetViewProps {
   subscribeWs: WsSubscribeFn;
   onApprovalCreated: () => void;
   onDraftReviewsChanged?: () => void;
+  onDraftingChange?: (drafting: boolean) => void;
+  onPetDraftApproved?: () => void;
   onNavigateSettingsAppearance: () => void;
 }
 
@@ -63,6 +65,8 @@ export function PetView({
   subscribeWs,
   onApprovalCreated,
   onDraftReviewsChanged,
+  onDraftingChange,
+  onPetDraftApproved,
   onNavigateSettingsAppearance,
 }: PetViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<PetSubTab>(activeSubTab ?? 'social');
@@ -87,6 +91,9 @@ export function PetView({
   const [statusMsg, setStatusMsg] = useState('');
   const [triggeringDaily, setTriggeringDaily] = useState(false);
   const [draftingReply, setDraftingReply] = useState(false);
+  useEffect(() => {
+    onDraftingChange?.(triggeringDaily || draftingReply);
+  }, [draftingReply, onDraftingChange, triggeringDaily]);
   const [triggeringDream, setTriggeringDream] = useState(false);
 
   // Group 4 Ops <-> Pet Governance Channel state (migrated verbatim from OpsView)
@@ -299,6 +306,7 @@ export function PetView({
       setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
       setReviewNotice(`已完成对草稿 ${postId} 的运维点评（状态：${status}，不自动发布）`);
       onDraftReviewsChanged?.();
+      if (status === 'OPS_APPROVED') onPetDraftApproved?.();
     } finally {
       setReviewBusyId(null);
     }

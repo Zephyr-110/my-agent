@@ -1,51 +1,21 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useDocumentVisible, usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
   createInitialStateBgQueue,
+  loadStateBackgroundManifest,
   type QueuedStateClip,
   reduceStateBgOnClipEnded,
   reduceStateBgOnInput,
   resolveManifestClipUrl,
   resolveReducedMotionClipFile,
   type StateBackgroundManifest,
+  type StateBgEventPulse,
   type StateBgQueueState,
 } from '../lib/stateBackgroundQueue';
 import type { TurnPhase } from '../lib/turnStateMachine';
+import { FullFrameStateOverlay } from './FullFrameStateOverlay';
 
 const CROSSFADE_MS = 360;
-
-// Module-level manifest cache so tab switches never re-fetch JSON
-const manifestCache = new Map<string, StateBackgroundManifest>();
-const manifestInFlight = new Map<string, Promise<StateBackgroundManifest | null>>();
-
-async function loadStateBackgroundManifest(
-  manifestUrl: string
-): Promise<StateBackgroundManifest | null> {
-  const cached = manifestCache.get(manifestUrl);
-  if (cached) return cached;
-  const pending = manifestInFlight.get(manifestUrl);
-  if (pending) return pending;
-
-  const task = fetch(manifestUrl)
-    .then((res) => {
-      if (!res.ok) return null;
-      return res.json() as Promise<StateBackgroundManifest>;
-    })
-    .then((data) => {
-      if (data && typeof data === 'object' && data.states && typeof data.states === 'object') {
-        manifestCache.set(manifestUrl, data);
-        return data;
-      }
-      return null;
-    })
-    .catch(() => null)
-    .finally(() => {
-      manifestInFlight.delete(manifestUrl);
-    });
-
-  manifestInFlight.set(manifestUrl, task);
-  return task;
-}
 
 interface VideoSlotState {
   src: string | null;
@@ -66,11 +36,15 @@ type DualPlayerAction =
       manifest: StateBackgroundManifest;
       turnPhase: TurnPhase;
       isSleeping: boolean;
+      targetState?: string | null;
+      eventPulse?: StateBgEventPulse | null;
     }
   | {
       type: 'sync_input';
       turnPhase: TurnPhase;
       isSleeping: boolean;
+      targetState?: string | null;
+      eventPulse?: StateBgEventPulse | null;
     }
   | {
       type: 'clip_ended';
@@ -103,6 +77,8 @@ function reduceDualPlayer(state: DualPlayerState, action: DualPlayerAction): Dua
       const queue = createInitialStateBgQueue(action.manifest, {
         turnPhase: action.turnPhase,
         isSleeping: action.isSleeping,
+        targetState: action.targetState,
+        eventPulse: action.eventPulse,
       });
       return {
         ...state,
@@ -115,7 +91,12 @@ function reduceDualPlayer(state: DualPlayerState, action: DualPlayerAction): Dua
       if (!state.manifest || !state.queue) return state;
       const nextQueue = reduceStateBgOnInput(
         state.queue,
-        { turnPhase: action.turnPhase, isSleeping: action.isSleeping },
+        {
+          turnPhase: action.turnPhase,
+          isSleeping: action.isSleeping,
+          targetState: action.targetState,
+          eventPulse: action.eventPulse,
+        },
         state.manifest
       );
       if (nextQueue === state.queue) return state;
@@ -184,6 +165,16 @@ export interface StateBackgroundPlayerProps {
   surfaceContext?: StateBackgroundSurfaceContext;
   /** Optional viewport-relative rect constraining the nook+character stage (used by desktop split living zone) */
   stageBounds?: StateBackgroundStageBounds | null;
+  /** Compositing style: dark-cutout blend (default) or full-frame warm vignette */
+  presentation?: 'blend-dark' | 'full-frame-vignette';
+  /** Optional mapped continuous state name for personas with custom state vocabularies */
+  targetState?: string | null;
+  /** Optional monotonic one-shot event pulse (plays once then returns to idle) */
+  eventPulse?: StateBgEventPulse | null;
+  /** Invoked when manifest fetch or video playback fails so caller can degrade gracefully */
+  onPlaybackError?: () => void;
+  /** Optional state-coupled foreground overlay rendered above the video layer */
+  overlay?: ReactNode;
 }
 
 // Calibrated compositing constants (A/B visually verified against screen vs lighten on real preview;
@@ -222,10 +213,16 @@ export function StateBackgroundPlayer({
   isActiveSurface,
   surfaceContext = 'panel',
   stageBounds = null,
+  presentation = 'blend-dark',
+  targetState,
+  eventPulse,
+  onPlaybackError,
+  overlay,
 }: StateBackgroundPlayerProps) {
+  const isFullFrame = presentation === 'full-frame-vignette';
   const resolvedMode: StateBackgroundMode = !enabled ? 'off' : (mode ?? 'nook');
   const isPlayerEnabled = resolvedMode !== 'off';
-  const showNookScene = resolvedMode === 'nook' && Boolean(sceneUrl);
+  const showNookScene = !isFullFrame && resolvedMode === 'nook' && Boolean(sceneUrl);
 
   const pageVisible = useDocumentVisible();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -235,11 +232,11 @@ export function StateBackgroundPlayer({
   const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
   const stagedClipIdRef = useRef<string | null>(null);
   const pauseOldTimerRef = useRef<number | null>(null);
-  const latestInputRef = useRef({ turnPhase, isSleeping });
+  const latestInputRef = useRef({ turnPhase, isSleeping, targetState, eventPulse });
 
   useEffect(() => {
-    latestInputRef.current = { turnPhase, isSleeping };
-  }, [turnPhase, isSleeping]);
+    latestInputRef.current = { turnPhase, isSleeping, targetState, eventPulse };
+  }, [turnPhase, isSleeping, targetState, eventPulse]);
 
   const shouldPlay = isPlayerEnabled && isActiveSurface && pageVisible && !prefersReducedMotion;
   const shouldPlayRef = useRef(shouldPlay);
@@ -252,24 +249,27 @@ export function StateBackgroundPlayer({
     if (!isPlayerEnabled) return;
     let cancelled = false;
     void loadStateBackgroundManifest(manifestUrl).then((manifest) => {
-      if (cancelled || !manifest) return;
+      if (cancelled) return;
+      if (!manifest) {
+        onPlaybackError?.();
+        return;
+      }
       dispatch({
         type: 'manifest_loaded',
         manifest,
-        turnPhase: latestInputRef.current.turnPhase,
-        isSleeping: latestInputRef.current.isSleeping,
+        ...latestInputRef.current,
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [isPlayerEnabled, manifestUrl]);
+  }, [isPlayerEnabled, manifestUrl, onPlaybackError]);
 
   // 2. Sync real turn state transitions into the playback queue
   useEffect(() => {
     if (!isPlayerEnabled) return;
-    dispatch({ type: 'sync_input', turnPhase, isSleeping });
-  }, [isPlayerEnabled, turnPhase, isSleeping]);
+    dispatch({ type: 'sync_input', turnPhase, isSleeping, targetState, eventPulse });
+  }, [isPlayerEnabled, turnPhase, isSleeping, targetState, eventPulse]);
 
   // Resolve target clip (reduced motion uses static first-frame poster of active ambient state)
   let targetClip: QueuedStateClip | null = null;
@@ -467,6 +467,7 @@ export function StateBackgroundPlayer({
     <div
       aria-hidden="true"
       data-state-bg-group={state.queue?.activeGroup ?? 'idle'}
+      data-state-bg-clip={state.queue?.current?.stateName ?? ''}
       data-state-bg-mode={resolvedMode}
       data-state-bg-surface={surfaceContext}
       data-state-bg-playing={shouldPlay ? 'true' : 'false'}
@@ -499,31 +500,33 @@ export function StateBackgroundPlayer({
                   : {}),
               }}
             />
-          ) : (
+          ) : !isFullFrame ? (
             <div className="absolute inset-0" style={{ background: PURE_BLACK_STATIC_GLOW }} />
-          )}
+          ) : null}
 
-          {/* Layer 2: Dual <video> state animation blended via `lighten` (never unmounts when toggling nook/pure-black) */}
+          {/* Layer 2: Dual <video> state animation (lighten-blended cutout OR full-frame cover) */}
           <div
             className="absolute"
             style={
-              showNookScene
-                ? {
-                    left: '63%',
-                    bottom: '15%',
-                    width: '48%',
-                    aspectRatio: '16 / 9',
-                    transform: 'translateX(-50%)',
-                    mixBlendMode: VIDEO_BLEND_MODE,
-                  }
-                : {
-                    left: '50%',
-                    top: '50%',
-                    width: isSplitStage ? '84%' : 'min(80%, 600px)',
-                    aspectRatio: '16 / 9',
-                    transform: 'translate(-50%, -50%)',
-                    mixBlendMode: VIDEO_BLEND_MODE,
-                  }
+              isFullFrame
+                ? { inset: 0 }
+                : showNookScene
+                  ? {
+                      left: '63%',
+                      bottom: '15%',
+                      width: '48%',
+                      aspectRatio: '16 / 9',
+                      transform: 'translateX(-50%)',
+                      mixBlendMode: VIDEO_BLEND_MODE,
+                    }
+                  : {
+                      left: '50%',
+                      top: '50%',
+                      width: isSplitStage ? '84%' : 'min(80%, 600px)',
+                      aspectRatio: '16 / 9',
+                      transform: 'translate(-50%, -50%)',
+                      mixBlendMode: VIDEO_BLEND_MODE,
+                    }
             }
           >
             {([0, 1] as const).map((slotIdx) => {
@@ -542,6 +545,9 @@ export function StateBackgroundPlayer({
                   preload="auto"
                   disablePictureInPicture
                   disableRemotePlayback
+                  onError={() => {
+                    if (slot.src) onPlaybackError?.();
+                  }}
                   onLoadedData={() => {
                     if (slot.clipId && slot.clipId === stagedClipIdRef.current) {
                       commitSlotActivation(slotIdx);
@@ -553,27 +559,39 @@ export function StateBackgroundPlayer({
                       dispatch({ type: 'clip_ended', clipId: slot.clipId });
                     }
                   }}
-                  className={`absolute inset-0 h-full w-full object-contain ${
-                    showNookScene ? 'object-bottom' : 'object-center'
-                  }`}
-                  style={{
-                    opacity: isActiveSlot ? VIDEO_LAYER_OPACITY : 0,
-                    filter: VIDEO_BLACK_POINT_FILTER,
-                    maskImage: VIDEO_EDGE_MASK,
-                    WebkitMaskImage: VIDEO_EDGE_MASK,
-                    transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
-                  }}
+                  className={
+                    isFullFrame
+                      ? 'absolute inset-0 h-full w-full object-cover object-center'
+                      : `absolute inset-0 h-full w-full object-contain ${
+                          showNookScene ? 'object-bottom' : 'object-center'
+                        }`
+                  }
+                  style={
+                    isFullFrame
+                      ? {
+                          opacity: isActiveSlot ? 1 : 0,
+                          transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
+                        }
+                      : {
+                          opacity: isActiveSlot ? VIDEO_LAYER_OPACITY : 0,
+                          filter: VIDEO_BLACK_POINT_FILTER,
+                          maskImage: VIDEO_EDGE_MASK,
+                          WebkitMaskImage: VIDEO_EDGE_MASK,
+                          transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
+                        }
+                  }
                 />
               );
             })}
           </div>
         </div>
 
-        {/* Layer 3: Localized Pure-Black Readability Gradient (only over text regions; no uniform dark slab) */}
-        <div
-          className="absolute inset-0"
-          style={{ background: localReadabilityGradient }}
-        />
+        {/* Layer 3: Localized readability scrim (full-frame vignette or Ops pure-black gradient) */}
+        {isFullFrame ? (
+          <FullFrameStateOverlay surfaceContext={surfaceContext} overlay={overlay} />
+        ) : (
+          <div className="absolute inset-0" style={{ background: localReadabilityGradient }} />
+        )}
       </div>
     </div>
   );
