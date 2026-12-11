@@ -5,15 +5,17 @@ import { api, buildWsUrl } from './api';
 export type WsEventListener = (event: WsServerEvent) => void;
 export type WsSubscribeFn = (listener: WsEventListener) => () => void;
 
-export function useAgentWebSocket(enabled: boolean, onEvent?: WsEventListener) {
+export type AgentConnection = ReturnType<typeof useAgentWebSocket>;
+
+export function useAgentWebSocket(enabled: boolean, authenticated: boolean) {
   const [openSocket, setOpenSocket] = useState<WebSocket | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const listenersRef = useRef(new Set<WsEventListener>());
-  const onEventRef = useRef(onEvent);
+  const authenticatedRef = useRef(authenticated);
 
   useEffect(() => {
-    onEventRef.current = onEvent;
-  }, [onEvent]);
+    authenticatedRef.current = authenticated;
+  }, [authenticated]);
 
   const subscribe = useCallback<WsSubscribeFn>((listener) => {
     listenersRef.current.add(listener);
@@ -28,6 +30,8 @@ export function useAgentWebSocket(enabled: boolean, onEvent?: WsEventListener) {
     let reconnectTimer: number | undefined;
     let pingTimer: number | undefined;
     let sessionCheck: AbortController | null = null;
+    let handshakeTimeoutMs = 1250;
+    let retryDelayMs = 250;
 
     const connect = () => {
       const ws = new WebSocket(buildWsUrl());
@@ -39,25 +43,31 @@ export function useAgentWebSocket(enabled: boolean, onEvent?: WsEventListener) {
         setOpenSocket(null);
         window.clearTimeout(handshakeTimer);
         window.clearInterval(pingTimer);
-        if (checkSession) {
-          sessionCheck?.abort();
-          sessionCheck = new AbortController();
-          void api.me(sessionCheck.signal).catch(() => {});
+        if (checkSession && authenticatedRef.current && !sessionCheck) {
+          const check = new AbortController();
+          sessionCheck = check;
+          void api.me(check.signal).catch(() => {}).finally(() => {
+            if (sessionCheck === check) sessionCheck = null;
+          });
         }
-        reconnectTimer = window.setTimeout(connect, 2500);
+        reconnectTimer = window.setTimeout(connect, retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, 2500);
+        handshakeTimeoutMs = Math.min(handshakeTimeoutMs * 2, 10_000);
       };
 
       handshakeTimer = window.setTimeout(() => {
         if (wsRef.current !== ws || ws.readyState !== WebSocket.CONNECTING) return;
         reconnect(false);
         ws.close();
-      }, 10_000);
+      }, handshakeTimeoutMs);
 
       ws.onopen = () => {
         if (wsRef.current !== ws) return;
         window.clearTimeout(handshakeTimer);
         sessionCheck?.abort();
         sessionCheck = null;
+        handshakeTimeoutMs = 1250;
+        retryDelayMs = 250;
         setOpenSocket(ws);
         pingTimer = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -70,7 +80,6 @@ export function useAgentWebSocket(enabled: boolean, onEvent?: WsEventListener) {
         if (wsRef.current !== ws) return;
         try {
           const parsed = JSON.parse(String(ev.data)) as WsServerEvent;
-          onEventRef.current?.(parsed);
           for (const listener of listenersRef.current) {
             listener(parsed);
           }

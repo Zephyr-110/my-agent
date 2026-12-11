@@ -11,6 +11,7 @@ export function useAccountSession() {
 
   useEffect(() => {
     let active = true;
+    const validation = new AbortController();
     const unsub = subscribeSessionExpiry(() => {
       setRole(null);
       setNotice(SESSION_EXPIRED_MESSAGE);
@@ -21,7 +22,7 @@ export function useAccountSession() {
     window.addEventListener('storage', onStorage);
 
     if (getStoredToken()) {
-      void api.me().then((session) => {
+      void api.me(validation.signal).then((session) => {
         if (!active) return;
         if (session.role === 'owner' || session.role === 'user') setRole(session.role);
         else setNotice('暂时无法确认账号身份，请重新登录。');
@@ -34,6 +35,7 @@ export function useAccountSession() {
 
     return () => {
       active = false;
+      validation.abort();
       unsub();
       window.removeEventListener('storage', onStorage);
     };

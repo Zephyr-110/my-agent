@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { syncBrowserPath } from '../../lib/routes';
 import type { PetProfile } from '../../lib/tenant';
+import type { AgentConnection } from '../../lib/ws';
 import { PetAdoption } from './PetAdoption';
 import { TenantChat } from './TenantChat';
 
-export function TenantHome({ onLogout }: { onLogout: () => void }) {
+export function TenantHome({ connection, onLogout }: { connection: AgentConnection; onLogout: () => void }) {
   const [profile, setProfile] = useState<PetProfile | null | undefined>(undefined);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -28,7 +29,7 @@ export function TenantHome({ onLogout }: { onLogout: () => void }) {
     document.title = profile ? `${profile.name} · Coco` : '领养猫咪 · Coco';
   }, [profile]);
 
-  if (profile) return <TenantChat profile={profile} onLogout={onLogout} />;
+  if (profile) return <TenantChat connection={connection} profile={profile} onLogout={onLogout} />;
 
   return (
     <div data-theme="pet" className="app-shell-viewport relative flex flex-col overflow-y-auto muse-canvas-glow text-[var(--text-primary)]">

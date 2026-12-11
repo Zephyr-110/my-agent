@@ -75,19 +75,23 @@ import {
 } from './lib/submissionQueue';
 import type { AppTheme } from './lib/theme';
 import { useAccountSession } from './lib/useAccountSession';
-import { useAgentWebSocket } from './lib/ws';
+import { type AgentConnection, useAgentWebSocket } from './lib/ws';
 
 export type { AppTheme, TabKey };
 
 export function App() {
   const { role, checking, notice, ownerHandover, login, logout } = useAccountSession();
+  const connection = useAgentWebSocket(checking || role !== null, role !== null);
   if (checking) return <div className="login-cinema-root" aria-busy="true" />;
   if (!role) return <LoginGate targetPersona={resolveLoginTargetPersona()} onAuthenticated={login} sessionNotice={notice} />;
-  if (role === 'user') return <TenantHome onLogout={logout} />;
-  return <OwnerApp animateLogin={ownerHandover} onLogout={logout} />;
+  if (role === 'user') return <TenantHome connection={connection} onLogout={logout} />;
+  return <OwnerApp connection={connection} animateLogin={ownerHandover} onLogout={logout} />;
 }
 
-function OwnerApp({ animateLogin, onLogout }: { animateLogin: boolean; onLogout: () => void }) {
+function OwnerApp({
+  connection, animateLogin, onLogout,
+}: { connection: AgentConnection; animateLogin: boolean; onLogout: () => void }) {
+  const { connected, send, subscribe } = connection;
   const initialRoute = parseDeepLink();
   const [loginHandover, setLoginHandover] = useState(animateLogin);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
@@ -407,10 +411,8 @@ function OwnerApp({ animateLogin, onLogout }: { animateLogin: boolean; onLogout:
     setSessionHasRunningTask(
       Boolean(activeTask && (activeTask.status === 'PENDING' || activeTask.status === 'RUNNING'))
     );
-    if (activeTask) {
-      setIsSleeping(false);
-      dispatchTurn({ type: 'session_task_synced', task: activeTask, sessionId });
-    }
+    if (activeTask) setIsSleeping(false);
+    dispatchTurn({ type: 'session_task_synced', task: activeTask, sessionId });
   }, []);
 
   const refreshPendingCount = useCallback(async () => {
@@ -492,7 +494,7 @@ function OwnerApp({ animateLogin, onLogout }: { animateLogin: boolean; onLogout:
     [markRealActivity, refreshPendingCount]
   );
 
-  const { connected, send, subscribe } = useAgentWebSocket(true, handleWsEvent);
+  useEffect(() => subscribe(handleWsEvent), [subscribe, handleWsEvent]);
   const petBgSignals = usePetBackgroundSignals({
     authed: true, turnState, isSleeping, chatMode, sessions,
     pendingPetApprovalCount: approvalSummary.petCount, petDraftingActive,
@@ -927,6 +929,7 @@ function OwnerApp({ animateLogin, onLogout }: { animateLogin: boolean; onLogout:
               >
                 <ChatView
                   isActive={tab === 'home'}
+                  connected={connected}
                   subscribeWs={subscribe}
                   externalSessions={sessions}
                   onSessionsSync={setSessions}

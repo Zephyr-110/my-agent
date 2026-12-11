@@ -6,14 +6,17 @@ import { PET_STATE_LABELS, SLEEP_IDLE_THRESHOLD_MS } from '../../lib/petState';
 import type { AccountQuota, PetProfile } from '../../lib/tenant';
 import { deriveAvatarState, deriveSessionTurnAvatarState, INITIAL_TURN_MACHINE_STATE, reduceTurnState } from '../../lib/turnStateMachine';
 import { usePetBackgroundSignals } from '../../lib/usePetBackgroundSignals';
-import { useAgentWebSocket } from '../../lib/ws';
+import type { AgentConnection } from '../../lib/ws';
 import { ChatView } from '../ChatView';
 import { PetAvatar } from '../PetAvatar';
 import { RootSceneStage } from '../RootSceneStage';
 
 const tokenNumber = new Intl.NumberFormat('zh-CN');
 
-export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogout: () => void }) {
+export function TenantChat({
+  connection, profile, onLogout,
+}: { connection: AgentConnection; profile: PetProfile; onLogout: () => void }) {
+  const { connected, subscribe } = connection;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeId, setActiveId] = useState('');
@@ -36,7 +39,7 @@ export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogou
     if (event.type === 'task.status' && ['COMPLETED', 'FAILED', 'ABORTED'].includes(event.payload.status)) refreshQuota();
   }, [markActivity]);
 
-  const { connected, subscribe } = useAgentWebSocket(true, onEvent);
+  useEffect(() => subscribe(onEvent), [subscribe, onEvent]);
   const background = usePetBackgroundSignals({
     authed: true, turnState: turn, isSleeping, chatMode: 'pet', sessions, subscribeWs: subscribe,
     pendingPetApprovalCount: 0, petDraftingActive: false, petHappyTriggerCount: 0,
@@ -70,7 +73,7 @@ export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogou
   }, []);
 
   const onActiveTaskDetected = useCallback((task: TaskDto | null, sessionId: string) => {
-    if (task) dispatch({ type: 'session_task_synced', task, sessionId });
+    dispatch({ type: 'session_task_synced', task, sessionId });
   }, []);
 
   return (
@@ -113,7 +116,7 @@ export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogou
         </header>
         <div className="min-h-0 flex-1">
           <ChatView
-            chatMode="pet" petName={profile.name} subscribeWs={subscribe} petState={petState}
+            chatMode="pet" petName={profile.name} connected={connected} subscribeWs={subscribe} petState={petState}
             sessionTurnAvatarState={deriveSessionTurnAvatarState(turn, activeId)}
             externalSessions={sessions} onSessionsSync={setSessions} activeSessionId={activeId} onActiveSessionIdChange={setActiveId}
             onNavigatePath={() => {}} onUserMessageSent={markActivity}

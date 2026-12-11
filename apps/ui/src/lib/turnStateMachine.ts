@@ -24,6 +24,7 @@ export interface TurnMachineState {
   phase: TurnPhase;
   activeTaskId: string | null;
   activeSessionId: string | null;
+  lastFinishedTaskId: string | null;
   turnHasUnresolvedApproval: boolean;
   /** Latest real summary text (used only by the existing global top status bar, never added in chat) */
   summaryText: string;
@@ -33,6 +34,7 @@ export const INITIAL_TURN_MACHINE_STATE: TurnMachineState = {
   phase: 'idle',
   activeTaskId: null,
   activeSessionId: null,
+  lastFinishedTaskId: null,
   turnHasUnresolvedApproval: false,
   summaryText: '运行正常 · 随时待命',
 };
@@ -81,6 +83,7 @@ export function reduceTurnState(
     if (state.phase !== 'error') return state;
     return {
       ...INITIAL_TURN_MACHINE_STATE,
+      lastFinishedTaskId: state.lastFinishedTaskId,
     };
   }
 
@@ -99,13 +102,22 @@ export function reduceTurnState(
 
   if (action.type === 'session_task_synced') {
     const { task, sessionId } = action;
-    if (!task) return state;
+    if (!task) {
+      if (!state.activeTaskId || state.activeSessionId !== sessionId) return state;
+      return {
+        ...INITIAL_TURN_MACHINE_STATE,
+        activeSessionId: sessionId,
+        lastFinishedTaskId: state.lastFinishedTaskId,
+      };
+    }
+    if (task.id === state.lastFinishedTaskId) return state;
     // Do not overwrite an already-active live state for the same task
     if (state.activeTaskId === task.id && state.phase !== 'idle') {
       return state;
     }
     if (task.status === 'PENDING') {
       return {
+        ...state,
         phase: 'received',
         activeTaskId: task.id,
         activeSessionId: sessionId,
@@ -115,6 +127,7 @@ export function reduceTurnState(
     }
     if (task.status === 'RUNNING') {
       return {
+        ...state,
         phase: task.step_count === 0 ? 'thinking' : 'working',
         activeTaskId: task.id,
         activeSessionId: sessionId,
@@ -124,6 +137,7 @@ export function reduceTurnState(
     }
     if (task.status === 'WAITING_APPROVAL') {
       return {
+        ...state,
         phase: 'waiting_approval',
         activeTaskId: task.id,
         activeSessionId: sessionId,
@@ -135,13 +149,19 @@ export function reduceTurnState(
   }
 
   const { event } = action;
+  if ('task_id' in event.payload && event.payload.task_id === state.lastFinishedTaskId &&
+      event.type !== 'task.status') return state;
+
   switch (event.type) {
     case 'task.status': {
       const { task_id, session_id, status, step, summary } = event.payload;
       const resolvedSessionId = session_id ?? state.activeSessionId;
+      const lastFinishedTaskId = state.lastFinishedTaskId === task_id ? null : state.lastFinishedTaskId;
 
       if (status === 'PENDING') {
         return {
+          ...state,
+          lastFinishedTaskId,
           phase: 'received',
           activeTaskId: task_id,
           activeSessionId: resolvedSessionId,
@@ -162,6 +182,8 @@ export function reduceTurnState(
             return state;
           }
           return {
+            ...state,
+            lastFinishedTaskId,
             phase: 'thinking',
             activeTaskId: task_id,
             activeSessionId: resolvedSessionId,
@@ -170,6 +192,8 @@ export function reduceTurnState(
           };
         }
         return {
+          ...state,
+          lastFinishedTaskId,
           phase: 'working',
           activeTaskId: task_id,
           activeSessionId: resolvedSessionId,
@@ -180,6 +204,7 @@ export function reduceTurnState(
 
       if (status === 'WAITING_APPROVAL') {
         return {
+          ...state,
           phase: 'waiting_approval',
           activeTaskId: task_id,
           activeSessionId: resolvedSessionId,
@@ -188,43 +213,37 @@ export function reduceTurnState(
         };
       }
 
-      if (status === 'FAILED') {
-        return {
-          phase: 'error',
-          activeTaskId: null,
-          activeSessionId: resolvedSessionId,
-          turnHasUnresolvedApproval: false,
-          summaryText: '任务执行异常，请查看对话详情',
-        };
-      }
+      if (state.activeTaskId && state.activeTaskId !== task_id) return state;
 
       if (status === 'WAITING_CONTINUE') {
         return {
-          phase: 'idle',
-          activeTaskId: null,
+          ...INITIAL_TURN_MACHINE_STATE,
           activeSessionId: resolvedSessionId,
-          turnHasUnresolvedApproval: false,
+          lastFinishedTaskId: state.lastFinishedTaskId,
           summaryText: '已达阶段轮次上限 · 等待点击继续',
         };
       }
 
-      if (status === 'COMPLETED' || status === 'ABORTED') {
+      if (status === 'COMPLETED' || status === 'ABORTED' || status === 'FAILED') {
         // If this turn created an unresolved approval (e.g. promo draft), remain in waiting_approval until decided
         if (status === 'COMPLETED' && state.activeTaskId === task_id && state.turnHasUnresolvedApproval) {
           return {
             phase: 'waiting_approval',
             activeTaskId: null,
             activeSessionId: resolvedSessionId,
+            lastFinishedTaskId: task_id,
             turnHasUnresolvedApproval: true,
             summaryText: '等待审批确认',
           };
         }
         return {
-          phase: 'idle',
-          activeTaskId: null,
+          ...INITIAL_TURN_MACHINE_STATE,
           activeSessionId: resolvedSessionId,
-          turnHasUnresolvedApproval: false,
-          summaryText: '运行正常 · 随时待命',
+          lastFinishedTaskId: task_id,
+          ...(status === 'FAILED' && {
+            phase: 'error',
+            summaryText: '任务执行异常，请查看对话详情',
+          }),
         };
       }
 
@@ -232,8 +251,8 @@ export function reduceTurnState(
     }
 
     case 'chat.delta': {
-      // Ignore trailing error-note delta if task already marked FAILED (engine sends delta before FAILED, so normal path streams then fails)
       return {
+        ...state,
         phase: 'streaming',
         activeTaskId: event.payload.task_id,
         activeSessionId: event.payload.session_id,
@@ -246,6 +265,7 @@ export function reduceTurnState(
       const { task_id, session_id, tool, status } = event.payload;
       if (status === 'started') {
         return {
+          ...state,
           phase: 'working',
           activeTaskId: task_id,
           activeSessionId: session_id,
@@ -255,6 +275,7 @@ export function reduceTurnState(
       }
       if (status === 'completed') {
         return {
+          ...state,
           phase: 'thinking',
           activeTaskId: task_id,
           activeSessionId: session_id,
@@ -264,6 +285,7 @@ export function reduceTurnState(
       }
       if (status === 'waiting_approval') {
         return {
+          ...state,
           phase: 'waiting_approval',
           activeTaskId: task_id,
           activeSessionId: session_id,
@@ -273,6 +295,7 @@ export function reduceTurnState(
       }
       if (status === 'error') {
         return {
+          ...state,
           phase: 'error',
           activeTaskId: task_id,
           activeSessionId: session_id,
@@ -285,6 +308,7 @@ export function reduceTurnState(
 
     case 'ops.shell_output': {
       return {
+        ...state,
         phase: 'working',
         activeTaskId: event.payload.task_id,
         activeSessionId: state.activeSessionId,

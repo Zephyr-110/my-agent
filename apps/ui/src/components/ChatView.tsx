@@ -88,6 +88,7 @@ const INITIAL_SETTLE_WINDOW_MS = 800;
 
 interface ChatViewProps {
   isActive?: boolean;
+  connected: boolean;
   subscribeWs: WsSubscribeFn;
   onJumpApprovals?: (approvalId?: string) => void;
   onNavigatePath: (path: string) => void;
@@ -151,6 +152,7 @@ function ChatHistorySkeleton() {
 
 export function ChatView({
   isActive = true,
+  connected,
   subscribeWs,
   onJumpApprovals,
   onNavigatePath,
@@ -212,7 +214,7 @@ export function ChatView({
   const [loadedSession, setLoadedSession] = useState<SessionDto | null>(null);
   const [failedSessionId, setFailedSessionId] = useState<string | null>(null);
   const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
-  const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [tasks, setTasks] = useState<TaskDto[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [hasUnreadNew, setHasUnreadNew] = useState(false);
   const [streamDraft, setStreamDraft] = useState('');
@@ -238,6 +240,8 @@ export function ChatView({
   const deltaRafRef = useRef<number | null>(null);
   const hadLiveStreamRef = useRef(false);
   const activeIdRef = useRef(activeId);
+  // A newer refresh or live status makes an in-flight task snapshot stale.
+  const taskRevisionRef = useRef(0);
   const initialChatModeRef = useRef(chatMode);
   const optimisticSeqRef = useRef(0);
 
@@ -282,19 +286,26 @@ export function ChatView({
   const pendingInitialAnchorRef = useRef(true);
   const anchorSettleUntilRef = useRef(0);
   const isAtBottomRef = useRef(true);
-  const userScrolledAwayRef = useRef(false);
   const forceScrollBottomRef = useRef(false);
   const loadingOlderRef = useRef(false);
   const prependingAnchorRef = useRef<ScrollAnchorSnapshot | null>(null);
   const prevTailSigRef = useRef<string>('');
   const savedScrollTopRef = useRef<number | null>(null);
   const prevIsActiveRef = useRef(isActive);
+  const wasConnectedRef = useRef(connected);
+
+  const pauseBottomFollowing = useCallback(() => {
+    isAtBottomRef.current = false;
+    forceScrollBottomRef.current = false;
+    smoothFollowerRef.current.cancel();
+  }, []);
 
   const scrollToBottomInstant = useCallback(() => {
     smoothFollowerRef.current.cancel();
     const el = scrollContainerRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
+    savedScrollTopRef.current = el.scrollTop;
   }, []);
 
   const scrollToBottomSmooth = useCallback(() => {
@@ -304,7 +315,7 @@ export function ChatView({
     }
     smoothFollowerRef.current.chase(
       () => scrollContainerRef.current,
-      () => isAtBottomRef.current && !userScrolledAwayRef.current
+      () => isAtBottomRef.current
     );
   }, [reducedMotion, scrollToBottomInstant]);
 
@@ -362,7 +373,8 @@ export function ChatView({
 
   const reloadSessionData = useCallback(
     async (sid: string, options: { replace?: boolean; clearLive?: boolean } = {}) => {
-      if (!sid) return;
+      if (!sid || activeIdRef.current !== sid) return;
+      const taskRevision = ++taskRevisionRef.current;
       const data = await api.getSessionMessages(sid, 30);
       if (activeIdRef.current !== sid) return;
       setLoadedSession(data.session);
@@ -392,8 +404,9 @@ export function ChatView({
         });
       }
       setOptimisticMessages((prev) => reconcileOptimisticWithPersisted(prev, data.messages, sid));
-      setTasks(data.tasks);
-      if (options.clearLive !== false) {
+      const currentTaskSnapshot = taskRevisionRef.current === taskRevision;
+      if (currentTaskSnapshot) setTasks(data.tasks);
+      if (currentTaskSnapshot && options.clearLive !== false) {
         resetPendingDelta();
         hadLiveStreamRef.current = false;
         streamDraftRef.current = '';
@@ -441,8 +454,8 @@ export function ChatView({
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
+    const taskRevision = ++taskRevisionRef.current;
     pendingInitialAnchorRef.current = true;
-    userScrolledAwayRef.current = false;
     isAtBottomRef.current = true;
     savedScrollTopRef.current = null;
     prependingAnchorRef.current = null;
@@ -453,6 +466,7 @@ export function ChatView({
       .then(() => {
         if (!cancelled) {
           setLoadingMessages(true);
+          setTasks(null);
           setHasUnreadNew(false);
           setLoadingOlder(false);
         }
@@ -472,7 +486,7 @@ export function ChatView({
         setOptimisticMessages((prev) =>
           reconcileOptimisticWithPersisted(prev, data.messages, activeId)
         );
-        setTasks(data.tasks);
+        if (taskRevisionRef.current === taskRevision) setTasks(data.tasks);
         setHasMore(data.messages.length >= 30);
         setAnimatedMsgIds(new Set());
         resetPendingDelta();
@@ -494,6 +508,12 @@ export function ChatView({
     };
   }, [activeId, onSessionsSync, resetPendingDelta]);
 
+  useEffect(() => {
+    const reconnected = connected && !wasConnectedRef.current;
+    wasConnectedRef.current = connected;
+    if (reconnected && activeId) void reloadSessionData(activeId).catch(() => {});
+  }, [activeId, connected, reloadSessionData]);
+
   const { activeSession, currentMode, sessionPersona, isOpsSession, isSessionPending } =
     resolveChatSessionPresentation({ activeId, sessions, loadedSession, failedSessionId, chatMode });
   const sessionIdentity = getPersonaIdentity(sessionPersona);
@@ -501,10 +521,12 @@ export function ChatView({
     () => filterSessionsForChatMode(sessions, currentMode),
     [sessions, currentMode]
   );
-  const runningTask = tasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING') ?? null;
+  const loadedSessionId = loadedSession?.id;
+  const sessionTasks = tasks?.filter((task) => task.session_id === activeId) ?? [];
+  const runningTask = sessionTasks.find((t) => t.status === 'RUNNING' || t.status === 'PENDING') ?? null;
   const activeTurnTask =
-    runningTask ?? tasks.find((t) => t.status === 'WAITING_APPROVAL') ?? null;
-  const waitingContinueTask = tasks[0]?.status === 'WAITING_CONTINUE' ? tasks[0] : null;
+    runningTask ?? sessionTasks.find((t) => t.status === 'WAITING_APPROVAL') ?? null;
+  const waitingContinueTask = sessionTasks[0]?.status === 'WAITING_CONTINUE' ? sessionTasks[0] : null;
 
   // Reconcile App mode whenever activeSession resolves (guards stale persisted/URL mode mismatch)
   useEffect(() => {
@@ -514,8 +536,8 @@ export function ChatView({
 
   // Report live active server task back to App.tsx turn state machine
   useEffect(() => {
-    onActiveTaskDetected?.(activeTurnTask, activeId);
-  }, [activeTurnTask, activeId, onActiveTaskDetected]);
+    if (tasks && !loadingMessages && loadedSessionId === activeId) onActiveTaskDetected?.(activeTurnTask, activeId);
+  }, [activeTurnTask, activeId, loadedSessionId, loadingMessages, onActiveTaskDetected, tasks]);
 
   useEffect(() => {
     return subscribeWs((event) => {
@@ -561,8 +583,14 @@ export function ChatView({
           output: `${prev?.output ?? ''}${event.payload.chunk}`.slice(-6000),
         }));
       } else if (event.type === 'approval.created') {
-        if (activeId) void reloadSessionData(activeId);
+        if (activeId) void reloadSessionData(activeId).catch(() => {});
       } else if (event.type === 'task.status' && event.payload.session_id === activeId) {
+        taskRevisionRef.current += 1;
+        const { task_id, status, step } = event.payload;
+        setTasks((prev) => {
+          if (!prev?.some((task) => task.id === task_id)) return prev;
+          return prev.map((task) => task.id === task_id ? { ...task, status, step_count: step } : task);
+        });
         if (
           [
             'COMPLETED',
@@ -570,21 +598,9 @@ export function ChatView({
             'ABORTED',
             'WAITING_APPROVAL',
             'WAITING_CONTINUE',
-          ].includes(event.payload.status)
+          ].includes(status)
         ) {
-          void reloadSessionData(activeId);
-        } else {
-          setTasks((prev) => {
-            const idx = prev.findIndex((t) => t.id === event.payload.task_id);
-            if (idx === -1) return prev;
-            const copy = [...prev];
-            copy[idx] = {
-              ...copy[idx]!,
-              status: event.payload.status,
-              step_count: event.payload.step,
-            };
-            return copy;
-          });
+          void reloadSessionData(activeId).catch(() => {});
         }
       }
     });
@@ -630,7 +646,7 @@ export function ChatView({
         const heightDelta = container.scrollHeight - anchor.prevScrollHeight;
         container.scrollTop = anchor.prevScrollTop + heightDelta;
       }
-      isAtBottomRef.current = checkIsNearBottom(container);
+      savedScrollTopRef.current = container.scrollTop;
       prevTailSigRef.current = tailSig;
       return;
     }
@@ -640,7 +656,6 @@ export function ChatView({
       pendingInitialAnchorRef.current = false;
       scrollToBottomInstant();
       isAtBottomRef.current = true;
-      userScrolledAwayRef.current = false;
       anchorSettleUntilRef.current = Date.now() + INITIAL_SETTLE_WINDOW_MS;
       prevTailSigRef.current = tailSig;
       return;
@@ -675,7 +690,6 @@ export function ChatView({
     liveTools,
     liveShell,
     sessionTurnAvatarState,
-    checkIsNearBottom,
     scrollToBottomInstant,
     scrollToBottomSmooth,
   ]);
@@ -688,9 +702,8 @@ export function ChatView({
 
     const maybeReanchorSilent = () => {
       if (prependingAnchorRef.current || loadingOlderRef.current) return;
-      const withinSettleWindow =
-        Date.now() <= anchorSettleUntilRef.current && !userScrolledAwayRef.current;
-      if (isAtBottomRef.current || withinSettleWindow) {
+      if (isAtBottomRef.current) {
+        const withinSettleWindow = Date.now() <= anchorSettleUntilRef.current;
         if (isStreamingRef.current && !withinSettleWindow) {
           scrollToBottomSmooth();
         } else {
@@ -719,6 +732,7 @@ export function ChatView({
     setLoadingOlder(true);
     try {
       const data = await api.getSessionMessages(activeId, 30, oldest.id);
+      if (activeIdRef.current !== activeId) return;
       setHasMore(data.messages.length >= 30);
       if (data.messages.length > 0) {
         // Capture first visible message anchor immediately prior to prepend
@@ -730,8 +744,10 @@ export function ChatView({
         });
       }
     } finally {
-      loadingOlderRef.current = false;
-      setLoadingOlder(false);
+      if (activeIdRef.current === activeId) {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
     }
   }, [activeId, captureFirstVisibleAnchor, hasMore, messages]);
 
@@ -739,15 +755,13 @@ export function ChatView({
     const el = scrollContainerRef.current;
     if (!el) return;
 
+    const movedUp = savedScrollTopRef.current !== null && el.scrollTop < savedScrollTopRef.current;
     savedScrollTopRef.current = el.scrollTop;
-    const nearBottom = checkIsNearBottom(el);
-    isAtBottomRef.current = nearBottom;
-    if (nearBottom) {
-      userScrolledAwayRef.current = false;
+    if (movedUp && el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+      pauseBottomFollowing();
+    } else if (checkIsNearBottom(el)) {
+      isAtBottomRef.current = true;
       if (hasUnreadNew) setHasUnreadNew(false);
-    } else {
-      userScrolledAwayRef.current = true;
-      smoothFollowerRef.current.cancel();
     }
 
     // Primary upward-scroll pagination trigger near top
@@ -760,7 +774,7 @@ export function ChatView({
     ) {
       void handleLoadOlder();
     }
-  }, [checkIsNearBottom, handleLoadOlder, hasMore, hasUnreadNew, isLoading, messages.length]);
+  }, [checkIsNearBottom, handleLoadOlder, hasMore, hasUnreadNew, isLoading, messages.length, pauseBottomFollowing]);
 
   // Preserve exact scroll offset across primary tab switches (WebView safeguard)
   useLayoutEffect(() => {
@@ -781,7 +795,6 @@ export function ChatView({
   }, [isActive, isLoading, scrollToBottomInstant]);
 
   const handleJumpToLatest = () => {
-    userScrolledAwayRef.current = false;
     isAtBottomRef.current = true;
     setHasUnreadNew(false);
     scrollToBottomInstant();
@@ -970,7 +983,6 @@ export function ChatView({
     // Optimistic render on frame 0 (zero network wait) & snap instantaneously to bottom
     forceScrollBottomRef.current = true;
     isAtBottomRef.current = true;
-    userScrolledAwayRef.current = false;
     setHasUnreadNew(false);
     setOptimisticMessages((prev) => [...prev, optimisticMsg]);
     scrollToBottomInstant();
@@ -996,7 +1008,6 @@ export function ChatView({
     );
     forceScrollBottomRef.current = true;
     isAtBottomRef.current = true;
-    userScrolledAwayRef.current = false;
     await dispatchOptimisticMessage(retrying);
   };
 
@@ -1080,7 +1091,6 @@ export function ChatView({
     setLiveShell(null);
     forceScrollBottomRef.current = true;
     isAtBottomRef.current = true;
-    userScrolledAwayRef.current = false;
     setHasUnreadNew(false);
     onUserMessageSent?.();
     try {
@@ -1244,15 +1254,15 @@ export function ChatView({
             <div
               ref={scrollContainerRef}
               onScroll={handleMessageScroll}
-              onWheel={(e) => {
-                if (e.deltaY < 0) smoothFollowerRef.current.cancel();
+              onWheelCapture={(e) => {
+                if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pauseBottomFollowing();
               }}
               onTouchStart={() => smoothFollowerRef.current.cancel()}
-              className="flex-1 overflow-y-auto px-4 md:px-6 py-4 flex flex-col"
+              className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-4 md:px-6 py-4 flex flex-col"
             >
               <div
                 ref={contentRef}
-                className={`w-full mx-auto flex-1 flex flex-col justify-end space-y-4 lg:transition-[max-width] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+                className={`w-full mx-auto grow shrink-0 flex flex-col justify-end space-y-4 lg:transition-[max-width] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                   isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
                 }`}
               >
