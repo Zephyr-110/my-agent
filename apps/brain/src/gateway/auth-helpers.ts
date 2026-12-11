@@ -149,6 +149,7 @@ export function issueDeviceSession(
   labelSuffix?: string
 ): { sessionToken: string; sessionId: string } {
   const rawToken = crypto.randomBytes(32).toString('base64url');
+  const deviceId = c.req.header('X-Agent-Device');
   const uaLabel = summarizeUserAgent(c.req.header('user-agent'));
   const label = labelSuffix ? `${labelSuffix} · ${uaLabel}` : uaLabel;
   const session = deps.db.createAuthSession({
@@ -157,6 +158,7 @@ export function issueDeviceSession(
     label,
     authMethod,
     ttlMs: SESSION_TTL_SEC * 1000,
+    ...(/^[a-f0-9]{32}$/.test(deviceId ?? '') ? { deviceFingerprint: hashSessionToken(deviceId!) } : {}),
   });
   setCookie(c, SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,

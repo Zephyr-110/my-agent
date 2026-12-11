@@ -119,7 +119,7 @@ export function ChatSessionDrawer({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs truncate">{s.title}</span>
                   {!petName && <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                    {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
+                    {s.kind === 'pet' ? '陪伴' : s.kind === 'subagent' ? '后台' : '运维'}
                   </span>}
                 </div>
               </button>

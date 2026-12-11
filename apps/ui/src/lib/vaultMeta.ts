@@ -7,6 +7,36 @@ export interface FriendlyDocMeta {
 export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
   const rel = vaultPath.replace(/^(memories|skills)\//, '');
   const map: Record<string, FriendlyDocMeta> = {
+    'MEMORY.md': {
+      title: '酷酷的主记忆',
+      desc: '主人偏好、红线、项目状态与主题索引',
+      tag: '主记忆',
+    },
+    '酷酷身份.md': {
+      title: '酷酷的身份',
+      desc: '运维管家的性格、外形和定妆图',
+      tag: '身份',
+    },
+    'persona/抠抠身份.md': {
+      title: '抠抠的身份',
+      desc: '陪伴猫咪的性格、外形和定妆图',
+      tag: '身份',
+    },
+    '主人档案.md': {
+      title: '主人档案',
+      desc: '主人的长期偏好与协作习惯',
+      tag: '档案',
+    },
+    '运维手册.md': {
+      title: '运维手册',
+      desc: '服务器拓扑、运维流程与权限基线',
+      tag: '运维',
+    },
+    '项目状态.md': {
+      title: '项目状态',
+      desc: '项目架构、里程碑与验收资料',
+      tag: '项目',
+    },
     'SOUL.md': {
       title: '运维核心准则',
       desc: '理性排障原则、配置快照与安全红线',
@@ -34,7 +64,7 @@ export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     },
     'INDEX.md': {
       title: '长期记忆总索引',
-      desc: '常驻注入的 200 行知识索引清单',
+      desc: '记忆文件的兼容索引',
       tag: '索引',
     },
     'persona/voice-notes.md': {
@@ -67,6 +97,12 @@ export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
       desc: '一边抠门吐槽主人一边硬核安利技术能力',
       tag: '技能',
     },
+    'ops/ops-actions-and-voice.md': { title: '操作分级、熔断与表达', desc: '按风险操作，先说结论', tag: '技能' },
+    'ops/ops-memory-management.md': { title: '记忆管理', desc: '查证、更新与保留重点', tag: '技能' },
+    'ops/ops-health-report.md': { title: '巡检与汇报', desc: '用实测数字报告异常', tag: '技能' },
+    'ops/ops-work-order.md': { title: '工单写作', desc: '范围、约束与验收', tag: '技能' },
+    'pet/koukou-voice.md': { title: '网感语言', desc: '抠抠的聊天节奏与语感', tag: '技能' },
+    'pet/pet-gentle-companion.md': { title: '可爱说话方式', desc: '抠抠的温柔陪伴', tag: '技能' },
   };
   if (map[rel]) return map[rel]!;
   if (rel.startsWith('daily/')) {

@@ -31,6 +31,7 @@ import type {
   VaultFileEntry,
   VisionMode,
 } from '@my-agent/shared';
+import { isPetSocialApproval } from './approvalSummary.ts';
 import {
   type AccountQuota,
   type AccountRole,
@@ -52,7 +53,7 @@ export interface PasskeyCredentialMeta {
 export interface AuthSessionMeta {
   id: string;
   label: string;
-  auth_method: 'master_token' | 'passkey';
+  auth_method: 'master_token' | 'passkey' | 'password';
   created_at: number;
   last_used_at: number;
   expires_at: number;
@@ -66,11 +67,24 @@ export interface SocialAdapterStatusDto {
 
 const TOKEN_STORAGE_KEY = 'my_agent_session_token';
 const BASE_URL_STORAGE_KEY = 'my_agent_base_url';
+const DEVICE_STORAGE_KEY = 'my_agent_device_id';
 const sessionEvents = new EventTarget();
 const publicAuthPaths = new Set([
   '/api/auth/login', '/api/auth/register', '/api/auth/user/login', '/api/auth/logout',
   '/api/auth/passkey/status', '/api/auth/passkey/login/options', '/api/auth/passkey/login/verify',
 ]);
+const deviceLoginPaths = new Set([
+  '/api/auth/login', '/api/auth/register', '/api/auth/user/login', '/api/auth/passkey/login/verify',
+]);
+
+function getDeviceId(): string {
+  const saved = localStorage.getItem(DEVICE_STORAGE_KEY);
+  if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(DEVICE_STORAGE_KEY, id);
+  return id;
+}
 
 export function subscribeSessionExpiry(listener: () => void): () => void {
   sessionEvents.addEventListener('expired', listener);
@@ -129,6 +143,7 @@ async function requestResponse<T, Meta extends object = object>(
   const token = getStoredToken();
   const base = getStoredBaseUrl();
   const headers = new Headers(init.headers);
+  if (deviceLoginPaths.has(path)) headers.set('X-Agent-Device', getDeviceId());
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
@@ -181,6 +196,16 @@ async function passwordAuth(path: string, credentials: { username: string; passw
 }
 
 export const api = {
+  async getPersonaPortrait(persona: 'ops' | 'pet', signal: AbortSignal): Promise<Blob | null> {
+    const token = getStoredToken();
+    const response = await fetch(buildApiUrl(`/api/vault/portrait/${persona}`), {
+      signal,
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    return response.ok ? response.blob() : null;
+  },
+
   async login(token: string): Promise<{ session_token: string }> {
     const data = await request<{ session_token: string }>('/api/auth/login', {
       method: 'POST',
@@ -437,13 +462,16 @@ export const api = {
     });
   },
 
-  listApprovals(status?: ApprovalStatus): Promise<ApprovalDto[]> {
+  async listApprovals(status?: ApprovalStatus): Promise<ApprovalDto[]> {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    return request(`/api/approvals${qs}`);
+    const approvals = await request<ApprovalDto[]>(`/api/approvals${qs}`);
+    return approvals.filter((item) => !isPetSocialApproval(item));
   },
 
-  getApproval(id: string): Promise<ApprovalDto> {
-    return request(`/api/approvals/${encodeURIComponent(id)}`);
+  async getApproval(id: string): Promise<ApprovalDto> {
+    const approval = await request<ApprovalDto>(`/api/approvals/${encodeURIComponent(id)}`);
+    if (isPetSocialApproval(approval)) throw new ApiError(404, 'NOT_FOUND', 'Approval not found');
+    return approval;
   },
 
   getMemoryProse(): Promise<MemoryProseSnapshotDto> {

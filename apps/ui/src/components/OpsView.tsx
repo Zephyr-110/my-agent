@@ -1,37 +1,27 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  ChevronDown,
-  ChevronRight,
   Clock,
   HardDrive,
   Loader2,
-  MessageSquare,
   RefreshCw,
   RotateCcw,
-  Terminal,
   X,
 } from 'lucide-react';
 import type {
   BackupStatusDto,
   EtckeeperCommit,
-  OpsAuditLogDto,
   SysMetricsData,
   WsClientMessage,
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
-import {
-  formatCommandWithTruncatedPaths,
-  formatDateTime24,
-  formatTime24,
-} from '../lib/formatDisplay';
+import { formatDateTime24 } from '../lib/formatDisplay';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
-import { type OpsMetricKey, resolveOpsProgressTone } from '../lib/opsMetricsTone';
 import type { OpsAnchor } from '../lib/routes';
-import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
+import { useScrollEdgeFade } from '../lib/scrollMotion';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -44,107 +34,14 @@ interface OpsViewProps {
   sendWs: (msg: WsClientMessage) => void;
   backupSignal?: number;
   onJumpApprovals: () => void;
-  onJumpPetReviews: () => void;
   onJumpVaultBackup: () => void;
 }
 
 const THRESHOLD_PCT = 85;
 
-function formatUptime(sec: number): string {
-  const days = Math.floor(sec / 86400);
-  const hours = Math.floor((sec % 86400) / 3600);
-  const mins = Math.floor((sec % 3600) / 60);
-  if (days > 0) return `${days} 天 ${hours} 小时`;
-  if (hours > 0) return `${hours} 小时 ${mins} 分钟`;
-  return `${Math.max(1, mins)} 分钟`;
-}
-
-function formatMbPair(usedMb: number, totalMb: number): string {
-  if (totalMb >= 1024) {
-    return `已用 ${(usedMb / 1024).toFixed(1)} / ${(totalMb / 1024).toFixed(1)} GB`;
-  }
-  return `已用 ${usedMb} / ${totalMb} MB`;
-}
-
 function formatClockTime(ts: number): string {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-}
-
-function AuditLogRow({ log, staggerIdx }: { log: OpsAuditLogDto; staggerIdx?: number }) {
-  const [expanded, setExpanded] = useState(false);
-  const ok = log.exit_code === 0;
-
-  return (
-    <div
-      data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-      style={staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined}
-      className={`border-b border-[var(--border)] last:border-b-0 ${
-        staggerIdx !== undefined ? 'list-item-stagger' : ''
-      } ${ok ? '' : 'bg-[var(--danger-soft)]/50'}`}
-    >
-      <button
-        type="button"
-        data-press-surface="row"
-        onClick={() => log.output_tail && setExpanded((v) => !v)}
-        disabled={!log.output_tail}
-        className="btn-tactile w-full min-h-[44px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-100 disabled:cursor-default"
-      >
-        <span className="text-[var(--text-muted)] shrink-0">
-          {log.output_tail ? (
-            expanded ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
-            )
-          ) : (
-            <Terminal className="h-3.5 w-3.5 opacity-45" />
-          )}
-        </span>
-
-        {ok ? (
-          <span
-            data-audit-status="ok"
-            className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-secondary)] shrink-0"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)] shrink-0" aria-hidden="true" />
-            成功
-          </span>
-        ) : (
-          <span
-            data-audit-status="failed"
-            className="px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono font-semibold shrink-0 bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]"
-          >
-            退出 {log.exit_code ?? '?'}
-          </span>
-        )}
-
-        <code
-          title={log.command}
-          className="flex-1 text-xs font-mono text-[var(--text-primary)] truncate"
-        >
-          $ {formatCommandWithTruncatedPaths(log.command)}
-        </code>
-
-        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
-          {log.duration_ms ?? 0}ms
-        </span>
-        <span className="hidden sm:inline text-[11px] font-mono text-[var(--text-muted)] tabular-nums shrink-0">
-          {formatTime24(log.created_at)}
-        </span>
-      </button>
-
-      {expanded && log.output_tail && (
-        <div className="px-4 pb-3">
-          <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <pre className="px-4 py-3 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap max-h-56 overflow-y-auto leading-relaxed">
-              {log.output_tail}
-            </pre>
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function OpsView({
@@ -155,17 +52,14 @@ export function OpsView({
   sendWs,
   backupSignal = 0,
   onJumpApprovals,
-  onJumpPetReviews,
   onJumpVaultBackup,
 }: OpsViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const healthSectionRef = useRef<HTMLElement>(null);
   const snapshotsSectionRef = useRef<HTMLElement>(null);
-  const auditSectionRef = useRef<HTMLElement>(null);
 
   const [activeAnchor, setActiveAnchor] = useState<OpsAnchor>(focusAnchor ?? 'health');
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
-  const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
   const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
   const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
@@ -180,24 +74,20 @@ export function OpsView({
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, audit, commits, backup] = await Promise.all([
-        api.getMetrics(),
-        api.listAuditLogs(50),
-        api.getEtckeeperLog(15),
+      const [m, commits, backup] = await Promise.all([
+        api.getMetrics().catch(() => null),
+        api.getEtckeeperLog(15).catch(() => null),
         api.getBackupStatus().catch(() => null),
       ]);
       setMetrics(m);
-      setLogs(audit);
-      setEtcCommits(commits);
+      if (commits) setEtcCommits(commits);
       if (backup) setBackupStatus(backup);
-      if (commits.length > 0) {
+      if (commits?.length) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
         );
       }
-      setLastUpdated(Date.now());
-    } catch {
-      // keep previous metrics visible on transient error
+      if (m) setLastUpdated(Date.now());
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -257,7 +147,6 @@ export function OpsView({
         }));
         setLastUpdated(Date.now());
       } else if (event.type === 'ops.shell_output') {
-        void api.listAuditLogs(50).then(setLogs);
       }
     });
     return () => {
@@ -297,10 +186,6 @@ export function OpsView({
     metrics && metrics.mem_total_mb > 0
       ? Math.min(100, Math.round((metrics.mem_used_mb / metrics.mem_total_mb) * 100))
       : 0;
-  const swapPct =
-    metrics && metrics.swap_total_mb > 0
-      ? Math.min(100, Math.round((metrics.swap_used_mb / metrics.swap_total_mb) * 100))
-      : 0;
   const diskPct = metrics ? Math.min(100, Math.max(0, metrics.disk_root_used_pct)) : 0;
 
   // Health conclusion summary
@@ -311,57 +196,6 @@ export function OpsView({
     if (diskPct >= THRESHOLD_PCT) alerts.push(`磁盘 ${diskPct.toFixed(1)}%`);
   }
   const hasAlert = alerts.length > 0;
-  const coresLabel = metrics?.cpu_cores ? `${metrics.cpu_cores} 核` : '主机';
-  const ramGbLabel = metrics ? `${Math.max(1, Math.round(metrics.mem_total_mb / 1024))}G` : '';
-
-  const diskSub =
-    metrics && metrics.disk_root_total_gb !== undefined && metrics.disk_root_used_gb !== undefined
-      ? `已用 ${metrics.disk_root_used_gb.toFixed(1)} / ${metrics.disk_root_total_gb.toFixed(1)} GB`
-      : metrics
-        ? `根分区已用 ${metrics.disk_root_used_pct.toFixed(1)}%`
-        : '—';
-
-  const kpiCards: Array<{ key: OpsMetricKey; label: string; value: string; sub: string; pct: number; alert: boolean }> = [
-    {
-      key: 'cpu',
-      label: 'CPU 占用',
-      value: metrics ? `${metrics.cpu_usage_pct.toFixed(1)}%` : '…',
-      sub: metrics
-        ? `负载 ${metrics.load_avg.map((n) => n.toFixed(2)).join(' / ')}`
-        : '正在采集…',
-      pct: cpuPct,
-      alert: cpuPct >= THRESHOLD_PCT,
-    },
-    {
-      key: 'mem',
-      label: '内存占用',
-      value: metrics ? `${memPct}%` : '…',
-      sub: metrics ? formatMbPair(metrics.mem_used_mb, metrics.mem_total_mb) : '正在采集…',
-      pct: memPct,
-      alert: memPct >= THRESHOLD_PCT,
-    },
-    {
-      key: 'swap',
-      label: 'Swap 交换空间',
-      value: metrics ? `${swapPct}%` : '…',
-      sub:
-        metrics && metrics.swap_total_mb > 0
-          ? formatMbPair(metrics.swap_used_mb, metrics.swap_total_mb)
-          : metrics
-            ? '未启用 Swap（0 / 0 MB）'
-            : '正在采集…',
-      pct: swapPct,
-      alert: false,
-    },
-    {
-      key: 'disk',
-      label: '根分区磁盘',
-      value: metrics ? `${metrics.disk_root_used_pct.toFixed(1)}%` : '…',
-      sub: diskSub,
-      pct: diskPct,
-      alert: diskPct >= THRESHOLD_PCT,
-    },
-  ];
 
   const scrollToSectionInstant = useCallback((anchor: OpsAnchor) => {
     const container = scrollContainerRef.current;
@@ -380,7 +214,7 @@ export function OpsView({
       );
       return;
     }
-    const target = anchor === 'snapshots' ? snapshotsSectionRef.current : auditSectionRef.current;
+    const target = snapshotsSectionRef.current;
     if (!target) return;
     const containerRect = container.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
@@ -398,7 +232,7 @@ export function OpsView({
     [scrollToSectionInstant]
   );
 
-  // Instant jump when navigated to /ops#health|snapshots|audit (no smooth scroll animation; once per request nonce)
+  // Instant jump when navigated to /ops#health|snapshots (no smooth scroll animation; once per request nonce)
   const lastHandledAnchorNonceRef = useRef(0);
   useEffect(() => {
     if (!isActive || !focusAnchor || focusAnchorNonce === lastHandledAnchorNonceRef.current) return;
@@ -414,11 +248,8 @@ export function OpsView({
     const container = scrollContainerRef.current;
     if (!container) return;
     const topEdge = container.getBoundingClientRect().top + 48;
-    const auditEl = auditSectionRef.current;
     const snapshotsEl = snapshotsSectionRef.current;
-    if (auditEl && auditEl.getBoundingClientRect().top <= topEdge) {
-      setActiveAnchor('audit');
-    } else if (snapshotsEl && snapshotsEl.getBoundingClientRect().top <= topEdge) {
+    if (snapshotsEl && snapshotsEl.getBoundingClientRect().top <= topEdge) {
       setActiveAnchor('snapshots');
     } else {
       setActiveAnchor('health');
@@ -428,9 +259,7 @@ export function OpsView({
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
   const backupBadge = describeBackupStatus(backupStatus);
 
-  const logIds = useMemo(() => logs.map((l) => l.id), [logs]);
-  const logStagger = useOnceSeenStagger(logIds, !loading);
-  const scrollFade = useScrollEdgeFade(scrollContainerRef, `${logs.length}:${loading}`);
+  const scrollFade = useScrollEdgeFade(scrollContainerRef, String(etcCommits.length) + ':' + loading + ':' + hasAlert);
   const rollbackModal = useAnimatedPresence(confirmRollbackOpen, 220);
 
   return (
@@ -443,7 +272,7 @@ export function OpsView({
       <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-4">
         <PageHeader
           title="主机体检"
-          description="实时监测服务器健康状态、/etc 配置快照与命令执行审计（每 30 秒自动刷新）"
+          description="资源异常与 /etc 配置快照（每 30 秒自动刷新）"
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
@@ -479,113 +308,32 @@ export function OpsView({
                     label: '快照',
                     icon: <RotateCcw className="h-3.5 w-3.5" />,
                   },
-                  {
-                    key: 'audit',
-                    label: '审计',
-                    badge: loading ? '…' : logs.length,
-                    icon: <Terminal className="h-3.5 w-3.5" />,
-                  },
                 ]}
               />
             </nav>
           }
         />
 
-        {/* Section 1: 健康（健康结论横幅 + 4 KPI 卡） */}
-        <section ref={healthSectionRef} id="ops-health" className="space-y-4">
-        {/* Top Health Conclusion Banner */}
-        {loading ? (
-          <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
-        ) : metrics ? (
-          <div
-            data-ops-health-banner={hasAlert ? 'alert' : 'healthy'}
-            className={
-              hasAlert
-                ? 'rounded-[var(--radius-card)] border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[var(--danger-soft)] border-[var(--danger-border)]'
-                : 'muse-card px-4 py-3.5 flex flex-wrap items-center justify-between gap-3'
-            }
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              {hasAlert ? (
-                <AlertTriangle className="h-5 w-5 text-[var(--danger)] shrink-0" />
-              ) : (
-                <span
-                  className="h-2.5 w-2.5 rounded-full bg-[var(--success)] shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              <div className="min-w-0">
-                <div
-                  className={`text-[15px] font-bold tabular-nums ${
-                    hasAlert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
-                  }`}
-                >
-                  {hasAlert
-                    ? `发现资源超标：${alerts.join('、')} 超过 ${THRESHOLD_PCT}%`
-                    : `一切正常 · ${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}`}
-                </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                  {hasAlert
-                    ? `${coresLabel} ${ramGbLabel} · 已运行 ${formatUptime(metrics.uptime_sec)}，建议在对话中排查高占用进程`
-                    : `CPU、内存、磁盘均在安全阈值（< ${THRESHOLD_PCT}%）以内`}
-                </div>
+        <section ref={healthSectionRef} id="ops-health" aria-live="polite" className="space-y-3">
+          {loading ? (
+            <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
+          ) : !metrics ? (
+            <p className="text-sm text-[var(--danger)]">无法取得主机体检数据</p>
+          ) : hasAlert ? (
+            <div data-ops-health-banner="alert" className="muse-card border-[var(--danger-border)] p-4">
+              <div className="flex items-center gap-2 font-semibold text-[var(--danger)]">
+                <AlertTriangle className="h-4 w-4" />
+                <span>资源用量达到告警阈值（{THRESHOLD_PCT}%）</span>
               </div>
+              <ul className="mt-2 space-y-1 text-sm text-[var(--text-secondary)]">
+                {alerts.map((alert) => <li key={alert}>{alert}</li>)}
+              </ul>
             </div>
-          </div>
-        ) : null}
-
-        {/* 4 Unified Neutral-Label KPI Cards */}
-        {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="muse-card p-[var(--density-card-pad)] space-y-3">
-                <div className="skeleton h-4 w-20 rounded-[var(--radius-pill)]" />
-                <div className="skeleton h-7 w-16 rounded-[var(--radius-control)]" />
-                <div className="skeleton h-2 w-full rounded-[var(--radius-pill)]" />
-                <div className="skeleton h-3.5 w-28 rounded-[var(--radius-pill)]" />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {kpiCards.map((k) => {
-              const bar = resolveOpsProgressTone(k.key, k.pct);
-              return (
-                <div
-                  key={k.label}
-                  className={`muse-card p-[var(--density-card-pad)] space-y-2.5 min-w-0 ${
-                    k.alert ? 'border-[var(--danger)]' : ''
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {k.label}
-                  </div>
-                  <div
-                    className={`text-2xl font-mono font-bold tabular-nums ${
-                      k.alert ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {k.value}
-                  </div>
-                  <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
-                    <div
-                      data-kpi-metric={k.key}
-                      data-kpi-tone={bar.tone}
-                      className={`h-full rounded-[var(--radius-pill)] transition-all duration-300 ${bar.className}`}
-                      style={{ width: `${k.pct}%` }}
-                    />
-                  </div>
-                  <div className="text-xs font-mono text-[var(--text-secondary)] truncate tabular-nums">
-                    {k.sub}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+          ) : (
+            <p data-ops-health-banner="healthy" className="text-sm text-[var(--text-secondary)]">暂无异常</p>
+          )}
         </section>
 
-        {/* Cross-page compact summaries (backup lives in 记忆 → 备份与恢复; drafts live in 宠物 → 草稿审核) */}
         <div className="space-y-2.5">
         {/* Backup Status One-Line Summary (full 9a card lives in 记忆 → 备份与恢复) */}
         <div className="muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -623,20 +371,6 @@ export function OpsView({
           </button>
         </div>
 
-        <div className="muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <MessageSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-            <span className="text-xs font-semibold text-[var(--text-primary)]">宠物草稿审核</span>
-          </div>
-          <button
-            type="button"
-            onClick={onJumpPetReviews}
-            className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <span>前往宠物草稿审核</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
         </div>
 
         {/* Section 2: 快照（/etc 配置快照回滚） */}
@@ -707,32 +441,6 @@ export function OpsView({
           )}
         </section>
 
-        {/* Section 3: 审计（Shell 命令执行审计时间线） */}
-        <section ref={auditSectionRef} id="ops-audit" className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-[var(--text-primary)]">命令执行审计</span>
-            <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
-              {loading ? '…' : `${logs.length} 条记录`}
-            </span>
-          </div>
-
-          <div data-mobile-solid-list="true" className="muse-card overflow-hidden">
-            {loading ? (
-              <div className="p-4 space-y-2.5">
-                <div className="skeleton h-9 w-full rounded-[var(--radius-control)]" />
-                <div className="skeleton h-9 w-full rounded-[var(--radius-control)]" />
-              </div>
-            ) : logs.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[var(--text-secondary)]">
-                暂无命令执行记录，可以在对话页发送 <code className="font-mono">/shell echo ok</code> 试一下
-              </div>
-            ) : (
-              logs.map((log) => (
-                <AuditLogRow key={log.id} log={log} staggerIdx={logStagger.get(log.id)} />
-              ))
-            )}
-          </div>
-        </section>
       </div>
 
       {/* Rollback Impact Confirmation Modal */}

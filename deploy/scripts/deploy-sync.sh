@@ -22,7 +22,7 @@ rsync -az --delete packages/shared/dist/ "${VPS_HOST}:/opt/my-agent/packages/sha
 rsync -az packages/shared/package.json "${VPS_HOST}:/opt/my-agent/packages/shared/"
 rsync -az --delete apps/brain/dist/ "${VPS_HOST}:/opt/my-agent/brain/dist/"
 rsync -az apps/brain/package.json apps/brain/requirements-office.txt "${VPS_HOST}:/opt/my-agent/brain/"
-rsync -az seeds/skills/ops-l3-etckeeper.md "${VPS_HOST}:/opt/my-agent/seeds/skills/"
+rsync -az seeds/skills/*.md "${VPS_HOST}:/opt/my-agent/seeds/skills/"
 rsync -az deploy/scripts/backup-cold.sh deploy/scripts/restore-backup.sh "${VPS_HOST}:/opt/my-agent/scripts/"
 rsync -az deploy/systemd/agent-backup.service deploy/systemd/agent-backup.timer "${VPS_HOST}:/etc/systemd/system/"
 

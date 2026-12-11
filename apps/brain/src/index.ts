@@ -41,11 +41,10 @@ import { seedSkillsFromDir } from './ops/seed-skills.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
 import { createOpsWebTools } from './ops/web-tools.js';
 import { PetPersonaService } from './persona/pet.js';
-import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
-import { createPetTools } from './persona/pet-tools.js';
-import { createPetTurnHook } from './persona/pet-turn-hooks.js';
 import { formatPetProfile, type PetProfile } from './persona/pet-profile.js';
 import { SkillRegistry } from './persona/skills.js';
+import { pauseLegacyPetSkills, seedPetSkills } from './persona/seed-pet-skills.js';
+import { PET_IDENTITY_PATH } from './memory/persona-identity.js';
 import { createBaseTools } from './runtime/base-tools.js';
 import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler } from './runtime/heartbeat.js';
@@ -90,6 +89,8 @@ export function bootstrapBrain(
     opsSkillsDir: config.opsSkillsDir,
     petSkillsDir: config.petSkillsDir,
   });
+  seedPetSkills(config.petSkillsDir, true);
+  pauseLegacyPetSkills(skills);
   const wsHub = new WsHub();
   const quota = new TokenQuota(db, OWNER_ID);
   const llm = new LlmRouter(db, config, quota);
@@ -123,7 +124,8 @@ export function bootstrapBrain(
   const petCapabilityPort = new PetCapabilityAdapter(db, vault, approvals, wsHub);
   const pet = new PetPersonaService(petCapabilityPort, skills, llm, () => {
     const profile = db.getAppSetting<PetProfile>('pet_profile')?.value;
-    return profile ? formatPetProfile(profile) : '';
+    const identity = vault.readMemory(PET_IDENTITY_PATH, { petMode: true });
+    return profile ? `${identity}\n\n${formatPetProfile(profile)}` : identity;
   });
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
   const scheduledTasks = new ScheduledTaskRunner({
@@ -146,10 +148,19 @@ export function bootstrapBrain(
     ...createOpsWebTools({ web }),
     ...createScheduledTaskTools({ scheduledTasks }),
     createDeliverFileTool({ db, uploads, outboxDir: config.outboxDir }),
-    ...createPetTools({ port: petCapabilityPort, pet }),
   ]);
-  runtime.registerTurnHook(createPetTurnHook(pet));
+  runtime.registerTurnHook({
+    id: 'pet.companion',
+    buildSystemPrompt: ({ task }) => task.mode === 'pet_social' ? pet.buildCompanionSystemPrompt() : null,
+  });
   runtime.registerTurnHook(createOpsSkillsCatalogHook(config.opsSkillsDir));
+  runtime.registerTurnHook({
+    id: 'ops.behavioral_skills',
+    appendSystemPrompt: ({ task }) => task.mode === 'pet_social' ? null :
+      skills.getEnabledSkillsForPersona('ops')
+        .filter(({ file_name }) => file_name === 'ops-actions-and-voice.md' || file_name === 'ops-memory-management.md')
+        .map(({ body }) => body).join('\n\n'),
+  });
   runtime.registerTurnHook(createOpsTurnSnippetHook({ db, vault, llm }));
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
@@ -182,7 +193,6 @@ export function bootstrapBrain(
     })
   );
   heartbeat.registerJob(createBackupWatchdogJob(backup));
-  heartbeat.registerJob(createPetDailyDraftJob({ port: petCapabilityPort, pet }));
   heartbeat.registerJob(createHeartbeatChecklistJob({ llm, vault }));
   heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
 

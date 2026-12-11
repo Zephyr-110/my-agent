@@ -1,5 +1,9 @@
 import type { ApprovalDto } from '@my-agent/shared';
 
+export function isPetSocialApproval({ category }: Pick<ApprovalDto, 'category'>): boolean {
+  return category === 'social_promo' || category === 'social_reply';
+}
+
 export type ApprovalAlertTone = 'none' | 'warning' | 'danger';
 
 export interface PendingApprovalSummary {

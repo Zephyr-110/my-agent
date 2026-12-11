@@ -3,7 +3,6 @@ import {
   ArrowRight,
   BellRing,
   BookOpen,
-  Briefcase,
   Code2,
   Eye,
   FileText,
@@ -29,6 +28,7 @@ import type { AppTheme } from '../lib/theme';
 import { describeVaultFile } from '../lib/vaultMeta';
 import { MarkdownBody } from './MarkdownBody';
 import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PersonaPortrait } from './pet/PersonaPortrait';
 
 export type VaultSubTab = 'vault' | 'skills' | 'backup';
 
@@ -63,18 +63,18 @@ function parseFrontmatter(raw: string): { meta: Record<string, string>; body: st
 
 const FEATURED_CARDS = [
   {
-    path: 'memories/PET_SOUL.md',
+    path: 'memories/persona/抠抠身份.md',
     icon: Heart,
     iconBg: 'bg-[var(--primary-soft)] text-[var(--primary)]',
   },
   {
-    path: 'memories/USER.md',
+    path: 'memories/主人档案.md',
     icon: User,
     iconBg: 'bg-[var(--neutral-bg)] text-[var(--text-primary)]',
   },
   {
-    path: 'memories/profile/freelance-card.md',
-    icon: Briefcase,
+    path: 'memories/MEMORY.md',
+    icon: BookOpen,
     iconBg: 'bg-[var(--success-soft)] text-[var(--success)]',
   },
   {
@@ -285,12 +285,11 @@ export function VaultPetView({
   };
 
   const handleToggleSkill = async (skill: SkillMeta) => {
-    await api.toggleSkill(skill.name, !skill.enabled);
+    await api.toggleSkill(skill.path, !skill.enabled);
     await refreshVault();
   };
 
-  const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories'), [files]);
-  const skillFiles = useMemo(() => files.filter((f) => f.root === 'skills'), [files]);
+  const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories' && f.path.endsWith('.md')), [files]);
 
   const query = searchQuery.trim().toLowerCase();
   const filteredMemoryFiles = useMemo(() => {
@@ -305,18 +304,6 @@ export function VaultPetView({
       );
     });
   }, [memoryFiles, query]);
-
-  const filteredSkillFiles = useMemo(() => {
-    if (!query) return skillFiles;
-    return skillFiles.filter((f) => {
-      const meta = describeVaultFile(f.path);
-      return (
-        meta.title.toLowerCase().includes(query) ||
-        meta.desc.toLowerCase().includes(query) ||
-        f.path.toLowerCase().includes(query)
-      );
-    });
-  }, [skillFiles, query]);
 
   const lineCount = content.split(/\r?\n/).length;
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
@@ -508,49 +495,6 @@ export function VaultPetView({
               </div>
             </section>
 
-            {/* Expanded Skill Instruction Templates */}
-            {filteredSkillFiles.length > 0 && (
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="pet-display-title text-sm font-bold text-[var(--text-primary)]">技能指令文档</h3>
-                  <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
-                    {filteredSkillFiles.length} 份
-                  </span>
-                </div>
-
-                <div
-                  data-mobile-solid-list="true"
-                  className="muse-card p-[var(--density-card-pad)] grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-                >
-                  {filteredSkillFiles.map((f) => {
-                    const meta = describeVaultFile(f.path);
-                    return (
-                      <button
-                        key={f.path}
-                        type="button"
-                        onClick={() => void openDocument(f.path)}
-                        className="btn-tactile w-full min-w-0 min-h-[44px] rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] hover:shadow-sm border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Wand2 className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--primary)] shrink-0 transition" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                              {meta.title}
-                            </div>
-                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                              {meta.desc}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-[10.5px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                          查看
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
           </div>
         )}
 
@@ -563,63 +507,72 @@ export function VaultPetView({
                 <div className="skeleton h-20 rounded-[var(--radius-card)]" />
               </div>
             ) : (
-              skills.map((s) => (
-                <div
-                  key={s.file_name}
-                  className="muse-card p-[var(--density-card-pad)] flex items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[15px] font-bold text-[var(--text-primary)]">
-                        {describeVaultFile(s.path).title}
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
-                        {s.mode === 'pet_social' ? '营业模式' : s.mode}
-                      </span>
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] break-words [overflow-wrap:anywhere]">
-                        {s.name}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[var(--text-secondary)] mt-1">{s.description}</p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void openDocument(s.path)}
-                      className="btn-secondary h-10 md:h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      查看指令
-                    </button>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={s.enabled}
-                      aria-label={`切换技能 ${s.name}`}
-                      onClick={() => void handleToggleSkill(s)}
-                      className="btn-tactile min-h-[40px] px-1 inline-flex items-center justify-center cursor-pointer"
-                    >
-                      <span
-                        className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition flex items-center ${
-                          s.enabled
-                            ? 'bg-[var(--primary)] border-[var(--primary)]'
-                            : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
-                        }`}
+              (['ops', 'pet'] as const).map((persona) => {
+                const items = skills.filter((skill) => skill.path.startsWith('skills/' + persona + '/'));
+                if (!items.length) return null;
+                return (
+                  <section key={persona} className="space-y-3">
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">{persona === 'ops' ? '酷酷' : '抠抠'}</h3>
+                    {items.map((s) => (
+                      <div
+                        key={s.path}
+                        className="muse-card p-[var(--density-card-pad)] flex items-center justify-between gap-4"
                       >
-                        <span
-                          className={`block h-5 w-5 rounded-[var(--radius-pill)] shadow-sm transition-transform ${
-                            s.enabled
-                              ? 'translate-x-5.5 bg-[var(--primary-fg)]'
-                              : 'translate-x-0.5 bg-white'
-                          }`}
-                        />
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              ))
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[15px] font-bold text-[var(--text-primary)]">
+                              {describeVaultFile(s.path).title}
+                            </span>
+                            <span className="text-[11px] px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
+                              {s.mode === 'pet_social' ? '社媒技能（暂停）' : s.mode}
+                            </span>
+                            <span className="text-[11px] font-mono text-[var(--text-muted)] break-words [overflow-wrap:anywhere]">
+                              {s.name}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)] mt-1">{s.description}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void openDocument(s.path)}
+                            className="btn-secondary h-10 md:h-8 px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            查看指令
+                          </button>
+
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={s.enabled}
+                            aria-label={`切换技能 ${s.name}`}
+                            onClick={() => void handleToggleSkill(s)}
+                            className="btn-tactile min-h-[40px] px-1 inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <span
+                              className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition flex items-center ${
+                                s.enabled
+                                  ? 'bg-[var(--primary)] border-[var(--primary)]'
+                                  : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <span
+                                className={`block h-5 w-5 rounded-[var(--radius-pill)] shadow-sm transition-transform ${
+                                  s.enabled
+                                    ? 'translate-x-5.5 bg-[var(--primary-fg)]'
+                                    : 'translate-x-0.5 bg-white'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                );
+              })
             )}
           </div>
         )}
@@ -849,7 +802,7 @@ export function VaultPetView({
                   <span>
                     适用模式：
                     <strong className="text-[var(--text-primary)]">
-                      {parsedDoc.meta.mode === 'pet_social' ? '营业模式' : parsedDoc.meta.mode}
+                      {parsedDoc.meta.mode === 'pet_social' ? '陪伴聊天' : parsedDoc.meta.mode}
                     </strong>
                   </span>
                 )}
@@ -888,7 +841,9 @@ export function VaultPetView({
                 </div>
               ) : drawerMode === 'preview' ? (
                 <div className="px-6 py-5">
-                  <MarkdownBody content={parsedDoc.body} />
+                  {displayDrawerPath === 'memories/酷酷身份.md' && <PersonaPortrait persona="ops" />}
+                  {displayDrawerPath === 'memories/persona/抠抠身份.md' && <PersonaPortrait persona="pet" />}
+                  <MarkdownBody content={parsedDoc.body.replace(/^!\[[^\]]+定妆图\]\((?:\.\.\/)?portraits\/[^)]+\)\s*$/m, '')} />
                 </div>
               ) : (
                 <textarea

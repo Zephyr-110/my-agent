@@ -212,7 +212,7 @@ export function ChatMessageItem({
                     : petName ?? identity.name}
               </span>
               <span>·</span>
-              <span>营业模式</span>
+              <span>陪伴聊天</span>
             </div>
             <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
           </div>
@@ -233,7 +233,7 @@ export function ChatMessageItem({
         <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
           <span className="font-semibold text-[var(--text-secondary)]">{petName ?? identity.name}</span>
           <span>·</span>
-          <span>营业模式</span>
+          <span>陪伴聊天</span>
         </div>
 
         {persistedTools.length > 0 && (

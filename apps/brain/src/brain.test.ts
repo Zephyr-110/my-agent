@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UdsAction, UdsResponse } from '@my-agent/shared';
 import { HandClient, type HandClientLike, type HandCallOptions } from './adapters/hand-client.js';
 import { buildOAuth1Header } from './adapters/social.js';
@@ -331,8 +331,8 @@ describe('@my-agent/brain core architecture', () => {
     expect(mockHand.executedWithToken.length).toBe(1);
     expect(ctx.db.getTask(shellEnqueue.task_id)?.status).toBe('COMPLETED');
 
-    // 5. Dialogue-triggered promo roast -> L2 social_promo approval -> approve -> PUBLISHED
-    const promoRes = await ctx.app.request('/api/chat/sessions/sess_main/messages', {
+    // Chat stays in companion mode. The retained draft lifecycle still works when invoked directly.
+    const promoRes = await ctx.app.request('/api/chat/sessions/sess_pet/messages', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({ content: '帮我去发个广子吐槽我一下' }),
@@ -340,8 +340,12 @@ describe('@my-agent/brain core architecture', () => {
     expect(promoRes.status).toBe(202);
     await new Promise((r) => setTimeout(r, 40));
 
-    const promoPending = ctx.db.listApprovals('PENDING').find((a) => a.category === 'social_promo');
-    expect(promoPending).toBeTruthy();
+    expect(ctx.db.listApprovals('PENDING').some((a) => a.category === 'social_promo')).toBe(false);
+    expect(ctx.db.listSocialPosts()).toHaveLength(0);
+    const announcements = vi.spyOn(ctx.notify, 'send');
+    const { approval: promoPending } = await ctx.pet.draftPromoRoast({ userInstruction: '帮我去发个广子' });
+    expect(announcements).not.toHaveBeenCalled();
+    announcements.mockRestore();
 
     const approvePromo = await ctx.app.request(`/api/approvals/${promoPending!.id}/decide`, {
       method: 'POST',
@@ -589,11 +593,13 @@ describe('@my-agent/brain core architecture', () => {
     expect(failedTask?.same_error_count).toBe(3);
     expect(seenToolSets.main_ops).toContain('exec_shell');
 
-    // 3. Heartbeat periodic business tick auto-drafts daily pet slice when unused snippets exist
+    // The smoke release retains unused snippets without creating any scheduled draft.
     ctx.db.addPetSnippet({ sourceRef: 'test', content: '主机负载平稳，铲屎官刚写完 Passkey。' });
     const evening = new Date(2026, 11, 7, 20, 0, 0);
     const tick = await ctx.heartbeat.runPeriodicBusinessTick(evening);
-    expect(tick.petDrafted).toBe(true);
+    expect(tick.petDrafted).toBeUndefined();
+    expect(ctx.db.listSocialPosts()).toHaveLength(0);
+    expect(ctx.db.listPetSnippets(undefined, 20).find((s) => s.source_ref === 'test')?.is_used).toBe(false);
   });
 
   it('preserves completed & remaining tool calls when L3 approval pauses mid-turn', async () => {
@@ -1480,7 +1486,9 @@ describe('@my-agent/brain core architecture', () => {
     ctx.runtime.enqueueUserMessage({ sessionId: 'sess_main', content: '检查草稿' });
     await new Promise((r) => setTimeout(r, 80));
 
-    expect(seenTools.pet_social).toContain('list_pet_snippets');
+    expect(seenTools.pet_social).not.toContain('list_pet_snippets');
+    expect(seenTools.pet_social).not.toContain('draft_pet_daily');
+    expect(seenTools.pet_social).not.toContain('draft_pet_promo');
     expect(seenTools.pet_social).not.toContain('record_daily_note');
     expect(seenTools.pet_social).not.toContain('list_pet_drafts');
     expect(seenTools.pet_social).not.toContain('review_pet_draft');

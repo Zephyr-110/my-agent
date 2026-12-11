@@ -78,7 +78,7 @@ export function createBrainApp(
         return allowedOrigins.has(origin) ? origin : null;
       },
       credentials: true,
-      allowHeaders: ['Content-Type', 'Authorization', 'Range', 'X-File-Name'],
+      allowHeaders: ['Content-Type', 'Authorization', 'Range', 'X-File-Name', 'X-Agent-Device'],
       exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'Content-Disposition'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })

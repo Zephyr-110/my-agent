@@ -5,7 +5,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Inbox,
-  MessageSquare,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
@@ -17,7 +16,6 @@ import {
 } from '../lib/approvalSummary';
 import type { AppTheme } from '../lib/theme';
 import type { WsSubscribeFn } from '../lib/ws';
-import { PetLivingBriefCards } from './pet/PetLivingBriefCards';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
 const HEALTH_ALERT_THRESHOLD_PCT = 85;
@@ -33,8 +31,6 @@ interface OpsLivingPanelProps {
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: () => void;
   onJumpOpsHealth: () => void;
-  onJumpPetReviews: () => void;
-  onJumpPetSocial?: () => void;
   onStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
 }
 
@@ -73,7 +69,7 @@ function boundsEqual(
  * - Upper open stage exposes the root `<StateBackgroundPlayer />` nook + character unobstructed
  *   (measured via ResizeObserver so the single root video player aligns cleanly with zero reload).
  * - Lower compact dock surfaces the 3 high-signal summaries (pending approvals, host health,
- *   pending pet drafts) reusing Batch 6 APIs and navigation paths with zero new backend endpoints.
+ *   health alerts) reusing Batch 6 APIs and navigation paths with zero new backend endpoints.
  */
 export function OpsLivingPanel({
   persona = 'ops',
@@ -84,8 +80,6 @@ export function OpsLivingPanel({
   subscribeWs,
   onJumpApprovals,
   onJumpOpsHealth,
-  onJumpPetReviews,
-  onJumpPetSocial,
   onStageBoundsChange,
 }: OpsLivingPanelProps) {
   const isPet = persona === 'pet';
@@ -245,7 +239,7 @@ export function OpsLivingPanel({
 
   return (
     <aside
-      aria-label={isPet ? '抠抠的生活区与营业动态' : '酷酷的生活区与要紧事摘要'}
+      aria-label={isPet ? '抠抠的生活区' : '酷酷的生活区与要紧事摘要'}
       aria-hidden={collapsed || undefined}
       inert={collapsed || undefined}
       data-ops-living-panel="true"
@@ -282,14 +276,7 @@ export function OpsLivingPanel({
           collapsed ? 'opacity-0 translate-x-3' : 'opacity-100 translate-x-0'
         }`}
       >
-        {isPet ? (
-          <PetLivingBriefCards
-            approvalSummary={approvalSummary}
-            onJumpApprovals={onJumpApprovals}
-            onJumpPetReviews={onJumpPetReviews}
-            onJumpPetSocial={onJumpPetSocial ?? onJumpPetReviews}
-          />
-        ) : (
+        {!isPet && (
         <>
         <div
           data-ops-display-spot="brief-header"
@@ -424,24 +411,6 @@ export function OpsLivingPanel({
           <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
         </button>
 
-        {/* 3. Pet Draft Reviews */}
-        <button
-          type="button"
-          onClick={onJumpPetReviews}
-          data-press-surface="card"
-          className="btn-tactile w-full text-left rounded-[var(--radius-card)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',
-            backdropFilter: 'blur(10px)',
-            WebkitBackdropFilter: 'blur(10px)',
-          }}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <MessageSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-            <span className="text-xs font-semibold text-[var(--text-primary)]">宠物草稿审核</span>
-          </div>
-          <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-        </button>
         </>
         )}
       </div>

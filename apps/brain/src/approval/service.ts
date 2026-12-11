@@ -51,6 +51,7 @@ export class ApprovalService {
     suggestion?: string | null;
     payload: Record<string, unknown>;
     paramsSha256?: string | null;
+    announce?: boolean;
   }): Promise<ApprovalDto> {
     const approval = this.db.createApproval({
       taskId: input.taskId ?? null,
@@ -62,6 +63,7 @@ export class ApprovalService {
       payload: input.payload,
       paramsSha256: input.paramsSha256 ?? null,
     });
+    if (input.announce === false) return approval;
 
     const preview =
       typeof input.payload.command === 'string'

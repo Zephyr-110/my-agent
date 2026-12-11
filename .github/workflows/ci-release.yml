@@ -40,7 +40,7 @@ jobs:
             packages/shared/dist
             packages/shared/package.json
             deploy/scripts/install-brain-shared.sh
-            seeds/skills/ops-l3-etckeeper.md
+            seeds/skills/*.md
 
   build-rust-linux:
     name: Rust ops-hand Test & Static Linux Musl Build

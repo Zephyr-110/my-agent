@@ -1,7 +1,7 @@
-import type { PetDraftReviewDto, SessionDto, VaultFileEntry } from '@my-agent/shared';
+import type { SessionDto, VaultFileEntry } from '@my-agent/shared';
 import { describeVaultFile } from './vaultMeta.ts';
 
-export type SearchGroupKey = 'sessions' | 'memories' | 'drafts' | 'settings';
+export type SearchGroupKey = 'sessions' | 'memories' | 'settings';
 
 export interface GlobalSearchItem {
   id: string;
@@ -15,7 +15,6 @@ export interface GlobalSearchItem {
 export interface GlobalSearchResultGroups {
   sessions: GlobalSearchItem[];
   memories: GlobalSearchItem[];
-  drafts: GlobalSearchItem[];
   settings: GlobalSearchItem[];
   total: number;
 }
@@ -41,7 +40,7 @@ export const STATIC_SETTINGS_INDEX: readonly StaticSettingsIndexEntry[] = [
   {
     id: 'settings-routes',
     title: '角色路由',
-    subtitle: '设置 → 角色路由 · 为主对话、后台分身、记忆整理与营业模式分配模型',
+    subtitle: '设置 → 角色路由 · 为主对话、后台分身、记忆整理与陪伴聊天分配模型',
     badge: '设置',
     path: '/settings?section=routes',
     keywords: ['角色路由', '路由', '模型分配', '主对话', '视觉能力', '看图', 'routes'],
@@ -98,7 +97,7 @@ export const STATIC_SETTINGS_INDEX: readonly StaticSettingsIndexEntry[] = [
 function formatSessionKindLabel(kind: SessionDto['kind']): string {
   switch (kind) {
     case 'pet':
-      return '营业模式';
+      return '陪伴聊天';
     case 'main':
       return '主对话';
     case 'subagent':
@@ -106,17 +105,6 @@ function formatSessionKindLabel(kind: SessionDto['kind']): string {
     case 'heartbeat':
       return '巡检';
   }
-}
-
-function formatDraftHeading(draft: PetDraftReviewDto): string {
-  const platformLabel = draft.platform === 'douyin' ? '抖音' : 'X';
-  const typeLabel =
-    draft.post_type === 'promo'
-      ? '吐槽软广'
-      : draft.post_type === 'reply'
-        ? '评论回复'
-        : '日常日记';
-  return `${platformLabel} · ${typeLabel}`;
 }
 
 function makeExcerpt(raw: string, maxLen = 96): string {
@@ -143,11 +131,10 @@ export function buildGlobalSearchResults(input: {
   query: string;
   sessions: SessionDto[];
   vaultFiles: VaultFileEntry[];
-  pendingDrafts: PetDraftReviewDto[];
 }): GlobalSearchResultGroups {
   const tokens = getQueryTokens(input.query);
   if (tokens.length === 0) {
-    return { sessions: [], memories: [], drafts: [], settings: [], total: 0 };
+    return { sessions: [], memories: [], settings: [], total: 0 };
   }
 
   const sessions: GlobalSearchItem[] = [];
@@ -167,37 +154,16 @@ export function buildGlobalSearchResults(input: {
 
   const memories: GlobalSearchItem[] = [];
   for (const f of input.vaultFiles) {
-    if (f.kind !== 'file') continue;
+    if (f.kind !== 'file' || f.root !== 'memories' || !f.path.endsWith('.md')) continue;
     const meta = describeVaultFile(f.path);
     if (matchesAllTokens([meta.title, meta.tag, meta.desc, f.path], tokens)) {
-      const targetTab = f.root === 'skills' ? 'skills' : 'vault';
       memories.push({
         id: f.path,
         group: 'memories',
         title: meta.title,
         subtitle: `${meta.desc}（${f.path}）`,
         badge: meta.tag,
-        path: `/vault?tab=${targetTab}&file=${encodeURIComponent(f.path)}`,
-      });
-    }
-  }
-
-  const drafts: GlobalSearchItem[] = [];
-  for (const d of input.pendingDrafts) {
-    const heading = formatDraftHeading(d);
-    if (
-      matchesAllTokens(
-        [heading, d.content, d.post_id, d.boundary_flags.join(' '), '宠物草稿', '待审'],
-        tokens
-      )
-    ) {
-      drafts.push({
-        id: d.id,
-        group: 'drafts',
-        title: heading,
-        subtitle: makeExcerpt(d.content, 96),
-        badge: '待审草稿',
-        path: `/pet?tab=reviews&draft=${encodeURIComponent(d.post_id)}`,
+        path: `/vault?tab=vault&file=${encodeURIComponent(f.path)}`,
       });
     }
   }
@@ -216,8 +182,8 @@ export function buildGlobalSearchResults(input: {
     }
   }
 
-  const total = sessions.length + memories.length + drafts.length + settings.length;
-  return { sessions, memories, drafts, settings, total };
+  const total = sessions.length + memories.length + settings.length;
+  return { sessions, memories, settings, total };
 }
 
 export interface HighlightSegment {

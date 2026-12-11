@@ -936,7 +936,7 @@ export function ChatView({
       }
       showToast(
         kind === 'pet'
-          ? '正在和抠抠聊天（社媒营业 · 隔离主机权限）'
+          ? '正在和抠抠聊天'
           : '正在和酷酷聊天（运维主机 · 高危操作自动送审）'
       );
     },
@@ -1350,7 +1350,7 @@ export function ChatView({
                         <span className="font-semibold text-[var(--text-secondary)]">
                           {activeSession?.kind === 'subagent' ? '后台子代理' : petName ?? sessionIdentity.name}
                         </span>
-                        {!petName && <><span>·</span><span>{sessionPersona === 'pet' ? '营业模式' : '运维模式'}</span></>}
+                        {!petName && <><span>·</span><span>{sessionPersona === 'pet' ? '陪伴聊天' : '运维模式'}</span></>}
                       </div>
 
                       {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
@@ -1639,8 +1639,6 @@ export function ChatView({
             subscribeWs={subscribeWs}
             onJumpApprovals={() => onJumpApprovals?.()}
             onJumpOpsHealth={() => onNavigatePath('/ops#health')}
-            onJumpPetReviews={() => onNavigatePath('/pet?tab=reviews')}
-            onJumpPetSocial={() => onNavigatePath('/pet')}
             onStageBoundsChange={onOpsStageBoundsChange}
           />}
         </div>

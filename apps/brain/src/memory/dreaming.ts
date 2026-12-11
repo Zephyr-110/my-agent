@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import { OPS_HANDBOOK, OWNER_PROFILE, PROJECT_STATUS } from './ops-memory.js';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MemoryProseSnapshotDto } from '@my-agent/shared';
@@ -63,10 +64,10 @@ function collectProseSourceMaterial(vault: VaultManager): {
   dreamSummary: string;
   rawContext: string;
 } {
-  const userMd = safeRead(vault, 'USER.md');
+  const userMd = safeRead(vault, OWNER_PROFILE) || safeRead(vault, 'USER.md');
   const indexMd = safeRead(vault, 'INDEX.md');
   const dreamMd = safeRead(vault, DREAMING_LATEST_MEMORY_PATH);
-  const projectMd = safeRead(vault, 'projects/my-agent.md');
+  const projectMd = safeRead(vault, PROJECT_STATUS) || safeRead(vault, 'projects/my-agent.md');
 
   const extractBullets = (md: string, max: number): string[] =>
     md
@@ -106,7 +107,7 @@ function collectProseSourceMaterial(vault: VaultManager): {
   const dreamSummary = dreamSummaryMatch?.[1]?.trim() ?? '';
 
   const rawContext = [
-    userMd ? `## USER.md\n${userMd.slice(0, 2000)}` : '',
+    userMd ? `## 主人档案\n${userMd.slice(0, 2000)}` : '',
     dreamMd ? `## 最近整理\n${dreamMd.slice(0, 1200)}` : '',
     recentDailyParts.length > 0 ? `## 近期日记\n${recentDailyParts.join('\n\n')}` : '',
     indexMd ? `## 记忆索引\n${indexMd.slice(0, 1600)}` : '',
@@ -284,9 +285,9 @@ export async function runNightlyDreaming(params: {
           if (parsed.summary) summary = parsed.summary.trim();
           if (parsed.ops_note && parsed.ops_note.trim()) {
             opsNote = parsed.ops_note.trim();
-            const existing = safeRead(params.vault, 'ops/server-baseline.md');
+            const existing = safeRead(params.vault, OPS_HANDBOOK);
             params.vault.writeMemory(
-              'ops/server-baseline.md',
+              OPS_HANDBOOK,
               `${existing.trimEnd()}\n\n## Dreaming ${today}\n${opsNote}\n`
             );
           }

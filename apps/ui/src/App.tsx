@@ -20,7 +20,7 @@ import { TenantHome } from './components/pet/TenantHome';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
 import { api } from './lib/api';
-import { summarizePendingApprovals } from './lib/approvalSummary';
+import { isPetSocialApproval, summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
   advanceHorizontalSwipe,
@@ -59,7 +59,6 @@ import {
   type ConsoleSection,
   type OpsAnchor,
   parseDeepLink,
-  type PetSubTab,
   type SettingsSection,
   syncBrowserPath,
   type TabKey,
@@ -117,9 +116,6 @@ function OwnerApp({
   const [historyApprovalId, setHistoryApprovalId] = useState<string | null>(
     initialRoute.tab === 'console' ? initialRoute.approvalId : null
   );
-  const [focusPetDraftId, setFocusPetDraftId] = useState<string | null>(
-    initialRoute.petDraftId ?? null
-  );
   const [opsAnchorReq, setOpsAnchorReq] = useState<{
     anchor: OpsAnchor | null;
     nonce: number;
@@ -141,7 +137,6 @@ function OwnerApp({
   // Dual persona mode state (persisted across reloads; never auto-routed by content)
   const [activeChatSessionId, setActiveChatSessionId] = useState(initialRoute.sessionId ?? '');
   const [chatMode, setChatMode] = useState<'main' | 'pet'>(() => getStoredChatPersonaMode());
-  const [petSubTab, setPetSubTab] = useState<PetSubTab>(initialRoute.petSubTab ?? 'social');
   const [lastPersonaTheme, setLastPersonaTheme] = useState<AppTheme>(() =>
     initialRoute.tab === 'console'
       ? 'ops'
@@ -168,8 +163,6 @@ function OwnerApp({
 
   const [petBgId, setPetBgId] = useState<PetBackgroundId>(() => getStoredPetBackgroundId());
   const [opsBgMode, setOpsBgMode] = useState<OpsBackgroundMode>(() => getStoredOpsBgMode());
-  const [petDraftingActive, setPetDraftingActive] = useState(false);
-  const [petHappySeq, setPetHappySeq] = useState(0);
   const [opsStageBounds, setOpsStageBounds] = useState<StateBackgroundStageBounds | null>(null);
 
   // Real-event turn state machine & persona-split approval summary (zero client-side fake timers)
@@ -468,7 +461,8 @@ function OwnerApp({
   const handleWsEvent = useCallback(
     (event: WsServerEvent) => {
       // Ignore heartbeat pong & passive ops metrics for idle/sleeping clock
-      if (event.type === 'pong' || event.type === 'ops.metrics') {
+      if (event.type === 'pong' || event.type === 'ops.metrics' || event.type === 'pet.draft_submitted' ||
+          (event.type === 'approval.created' && isPetSocialApproval(event.payload))) {
         return;
       }
 
@@ -496,8 +490,8 @@ function OwnerApp({
   useEffect(() => subscribe(handleWsEvent), [subscribe, handleWsEvent]);
   const petBgSignals = usePetBackgroundSignals({
     authed: true, turnState, isSleeping, chatMode, sessions,
-    pendingPetApprovalCount: approvalSummary.petCount, petDraftingActive,
-    petHappyTriggerCount: petHappySeq, subscribeWs: subscribe,
+    pendingPetApprovalCount: 0, petDraftingActive: false,
+    petHappyTriggerCount: 0, subscribeWs: subscribe,
   });
 
   const petState: PetAvatarState = deriveAvatarState(turnState, {
@@ -582,13 +576,12 @@ function OwnerApp({
             consoleSection: next === 'console' ? nextConsoleSec : undefined,
             settingsSection:
               next === 'console' && nextConsoleSec === 'settings' ? settingsSection : undefined,
-            petSubTab: next === 'pet' ? petSubTab : undefined,
           }),
           'replace'
         );
       }
     },
-    [chatMode, consoleSection, petSubTab, settingsSection]
+    [chatMode, consoleSection, settingsSection]
   );
 
   const navigateConsole = useCallback(
@@ -614,11 +607,6 @@ function OwnerApp({
     },
     [settingsSection]
   );
-
-  const handlePetSubTabChange = useCallback((nextSub: PetSubTab) => {
-    setPetSubTab(nextSub);
-    syncBrowserPath(buildCanonicalPath({ tab: 'pet', petSubTab: nextSub }), 'replace');
-  }, []);
 
   const handleSettingsSectionChange = useCallback((nextSection: SettingsSection) => {
     setSettingsSection(nextSection);
@@ -689,7 +677,7 @@ function OwnerApp({
       }
       showGlobalNotice(
         kind === 'pet'
-          ? '正在和抠抠聊天（社媒营业 · 隔离主机权限）'
+          ? '正在和抠抠聊天'
           : '正在和酷酷聊天（运维主机 · 高危操作自动送审）'
       );
     },
@@ -699,7 +687,6 @@ function OwnerApp({
   const applyParsedDeepLink = useCallback(
     (parsed: ReturnType<typeof parseDeepLink>, syncCanonical: boolean) => {
       if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
-      if (parsed.petSubTab) setPetSubTab(parsed.petSubTab);
       if (parsed.consoleSection) setConsoleSection(parsed.consoleSection);
       const targetSession = resolveSessionTarget(sessions, parsed.sessionId);
       if (targetSession) {
@@ -725,7 +712,6 @@ function OwnerApp({
       } else if (parsed.tab === 'console' && parsed.approvalId) {
         setHistoryApprovalId(parsed.approvalId);
       }
-      setFocusPetDraftId(parsed.petDraftId ?? null);
       if (syncCanonical) {
         syncBrowserPath(
           parsed.redirectPath ??
@@ -734,7 +720,6 @@ function OwnerApp({
               consoleSection: parsed.consoleSection,
               approvalId: parsed.approvalId,
               settingsSection: parsed.settingsSection,
-              petSubTab: parsed.petSubTab,
             }),
           'replace'
         );
@@ -955,9 +940,8 @@ function OwnerApp({
                     navigateConsole('approvals', approvalId ?? null);
                   }}
                   onNavigatePath={handleInternalPath}
-                  onApprovalDecided={(info) => {
+                  onApprovalDecided={() => {
                     setApprovalSignal((n) => n + 1);
-                    if (info?.decision === 'approve' && info.deliverer === 'pet') setPetHappySeq((n) => n + 1);
                     void refreshPendingCount();
                   }}
                 />
@@ -979,21 +963,9 @@ function OwnerApp({
                 <div data-surface="panel" className="relative h-full">
                   <PetView
                     isActive={tab === 'pet'}
-                    activeSubTab={petSubTab}
-                    onSubTabChange={(sub) => {
-                      setFocusPetDraftId(null);
-                      handlePetSubTabChange(sub);
-                    }}
-                    focusDraftId={focusPetDraftId}
                     petBgId={petBgId}
                     onMissingPetBg={handleMissingPetBackground}
                     subscribeWs={subscribe}
-                    onApprovalCreated={() => {
-                      setApprovalSignal((n) => n + 1);
-                      void refreshPendingCount();
-                    }}
-                    onDraftingChange={setPetDraftingActive}
-                    onPetDraftApproved={() => setPetHappySeq((n) => n + 1)}
                     onNavigateSettingsAppearance={() =>
                       handleInternalPath('/settings?section=appearance')
                     }
@@ -1036,7 +1008,6 @@ function OwnerApp({
                   opsFocusAnchor={opsAnchorReq.anchor}
                   opsFocusAnchorNonce={opsAnchorReq.nonce}
                   backupSignal={backupSignal}
-                  onJumpPetReviews={() => handleInternalPath('/pet?tab=reviews')}
                   approvalSignal={approvalSignal}
                   historyApprovalId={historyApprovalId}
                   onApprovalsChanged={() => void refreshPendingCount()}

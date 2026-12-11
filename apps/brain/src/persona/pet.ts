@@ -8,9 +8,6 @@ import type {
 import type { LlmRouter } from '../adapters/llm.js';
 import type { SkillRegistry } from './skills.js';
 
-const PROMO_INTENT_REGEX =
-  /(发个广子|发广子|打个广告|宣传一下|接单软广|帮我宣传|吐槽我.*广|发条广|发.*接单|write.*promo|post.*promo)/i;
-
 /**
  * Isolated Electronic Pet Persona & Social Drafting Pipeline.
  *
@@ -28,8 +25,15 @@ export class PetPersonaService {
     private readonly identityPrompt: () => string = () => '',
   ) {}
 
-  isPromoIntent(text: string): boolean {
-    return PROMO_INTENT_REGEX.test(text);
+  buildCompanionSystemPrompt(): string {
+    const skills = this.skills.getEnabledSkillsForPersona('pet')
+      .filter(({ mode }) => mode === 'pet')
+      .map(({ body }) => body);
+    return [
+      this.identityPrompt(),
+      '这一轮是私下的陪伴聊天。专心回应眼前的人和话题，尊重私人信息。',
+      ...skills,
+    ].filter(Boolean).join('\n\n---\n\n');
   }
 
   buildPetSystemPrompt(): string {
@@ -42,7 +46,7 @@ export class PetPersonaService {
             .join('\n')
         : '（脱敏素材池暂无新切片）';
 
-    const enabledSkills = this.skills.getEnabledSkillsForPersona('pet');
+    const enabledSkills = this.skills.getEnabledSkillsForPersona('pet').filter(({ mode }) => mode === 'pet_social');
     const skillsSection =
       enabledSkills.length > 0
         ? enabledSkills

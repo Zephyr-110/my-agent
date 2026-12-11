@@ -11,7 +11,10 @@ const EXPECTED_OPS_SEED_FILES = [
   'ops-release-rollout.md',
 ];
 
-const EXPECTED_PET_SKILL_FILES = ['pet-daily-vibe.md', 'pet-promo-roast.md'];
+const OPS_POLICY_FILES = ['ops-actions-and-voice.md', 'ops-health-report.md',
+  'ops-memory-management.md', 'ops-work-order.md'];
+const PET_COMPANION_FILES = ['koukou-voice.md', 'pet-gentle-companion.md'];
+const PET_SOCIAL_FILES = ['pet-daily-vibe.md', 'pet-promo-roast.md'];
 
 describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting startup seeding', () => {
   const cleanups: Array<() => void> = [];
@@ -51,9 +54,9 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
       expect(rootMdFiles).toEqual([]);
 
       const opsFiles = fs.readdirSync(opsSkillsDir).sort();
-      const petFiles = fs.readdirSync(petSkillsDir).sort();
-      expect(opsFiles).toEqual(EXPECTED_OPS_SEED_FILES);
-      expect(petFiles).toEqual(EXPECTED_PET_SKILL_FILES);
+      const petFiles = fs.readdirSync(petSkillsDir).filter((file) => file.endsWith('.md')).sort();
+      expect(opsFiles).toEqual([...EXPECTED_OPS_SEED_FILES, ...OPS_POLICY_FILES].sort());
+      expect(petFiles).toEqual([...PET_COMPANION_FILES, ...PET_SOCIAL_FILES].sort());
 
       for (const expectedFile of EXPECTED_OPS_SEED_FILES) {
         const content = fs.readFileSync(path.join(opsSkillsDir, expectedFile), 'utf8');
@@ -68,22 +71,25 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
       const vibeRaw = fs.readFileSync(path.join(petSkillsDir, 'pet-daily-vibe.md'), 'utf8');
       expect(vibeRaw).toContain('# 宠物日常切片写作指令');
       expect(vibeRaw).toContain('mode: pet_social');
+      expect(vibeRaw).toContain('enabled: false');
       const promoRaw = fs.readFileSync(path.join(petSkillsDir, 'pet-promo-roast.md'), 'utf8');
       expect(promoRaw).toContain('# 宣传兼吐槽主人软广指令');
       expect(promoRaw).toContain('mode: pet_social');
+      expect(promoRaw).toContain('enabled: false');
 
       // SkillRegistry persona isolation
       const opsSkills = boot1.skills.getEnabledSkillsForPersona('ops');
       const petSkills = boot1.skills.getEnabledSkillsForPersona('pet');
-      expect(opsSkills.map((s) => s.file_name).sort()).toEqual(EXPECTED_OPS_SEED_FILES);
+      expect(opsSkills.map((s) => s.file_name).sort()).toEqual(opsFiles);
       expect(opsSkills.every((s) => s.path.startsWith('skills/ops/'))).toBe(true);
-      expect(petSkills.map((s) => s.file_name).sort()).toEqual(EXPECTED_PET_SKILL_FILES);
+      expect(petSkills.map((s) => s.file_name).sort()).toEqual(PET_COMPANION_FILES);
       expect(petSkills.every((s) => s.path.startsWith('skills/pet/'))).toBe(true);
 
       // Pet prompt sees ONLY pet skills, NEVER ops runbook names
-      const petPrompt = boot1.pet.buildPetSystemPrompt();
-      expect(petPrompt).toContain('pet-daily-vibe');
-      expect(petPrompt).toContain('pet-promo-roast');
+      const petPrompt = boot1.pet.buildCompanionSystemPrompt();
+      expect(petPrompt).toContain('## koukou-voice');
+      expect(petPrompt).not.toContain('pet-daily-vibe');
+      expect(petPrompt).not.toContain('pet-promo-roast');
       expect(petPrompt).not.toContain('ops-hand-connectivity');
       expect(petPrompt).not.toContain('ops-release-rollout');
       expect(petPrompt).not.toContain('ops-l3-etckeeper');
@@ -156,7 +162,7 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
       expect(fs.existsSync(path.join(activeSkillsDir, 'pet-daily-vibe.md'))).toBe(false);
       expect(fs.existsSync(path.join(activeSkillsDir, 'ops-hand-connectivity.md'))).toBe(false);
       expect(fs.readFileSync(path.join(activeSkillsDir, 'pet', 'pet-daily-vibe.md'), 'utf8')).toBe(
-        customPet
+        customPet.replace('enabled: true', 'enabled: false')
       );
       expect(
         fs.readFileSync(path.join(activeSkillsDir, 'ops', 'ops-hand-connectivity.md'), 'utf8')

@@ -1,10 +1,33 @@
 import type { Hono } from 'hono';
+import fs from 'node:fs';
 import { PatchSkillBodySchema, PutVaultFileBodySchema } from '@my-agent/shared';
 import { getOrCreateAboutYouProseSnapshot } from '../../memory/dreaming.js';
+import { PERSONA_PORTRAITS } from '../../memory/persona-identity.js';
 import { OWNER_ID } from '../../tenants/layout.js';
 import { readRequestJson, type TenantAppDeps } from '../auth-helpers.js';
 
 export function registerVaultRoutes(app: Hono, deps: TenantAppDeps): void {
+  app.get('/api/vault/portrait/:persona', (c) => {
+    const persona = c.req.param('persona');
+    if (deps.userId !== OWNER_ID || (persona !== 'ops' && persona !== 'pet')) {
+      return c.notFound();
+    }
+    try {
+      const { absPath } = deps.vault.resolveVaultPath(`memories/${PERSONA_PORTRAITS[persona]}`);
+      const png = fs.readFileSync(absPath);
+      if (!png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+        return c.notFound();
+      }
+      return c.body(new Uint8Array(png), 200, {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+    } catch {
+      return c.notFound();
+    }
+  });
+
   // --- 2.4c Read-Only "About You" Prose Memory Snapshot (never writes back to Vault) ---
   app.get('/api/memory/prose', async (c) => {
     try {

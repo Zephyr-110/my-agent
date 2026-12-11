@@ -4,12 +4,11 @@ import {
   BookOpen,
   Loader2,
   MessageCircle,
-  MessageSquare,
   Search,
   Sliders,
   X,
 } from 'lucide-react';
-import type { PetDraftReviewDto, SessionDto, VaultFileEntry } from '@my-agent/shared';
+import type { SessionDto, VaultFileEntry } from '@my-agent/shared';
 import { api } from '../lib/api';
 import {
   buildGlobalSearchResults,
@@ -55,7 +54,6 @@ const GROUP_META: Record<
 > = {
   sessions: { label: '会话', icon: MessageCircle },
   memories: { label: '记忆', icon: BookOpen },
-  drafts: { label: '宠物草稿', icon: MessageSquare },
   settings: { label: '设置与功能分区', icon: Sliders },
 };
 
@@ -71,11 +69,10 @@ export function GlobalSearchOverlay({
   const [loading, setLoading] = useState(false);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [vaultFiles, setVaultFiles] = useState<VaultFileEntry[]>([]);
-  const [pendingDrafts, setPendingDrafts] = useState<PetDraftReviewDto[]>([]);
   const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch all 3 dynamic client-side sources via existing list APIs whenever search opens
+  // Fetch the session and memory lists via existing list APIs whenever search opens
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -88,16 +85,14 @@ export function GlobalSearchOverlay({
     Promise.all([
       api.listSessions().catch(() => [] as SessionDto[]),
       api.listVaultFiles().catch(() => ({ files: [] as VaultFileEntry[], skills: [] })),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => [] as PetDraftReviewDto[]),
     ])
-      .then(([sessionList, vaultData, draftList]) => {
+      .then(([sessionList, vaultData]) => {
         if (cancelled) return;
         setSessions(sessionList);
         if (sessionList.length > 0) {
           onSessionsLoaded?.(sessionList);
         }
-        setVaultFiles(vaultData.files.filter((f) => f.kind === 'file'));
-        setPendingDrafts(draftList);
+        setVaultFiles(vaultData.files.filter((f) => f.kind === 'file' && f.root === 'memories' && f.path.endsWith('.md')));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -152,9 +147,8 @@ export function GlobalSearchOverlay({
         query,
         sessions,
         vaultFiles,
-        pendingDrafts,
       }),
-    [query, sessions, vaultFiles, pendingDrafts]
+    [query, sessions, vaultFiles]
   );
 
   const presence = useAnimatedPresence(open, 220);
@@ -195,12 +189,6 @@ export function GlobalSearchOverlay({
       path: '/vault?tab=vault',
     },
     {
-      key: 'drafts',
-      title: '宠物草稿',
-      desc: '查看待审宠物草稿与脱敏关口',
-      path: '/pet?tab=reviews',
-    },
-    {
       key: 'settings',
       title: '设置分区',
       desc: '模型凭证、角色路由、外观与安全设备',
@@ -212,7 +200,6 @@ export function GlobalSearchOverlay({
   const groupedOrder: Array<{ key: SearchGroupKey; items: GlobalSearchItem[] }> = [
     { key: 'sessions', items: results.sessions },
     { key: 'memories', items: results.memories },
-    { key: 'drafts', items: results.drafts },
     { key: 'settings', items: results.settings },
   ];
 
@@ -242,7 +229,7 @@ export function GlobalSearchOverlay({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索会话标题、记忆档案、待审草稿、备份或背景设置…"
+            placeholder="搜索会话标题、记忆档案、备份或背景设置…"
             aria-label="搜索关键词"
             autoComplete="off"
             enterKeyHint="search"
@@ -283,7 +270,7 @@ export function GlobalSearchOverlay({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                    直达四类入口
+                    直达分类入口
                   </span>
                   {loading && (
                     <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
@@ -350,7 +337,7 @@ export function GlobalSearchOverlay({
               <div className="muse-card p-6 space-y-3">
                 <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--primary)]" />
-                  <span>正在检索会话、记忆与草稿…</span>
+                  <span>正在检索会话与记忆…</span>
                 </div>
                 <div className="skeleton h-10 w-full rounded-[var(--radius-control)]" />
                 <div className="skeleton h-10 w-5/6 rounded-[var(--radius-control)]" />
@@ -359,7 +346,7 @@ export function GlobalSearchOverlay({
               <div className="muse-card px-6 py-12 text-center space-y-3">
                 <div className="text-base font-bold text-[var(--text-primary)]">没有找到</div>
                 <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
-                  没有找到与「{trimmedQuery}」匹配的会话、记忆档案、待审宠物草稿或设置分区。请尝试更换关键词，或清空后从四类入口直达。
+                  没有找到与「{trimmedQuery}」匹配的会话、记忆档案或设置分区。请尝试更换关键词，或清空后从四类入口直达。
                 </p>
                 <div className="pt-1">
                   <button

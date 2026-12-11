@@ -13,6 +13,7 @@ import { VaultManager } from '../memory/vault.js';
 import { PET_DAILY_MIN_HOUR } from '../persona/pet-daily-job.js';
 import { defaultPetProfile, formatPetProfile, type PetProfile } from '../persona/pet-profile.js';
 import { SkillRegistry } from '../persona/skills.js';
+import { seedPetSkills } from '../persona/seed-pet-skills.js';
 import { createBaseTools } from '../runtime/base-tools.js';
 import { RuntimeEngine } from '../runtime/engine.js';
 import { HeartbeatScheduler } from '../runtime/heartbeat.js';
@@ -44,6 +45,7 @@ export function createPetRuntime(
     vault.ensureInitialized();
     if (!db.getSession('sess_pet')) db.createSession({ id: 'sess_pet', kind: 'pet', title: '电子宠物' });
     const skills = new SkillRegistry(config.skillsDir);
+    seedPetSkills(vault.petSkillsDir);
     const quota = new TokenQuota(db, userId);
     const llm = new LlmRouter(modelDb, config, quota, false);
     const wsHub = new WsHub();
@@ -61,7 +63,7 @@ export function createPetRuntime(
     ));
     const systemPrompt = () => {
       const profile = db.getAppSetting<PetProfile>('pet_profile')?.value ?? defaultPetProfile(false);
-      const activeSkills = skills.getEnabledSkillsForPersona('pet').map(
+      const activeSkills = skills.getEnabledSkillsForPersona('pet').filter(({ mode }) => mode === 'pet').map(
         ({ name, description, body }) => `### Skill: ${name}\n${description}\n\n${body}`
       );
       return [formatPetProfile(profile), vault.assembleMemoryPrompt({ petMode: false }), ...activeSkills]

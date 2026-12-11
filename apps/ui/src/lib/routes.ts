@@ -1,8 +1,7 @@
 export type TabKey = 'home' | 'pet' | 'console' | 'memory';
 export type ConsoleSection = 'ops' | 'approvals' | 'vault' | 'skills' | 'backup' | 'settings';
 export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security' | 'users';
-export type PetSubTab = 'social' | 'reviews' | 'appearance';
-export type OpsAnchor = 'health' | 'snapshots' | 'audit';
+export type OpsAnchor = 'health' | 'snapshots';
 export type ParsedVaultSubTab = 'vault' | 'skills' | 'backup';
 
 export interface ParsedDeepLink {
@@ -12,8 +11,6 @@ export interface ParsedDeepLink {
   /** True when `/approvals/:id` directly targets a foreground submission card with zero animation */
   instantApproval?: boolean;
   settingsSection?: SettingsSection;
-  petSubTab?: PetSubTab;
-  petDraftId?: string | null;
   vaultSubTab?: ParsedVaultSubTab;
   vaultFilePath?: string | null;
   opsAnchor?: OpsAnchor;
@@ -53,18 +50,11 @@ function parseConsoleSection(raw: string | null | undefined): ConsoleSection | u
     : undefined;
 }
 
-function parsePetSubTab(raw: string | null | undefined): PetSubTab | undefined {
-  if (!raw) return undefined;
-  if (raw === 'social') return 'social';
-  if (raw === 'reviews' || raw === 'drafts') return 'reviews';
-  if (raw === 'appearance' || raw === 'background') return 'appearance';
-  return undefined;
-}
-
 function parseOpsAnchor(raw: string | null | undefined): OpsAnchor | undefined {
   if (!raw) return undefined;
   const cleaned = raw.replace(/^#/, '');
-  if (cleaned === 'health' || cleaned === 'snapshots' || cleaned === 'audit') {
+  if (cleaned === 'audit') return 'health';
+  if (cleaned === 'health' || cleaned === 'snapshots') {
     return cleaned;
   }
   return undefined;
@@ -119,16 +109,8 @@ export function parseDeepLink(
     return { tab: 'console', consoleSection: 'approvals', approvalId: null };
   }
 
-  // Koukou entry route: /pet, /pet/:sub, /pet?tab=...&draft=...
   if (pathname === '/pet' || pathname.startsWith('/pet/')) {
-    const seg = pathname.slice('/pet'.length).replace(/^\/+/, '').split('/')[0];
-    const petSubTab =
-      parsePetSubTab(seg) ??
-      parsePetSubTab(params.get('tab')) ??
-      parsePetSubTab(params.get('section')) ??
-      'social';
-    const petDraftId = params.get('draft') || null;
-    return { tab: 'pet', approvalId: null, petSubTab, petDraftId };
+    return { tab: 'pet', approvalId: null, ...(rawPath !== '/pet' ? { redirectPath: '/pet' } : {}) };
   }
 
   // Vault / Skills / Backup routes -> Console Screen (legacy /vault/pet still redirects to /pet)
@@ -141,7 +123,6 @@ export function parseDeepLink(
       return {
         tab: 'pet',
         approvalId: null,
-        petSubTab: 'social',
         redirectPath: '/pet',
       };
     }
@@ -195,7 +176,6 @@ export function buildCanonicalPath(input: {
   consoleSection?: ConsoleSection;
   approvalId?: string | null;
   settingsSection?: SettingsSection;
-  petSubTab?: PetSubTab;
   vaultSubTab?: ParsedVaultSubTab;
 }): string {
   switch (input.tab) {
@@ -204,9 +184,7 @@ export function buildCanonicalPath(input: {
         ? `/approvals/${encodeURIComponent(input.approvalId)}`
         : '/';
     case 'pet':
-      return input.petSubTab && input.petSubTab !== 'social'
-        ? `/pet?tab=${input.petSubTab}`
-        : '/pet';
+      return '/pet';
     case 'memory':
       return '/memory';
     case 'console': {

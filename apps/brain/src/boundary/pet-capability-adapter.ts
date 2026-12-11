@@ -75,6 +75,7 @@ export class PetCapabilityAdapter implements PetCapabilityPort {
       summary: input.summary ?? null,
       suggestion: input.suggestion ?? null,
       payload: input.payload,
+      announce: false,
     });
   }
 

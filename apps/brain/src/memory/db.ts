@@ -61,6 +61,7 @@ const AUTH_SESSION_COLUMNS = `
   user_id      TEXT NOT NULL,
   token_hash   TEXT NOT NULL UNIQUE,
   label        TEXT NOT NULL,
+  device_fingerprint TEXT,
   auth_method  TEXT NOT NULL CHECK (auth_method IN ('master_token', 'passkey', 'password')),
   created_at   INTEGER NOT NULL,
   last_used_at INTEGER NOT NULL,
@@ -296,6 +297,11 @@ export class AgentDatabase {
     this.migrateRoleRoutesVisionColumn();
     this.migrateApprovalsSuggestionColumns();
     this.migrateAuthSessionsUserBinding();
+    const authColumns = this.sqlite.pragma('table_info(auth_sessions)') as Array<{ name: string }>;
+    if (!authColumns.some(({ name }) => name === 'device_fingerprint')) {
+      this.sqlite.exec('ALTER TABLE auth_sessions ADD COLUMN device_fingerprint TEXT');
+    }
+    this.deleteExpiredAuthSessions();
   }
 
   private migrateAuthSessionsUserBinding(): void {
@@ -304,7 +310,7 @@ export class AgentDatabase {
     this.sqlite.transaction(() => {
       this.sqlite.exec(`
         CREATE TABLE auth_sessions_new (${AUTH_SESSION_COLUMNS});
-        INSERT INTO auth_sessions_new
+        INSERT INTO auth_sessions_new (id, user_id, token_hash, label, auth_method, created_at, last_used_at, expires_at)
         SELECT id, 'owner', token_hash, label, auth_method, created_at, last_used_at, expires_at
         FROM auth_sessions;
         DROP TABLE auth_sessions;
@@ -1589,16 +1595,18 @@ export class AgentDatabase {
     label: string;
     authMethod: AuthMethod;
     ttlMs: number;
+    deviceFingerprint?: string;
   }): AuthSessionMetadata {
     const id = makeId('auth');
     const now = nowMs();
     const expiresAt = now + input.ttlMs;
     this.sqlite
       .prepare(
-        `INSERT INTO auth_sessions (id, user_id, token_hash, label, auth_method, created_at, last_used_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO auth_sessions (id, user_id, token_hash, label, auth_method, created_at, last_used_at, expires_at, device_fingerprint)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, input.userId, input.tokenHash, input.label, input.authMethod, now, now, expiresAt);
+      .run(id, input.userId, input.tokenHash, input.label, input.authMethod, now, now, expiresAt,
+        input.deviceFingerprint ?? null);
     return {
       id,
       label: input.label,
@@ -1622,19 +1630,42 @@ export class AgentDatabase {
     return row;
   }
 
-  listAuthSessions(userId: string): AuthSessionMetadata[] {
-    const now = nowMs();
-    this.sqlite.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
-    return this.sqlite
-      .prepare(
-        `SELECT id, label, auth_method, created_at, last_used_at, expires_at
-         FROM auth_sessions WHERE user_id = ? ORDER BY last_used_at DESC`
-      )
-      .all(userId) as AuthSessionMetadata[];
+  private deleteExpiredAuthSessions(): void {
+    this.sqlite.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(nowMs());
+  }
+
+  // Rows predating first-party device IDs have only a browser label and login method.
+  private authDeviceGroupsSql = `
+    SELECT *, rowid AS session_rowid, CASE
+      WHEN device_fingerprint IS NOT NULL THEN 'device:' || device_fingerprint
+      WHEN label = 'Unknown Client' THEN 'session:' || id
+      ELSE 'legacy:' || auth_method || ':' || label
+    END AS device_key
+    FROM auth_sessions WHERE user_id = ?
+  `;
+
+  listAuthSessions(userId: string, currentId: string | null): Array<AuthSessionMetadata & { is_current: boolean }> {
+    this.deleteExpiredAuthSessions();
+    const rows = this.sqlite.prepare(
+      `WITH devices AS (${this.authDeviceGroupsSql}),
+        ranked AS (
+          SELECT *, row_number() OVER (PARTITION BY device_key ORDER BY last_used_at DESC, created_at DESC, session_rowid DESC) AS position,
+            max(CASE WHEN id = ? THEN 1 ELSE 0 END) OVER (PARTITION BY device_key) AS is_current
+          FROM devices
+        )
+        SELECT id, label, auth_method, created_at, last_used_at, expires_at, is_current
+        FROM ranked WHERE position = 1 ORDER BY last_used_at DESC, created_at DESC, session_rowid DESC`
+    ).all(userId, currentId) as Array<AuthSessionMetadata & { is_current: number }>;
+    return rows.map(({ is_current, ...row }) => ({ ...row, is_current: Boolean(is_current) }));
   }
 
   revokeAuthSession(id: string, userId: string): boolean {
-    const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE id = ? AND user_id = ?').run(id, userId);
+    const res = this.sqlite.prepare(
+      `WITH devices AS (${this.authDeviceGroupsSql})
+       DELETE FROM auth_sessions WHERE id IN (
+         SELECT id FROM devices WHERE device_key = (SELECT device_key FROM devices WHERE id = ?)
+       )`
+    ).run(userId, id);
     return res.changes > 0;
   }
 

@@ -3,6 +3,9 @@ import { z } from 'zod';
 import type { LlmRouter } from '../adapters/llm.js';
 import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
 import type { AgentDatabase } from '../memory/db.js';
+import { searchOpsMemory } from '../memory/memory-search.js';
+import { MAIN_MEMORY_PATH, OPS_HANDBOOK, PROJECT_STATUS, MEMORY_ARCHIVE } from '../memory/ops-memory.js';
+import { PET_IDENTITY_PATH } from '../memory/persona-identity.js';
 import { type VaultManager, extractIndexEntry } from '../memory/vault.js';
 import { DEFAULT_SUBAGENT_MAX_STEPS } from './engine.js';
 import type { RegisteredTool } from './tool-registry.js';
@@ -28,14 +31,14 @@ export function createBaseTools(deps: {
             ? 'Read a markdown file from your private memory vault.'
             : isPetMode
               ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
-              : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md) or an Ops skill runbook from skills/ops/ (e.g., skills/ops/ops-hand-connectivity.md).',
+              : `Read a markdown file from memories/ (e.g., ${OPS_HANDBOOK}, ${PROJECT_STATUS}) or an Ops skill runbook from skills/ops/.`,
           inputSchema: z.object({
             path: z
               .string()
               .describe(
                 deps.privatePet
                   ? 'Relative path under your memories directory'
-                  : 'Relative path under memories/ (or skills/ops/ for ops mode), e.g. ops/server-baseline.md or skills/ops/ops-hand-connectivity.md'
+                  : 'Relative path under memories/ (or skills/ops/ for ops mode)'
               ),
           }),
         }),
@@ -45,9 +48,27 @@ export function createBaseTools(deps: {
           const content = deps.vault.readVaultFile(rawPath, { petMode: false });
           return { path: rawPath, content };
         }
+        if (!isPetMode) {
+          const rel = deps.vault.resolveVaultPath(`memories/${rawPath.replace(/^memories\//, '')}`).relPath;
+          if (rel === PET_IDENTITY_PATH || rel === 'PET_SOUL.md' || rel === `${MEMORY_ARCHIVE}PET_SOUL.md`) {
+            throw new Error('This identity belongs to the pet persona');
+          }
+        }
         const content = deps.vault.readMemory(rawPath, { petMode: isPetMode && !deps.privatePet });
         return { path: input.path, content };
       },
+    },
+    {
+      name: 'memory_search',
+      scope: 'ops',
+      buildDefinition: () => tool({
+        description: '搜索酷酷的主记忆、主题档案和日记。对已记录事实不确定时先检索，更新前先查找已有条目。用空格连接多个关键词。',
+        inputSchema: z.object({
+          query: z.string().trim().min(1).max(240),
+          limit: z.number().int().min(1).max(20).optional(),
+        }),
+      }),
+      execute: async (input) => searchOpsMemory(deps.vault, String(input.query), Number(input.limit ?? 8)),
     },
     {
       name: 'write_memory',
@@ -63,10 +84,15 @@ export function createBaseTools(deps: {
       execute: async (input) => {
         const relPath = String(input.path);
         const content = String(input.content);
+        const cleanRel = deps.vault.resolveVaultPath(
+          `memories/${relPath.replace(/\\/g, '/').replace(/^memories\//, '')}`,
+        ).relPath;
+        if (!deps.privatePet && cleanRel === PET_IDENTITY_PATH) {
+          throw new Error('This identity belongs to the pet persona');
+        }
         deps.vault.writeMemory(relPath, content, { petMode: false });
 
         // If Ops writes a daily log file, route its latest bullet entry through the Sanitization Gate
-        const cleanRel = relPath.replace(/^memories\//, '').replace(/\\/g, '/');
         if (cleanRel.startsWith('daily/') && deps.enableDailySanitizeFeed) {
           const lastBullet = content
             .split(/\r?\n/)
@@ -87,7 +113,7 @@ export function createBaseTools(deps: {
             }
           }
         }
-        const indexed = cleanRel !== 'INDEX.md';
+        const indexed = cleanRel !== 'INDEX.md' && (deps.privatePet || cleanRel !== MAIN_MEMORY_PATH);
         return {
           ok: true,
           path: relPath,

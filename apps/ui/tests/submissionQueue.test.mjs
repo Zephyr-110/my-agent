@@ -77,7 +77,7 @@ test('parseDeepLink maps legacy and Cut 1 IA routes cleanly without 404s', () =>
   assert.equal(parseDeepLink('/memory').tab, 'memory');
   assert.equal(parseDeepLink('/ops#audit').tab, 'console');
   assert.equal(parseDeepLink('/ops#audit').consoleSection, 'ops');
-  assert.equal(parseDeepLink('/ops#audit').opsAnchor, 'audit');
+  assert.equal(parseDeepLink('/ops#audit').opsAnchor, 'health');
   assert.equal(parseDeepLink('/vault?tab=skills').tab, 'console');
   assert.equal(parseDeepLink('/vault?tab=skills').consoleSection, 'skills');
   assert.equal(parseDeepLink('/settings/appearance').tab, 'console');
@@ -85,4 +85,5 @@ test('parseDeepLink maps legacy and Cut 1 IA routes cleanly without 404s', () =>
   assert.equal(parseDeepLink('/settings/appearance').settingsSection, 'appearance');
   assert.equal(parseDeepLink('/vault/pet').tab, 'pet');
   assert.equal(parseDeepLink('/vault/pet').redirectPath, '/pet');
+  assert.equal(parseDeepLink('/pet?tab=reviews&draft=old-post').redirectPath, '/pet');
 });

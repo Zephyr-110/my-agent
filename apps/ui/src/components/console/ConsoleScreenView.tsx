@@ -35,7 +35,6 @@ interface ConsoleScreenViewProps {
   opsFocusAnchor: OpsAnchor | null;
   opsFocusAnchorNonce: number;
   backupSignal: number;
-  onJumpPetReviews: () => void;
   // ApprovalsView props
   approvalSignal: number;
   historyApprovalId: string | null;
@@ -85,7 +84,6 @@ export function ConsoleScreenView({
   opsFocusAnchor,
   opsFocusAnchorNonce,
   backupSignal,
-  onJumpPetReviews,
   approvalSignal,
   historyApprovalId,
   onApprovalsChanged,
@@ -150,7 +148,6 @@ export function ConsoleScreenView({
               sendWs={sendWs}
               backupSignal={backupSignal}
               onJumpApprovals={() => onSectionChange('approvals')}
-              onJumpPetReviews={onJumpPetReviews}
               onJumpVaultBackup={() => onSectionChange('backup')}
             />
           </div>

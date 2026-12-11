@@ -185,10 +185,7 @@ export function registerProtectedAuthRoutes(app: Hono<AuthEnv>, deps: BrainAppDe
   // --- Per-Device Auth Session Management (Single-Device Revocation) ---
   app.get('/api/auth/sessions', (c) => {
     const { userId, sessionId } = c.get('principal');
-    const sessions = deps.db.listAuthSessions(userId).map((s) => ({
-      ...s,
-      is_current: s.id === sessionId,
-    }));
+    const sessions = deps.db.listAuthSessions(userId, sessionId);
     return c.json({ ok: true, data: sessions });
   });
 

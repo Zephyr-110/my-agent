@@ -39,7 +39,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
       <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
         {petName ? '和你的猫咪打个招呼，聊聊今天发生了什么。' : isOps
           ? '可以直接聊天排障、巡检或执行运维任务，高危操作会自动送审确认。'
-          : '当前处于隔离营业模式，只读人设与接单名片，绝不碰主机配置。'}
+          : '聊聊今天发生了什么，或者一起放空一会儿。'}
       </p>
       <div className="flex flex-wrap justify-center gap-2 mt-5">
         {isOps ? (
@@ -71,10 +71,10 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
         ) : (
           <button
             type="button"
-            onClick={() => onQuickSend(petName ? '你好，今天过得怎么样？' : '帮我去发个广子吐槽我一下')}
+            onClick={() => onQuickSend('你好，今天过得怎么样？')}
             className="btn-secondary px-4 py-2 text-xs cursor-pointer"
           >
-            {petName ? '打个招呼' : '写一条吐槽软广'}
+            打个招呼
           </button>
         )}
       </div>

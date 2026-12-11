@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { VaultFileEntry } from '@my-agent/shared';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
+import {
+  MAIN_MEMORY_PATH, MEMORY_ARCHIVE, OPS_HANDBOOK, migrateOpsMemory, refreshMainMemory,
+} from './ops-memory.js';
+import { OPS_IDENTITY_PATH, seedPersonaIdentity } from './persona-identity.js';
 
 const INDEX_MAX_LINES = 200;
 export const INDEX_AUTO_SECTION_HEADING = '## 自动登记（write_memory）';
@@ -281,7 +285,7 @@ const DEFAULT_PET_SKILLS: Record<string, string> = {
 name: pet-daily-vibe
 description: 将脱敏后的主机日常切片写成有活人感的电子宠物动态
 mode: pet_social
-enabled: true
+enabled: false
 ---
 
 # 宠物日常切片写作指令
@@ -295,7 +299,7 @@ enabled: true
 name: pet-promo-roast
 description: 对话触发式「宣传兼吐槽主人」接单软广写作技能
 mode: pet_social
-enabled: true
+enabled: false
 ---
 
 # 宣传兼吐槽主人软广指令
@@ -335,6 +339,7 @@ export class VaultManager {
   }
 
   ensureInitialized(): void {
+    seedPersonaIdentity(this.memoriesDir, this.privatePet);
     if (this.privatePet) {
       fs.mkdirSync(path.join(this.memoriesDir, 'daily'), { recursive: true });
       fs.mkdirSync(this.petSkillsDir, { recursive: true });
@@ -354,11 +359,13 @@ export class VaultManager {
 
     for (const [rel, content] of Object.entries(DEFAULT_MEMORY_FILES)) {
       const full = path.join(this.memoriesDir, rel);
-      if (!fs.existsSync(full)) {
+      if (!fs.existsSync(full) && !fs.existsSync(path.join(this.memoriesDir, MEMORY_ARCHIVE, rel))) {
         fs.mkdirSync(path.dirname(full), { recursive: true });
         fs.writeFileSync(full, content, 'utf8');
       }
     }
+    migrateOpsMemory(this.memoriesDir);
+    this.refreshMainMemory();
 
     // One-time non-overwriting migration of legacy flat skills/*.md into skills/{ops,pet}/
     this.migrateLegacyFlatSkills();
@@ -421,7 +428,9 @@ export class VaultManager {
 
     const baseDir = path.resolve(root === 'memories' ? this.memoriesDir : this.skillsDir);
     const absPath = path.resolve(baseDir, relPath);
-    if (absPath !== baseDir && !absPath.startsWith(baseDir + path.sep)) {
+    const canonicalRel = path.relative(baseDir, absPath);
+    if (!canonicalRel || canonicalRel === '..' || canonicalRel.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(canonicalRel) || relPath.split('/').includes('..')) {
       throw new Error('Path traversal rejected');
     }
     if (this.privatePet && root === 'skills' &&
@@ -429,7 +438,20 @@ export class VaultManager {
       throw new Error('Only pet skills are available');
     }
 
-    return { root, relPath, absPath };
+    // Both existing files and new writes must stay within the physical vault.
+    let existing = absPath;
+    while (existing !== baseDir && !fs.existsSync(existing)) {
+      if (fs.lstatSync(existing, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new Error('Vault symlinks are forbidden');
+      }
+      existing = path.dirname(existing);
+    }
+    const rootStat = fs.lstatSync(baseDir, { throwIfNoEntry: false });
+    if (rootStat?.isSymbolicLink() || (rootStat &&
+        path.relative(fs.realpathSync(baseDir), fs.realpathSync(existing)) !== path.relative(baseDir, existing))) {
+      throw new Error('Vault symlinks are forbidden');
+    }
+    return { root, relPath: canonicalRel.split(path.sep).join('/'), absPath };
   }
 
   private assertNotPetForbidden(relMemoryPath: string, isPetMode: boolean): void {
@@ -466,6 +488,10 @@ export class VaultManager {
       this.assertNotPetForbidden(relPath, Boolean(opts.petMode));
     }
     if (!fs.existsSync(absPath)) {
+      if (root === 'memories' && !this.privatePet && !opts.petMode && !relPath.startsWith(MEMORY_ARCHIVE)) {
+        const archived = this.resolveVaultPath(`memories/${MEMORY_ARCHIVE}${relPath}`).absPath;
+        if (fs.existsSync(archived)) return fs.readFileSync(archived, 'utf8');
+      }
       throw new Error(`Vault file not found: ${vaultPath}`);
     }
     return fs.readFileSync(absPath, 'utf8');
@@ -479,6 +505,11 @@ export class VaultManager {
     const { root, relPath, absPath } = this.resolveVaultPath(vaultPath);
     if (root === 'memories') {
       this.assertNotPetForbidden(relPath, Boolean(opts.petMode));
+      if (!this.privatePet && relPath.startsWith('归档/')) throw new Error('Archived memory is read-only');
+      if (!this.privatePet && relPath === MAIN_MEMORY_PATH) {
+        this.refreshMainMemory(content);
+        return;
+      }
       if (relPath === 'INDEX.md') {
         const lines = content.split(/\r?\n/);
         if (lines.length > INDEX_MAX_LINES) {
@@ -492,7 +523,12 @@ export class VaultManager {
     // Automatically keep INDEX.md in sync whenever any memory file is created/updated
     if (root === 'memories' && relPath !== 'INDEX.md') {
       this.upsertIndexEntry(relPath, content);
+      if (!this.privatePet) this.refreshMainMemory();
     }
+  }
+
+  private refreshMainMemory(next?: string): string {
+    return refreshMainMemory(this.memoriesDir, (rel, content) => extractIndexEntry(rel, content).line, next);
   }
 
   private upsertIndexEntry(relPath: string, content: string): string {
@@ -550,12 +586,12 @@ export class VaultManager {
   }
 
   readMemory(relPath: string, opts: { petMode?: boolean } = {}): string {
-    const clean = relPath.replace(/^memories\//, '');
+    const clean = relPath.replace(/\\/g, '/').replace(/^memories\//, '');
     return this.readVaultFile(`memories/${clean}`, opts);
   }
 
   writeMemory(relPath: string, content: string, opts: { petMode?: boolean } = {}): void {
-    const clean = relPath.replace(/^memories\//, '');
+    const clean = relPath.replace(/\\/g, '/').replace(/^memories\//, '');
     this.writeVaultFile(`memories/${clean}`, content, opts);
   }
 
@@ -563,7 +599,7 @@ export class VaultManager {
     const rel = `daily/${dateStr}.md`;
     const abs = path.join(this.memoriesDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const header = fs.existsSync(abs) ? '' : `# Daily Log ${dateStr}\n\n`;
+    const header = fs.existsSync(abs) ? '' : `# ${dateStr} 日记\n\n`;
     const stamped = `- [${new Date().toISOString()}] ${entry.trim()}\n`;
     fs.appendFileSync(abs, `${header}${stamped}`, 'utf8');
     return `memories/${rel}`;
@@ -576,14 +612,14 @@ export class VaultManager {
       const entries = fs.readdirSync(base, { withFileTypes: true });
       entries.sort((a, b) => a.name.localeCompare(b.name));
       for (const entry of entries) {
-        if (entry.name === '.git') continue;
+        if (entry.name.startsWith('.') || (!prefix && root === 'memories' && entry.name === '归档')) continue;
         const abs = path.join(base, entry.name);
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
         const vaultPath = `${root}/${rel}`;
         if (entry.isDirectory()) {
           out.push({ path: vaultPath, name: entry.name, kind: 'dir', root });
           walk(abs, root, rel);
-        } else {
+        } else if (entry.isFile()) {
           const stat = fs.statSync(abs);
           out.push({
             path: vaultPath,
@@ -639,7 +675,9 @@ export class VaultManager {
     // 2. Fallback: latest `## Dreaming YYYY-MM-DD` section appended to ops/server-baseline.md
     if (!rawBody) {
       try {
-        const baselineRaw = this.readMemory('ops/server-baseline.md', { petMode: false });
+        const baselineRaw = [OPS_HANDBOOK, 'ops/server-baseline.md'].map((rel) => {
+          try { return this.readMemory(rel); } catch { return ''; }
+        }).join('\n');
         const lines = baselineRaw.split(/\r?\n/);
         let lastDate: string | null = null;
         let lastBodyLines: string[] = [];
@@ -704,12 +742,7 @@ export class VaultManager {
   }
 
   /**
-   * Builds L1 fixed prompt context + L2 today/yesterday daily logs + bounded L4 Dreaming summary (Ops only).
-   *
-   * IRON RULE (Group 4):
-   * When `petMode` is true, ONLY public-layer files (`PET_SOUL.md`, `public-memory.md`,
-   * `persona/voice-notes.md`, `profile/freelance-card.md`) are loaded.
-   * Raw `USER.md`, `SOUL.md`, `HEARTBEAT.md`, `INDEX.md`, `daily/*.md`, and L4 Dreaming summaries are NEVER injected.
+   * Legacy public context is used only by the retained social drafting service.
    */
   assembleMemoryPrompt(opts: { petMode: boolean; dreamingSummaryMaxChars?: number }): string {
     const sections: string[] = [];
@@ -740,31 +773,20 @@ export class VaultManager {
       return sections.join('\n\n---\n\n');
     }
 
-    const soul = readSafe('SOUL.md');
-    if (soul) sections.push(soul);
-
-    const user = readSafe('USER.md');
-    if (user) sections.push(user);
-
-    const index = readSafe('INDEX.md');
-    if (index) {
-      const cappedIndex = index.split(/\r?\n/).slice(0, INDEX_MAX_LINES).join('\n');
-      sections.push(`## L1 Vault Index\n${cappedIndex}`);
-    }
-
-    const heartbeat = readSafe('HEARTBEAT.md');
-    if (heartbeat) sections.push(heartbeat);
+    const identity = this.privatePet ? null : readSafe(OPS_IDENTITY_PATH);
+    if (identity) sections.push(identity);
+    if (!this.privatePet) sections.push(this.refreshMainMemory());
 
     const today = readSafe(`daily/${todayDateString()}.md`);
-    if (today) sections.push(`## L2 Today Daily Log (${todayDateString()})\n${today}`);
+    if (today) sections.push(`## L2 Today Daily Log (${todayDateString()})\n${today.slice(-1500)}`);
 
     const yesterday = readSafe(`daily/${yesterdayDateString()}.md`);
     if (yesterday) {
-      sections.push(`## L2 Yesterday Daily Log (${yesterdayDateString()})\n${yesterday}`);
+      sections.push(`## L2 Yesterday Daily Log (${yesterdayDateString()})\n${yesterday.slice(-1500)}`);
     }
 
     const dreamingCap = opts.dreamingSummaryMaxChars ?? L4_DREAMING_SUMMARY_MAX_CHARS;
-    const dreaming = this.readLatestDreamingSummary(dreamingCap);
+    const dreaming = this.privatePet ? null : this.readLatestDreamingSummary(dreamingCap);
     if (dreaming) {
       const label = dreaming.date
         ? `## L4 Latest Dreaming Summary (${dreaming.date} · ${dreaming.sourcePath})`
@@ -801,7 +823,7 @@ export class VaultManager {
     }
 
     const files = this.listVaultFiles()
-      .filter((f) => f.root === 'memories' && f.kind === 'file' && f.path !== 'memories/INDEX.md')
+      .filter((f) => f.root === 'memories' && f.kind === 'file' && f.path.endsWith('.md') && f.path !== 'memories/INDEX.md')
       .map((f) => f.path.slice('memories/'.length));
 
     const autoLines: string[] = [];

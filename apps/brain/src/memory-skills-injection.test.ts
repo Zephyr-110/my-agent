@@ -63,11 +63,11 @@ describe('Prescription 1: write_memory INDEX auto-registration & Ops skills cata
 
     // Updating a curated file must NOT overwrite its human-crafted summary in the top section
     const origIndex = ctx.vault.readMemory('INDEX.md');
-    expect(origIndex).toContain('`ops/server-baseline.md` — 2C4G Linux VPS 架构基线与关键服务目录');
-    ctx.vault.writeMemory('ops/server-baseline.md', '# 随便改个新标题\n\n补充一条新内容。\n');
+    expect(origIndex).toContain('`运维手册.md` — 运维手册');
+    ctx.vault.writeMemory('运维手册.md', '# 随便改个新标题\n\n补充一条新内容。\n');
     const afterCuratedWrite = ctx.vault.readMemory('INDEX.md');
     expect(afterCuratedWrite).toContain(
-      '`ops/server-baseline.md` — 2C4G Linux VPS 架构基线与关键服务目录'
+      '`运维手册.md` — 运维手册'
     );
     expect(afterCuratedWrite).not.toContain('随便改个新标题');
 
@@ -137,7 +137,7 @@ describe('Prescription 1: write_memory INDEX auto-registration & Ops skills cata
 
     // rebuildIndex() must ALSO preserve curated section untouched while keeping auto entries
     const rebuilt = ctx.vault.rebuildIndex();
-    expect(rebuilt).toContain('`ops/server-baseline.md` — 2C4G Linux VPS 架构基线与关键服务目录');
+    expect(rebuilt).toContain('`运维手册.md` — 运维手册');
     expect(rebuilt).toContain('`ops/redis-oom-postmortem.md` — Redis OOM 复盘笔记：');
 
     // Turn 2: next user turn sees the new memory directly in L1 Vault Index without calling any tool

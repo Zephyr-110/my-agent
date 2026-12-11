@@ -192,7 +192,7 @@ const ROLES: Array<{
   {
     role: 'pet_social',
     title: '抠抠日常与评论回复',
-    desc: '营业模式下的社媒文案、吐槽软广与评论互动',
+    desc: '抠抠的陪伴聊天',
     icon: Sparkles,
   },
 ];
@@ -1302,7 +1302,7 @@ export function SettingsView({
                   <div className="relative z-10 space-y-2.5 max-w-md mx-auto">
                     <div className="flex justify-end">
                       <div className="rounded-3xl rounded-br-lg bg-[#FBEAE7] border border-[#F1CCC6] px-3.5 py-2 text-xs text-[#241B15]">
-                        抠抠，帮我把今天的新功能写条小红书风动态~
+                        抠抠，陪我聊聊今天做的新功能。
                       </div>
                     </div>
                     <div className="flex justify-start">
@@ -1508,7 +1508,7 @@ export function SettingsView({
                   已登录设备（{loading ? '…' : authSessions.length}）
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  每台设备使用独立登录凭据，发现陌生设备可随时将其退出
+                  每台设备显示最近活跃的登录，退出设备会结束它的全部会话
                 </p>
               </div>
 
@@ -1545,7 +1545,7 @@ export function SettingsView({
                                 <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                   {[
                                     formatRelativeTime(s.last_used_at),
-                                    s.auth_method === 'passkey' ? 'Passkey 登录' : '主口令登录',
+                                    { passkey: 'Passkey 登录', master_token: '主口令登录', password: '密码登录' }[s.auth_method],
                                   ]
                                     .filter(Boolean)
                                     .map((part, idx) => (
