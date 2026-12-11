@@ -144,7 +144,7 @@ async function requestResponse<T, Meta extends object = object>(
 
   const json = (await resp.json().catch(() => null)) as (ApiResponse<T> & Meta) | null;
   if (!resp.ok || !json || !json.ok) {
-    if (resp.status === 401 && !publicAuthPaths.has(path)) expireSession(token, base);
+    if (resp.status === 401 && !init.signal?.aborted && !publicAuthPaths.has(path)) expireSession(token, base);
     const msg =
       json && !json.ok ? `${json.error.code}: ${json.error.message}` : `HTTP ${resp.status}`;
     throw new ApiError(resp.status, json && !json.ok ? json.error.code : undefined, msg);
@@ -197,8 +197,8 @@ export const api = {
     if (token === getStoredToken() && base === getStoredBaseUrl()) setStoredToken('');
   },
 
-  me(): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
-    return request('/api/auth/me');
+  me(signal?: AbortSignal): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
+    return request('/api/auth/me', { signal });
   },
 
   register(credentials: { username: string; password: string; invite_code: string }) {

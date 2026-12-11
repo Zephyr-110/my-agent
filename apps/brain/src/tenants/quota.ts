@@ -1,21 +1,21 @@
 import type { LanguageModelUsage } from 'ai';
 import type { AgentDatabase } from '../memory/db.js';
+import { OWNER_ID } from './layout.js';
 
 export const TOKEN_QUOTA_CODE = 'MONTHLY_TOKEN_LIMIT_EXCEEDED';
 
 export class TokenQuotaError extends Error {
-  constructor(period: string, limit: number) {
-    super(`Monthly token limit of ${limit} reached for ${period} (UTC)`);
+  constructor() {
+    super('Model calls are paused for this account');
   }
 }
 
-/** One metered provider call at a time per account, so queued calls see settled usage. */
 export class TokenQuota {
   private queue = Promise.resolve();
 
   constructor(
     private readonly db: AgentDatabase,
-    private readonly defaultLimit: number,
+    private readonly userId: string,
   ) {
     db.sqlite.exec(`
       CREATE TABLE IF NOT EXISTS monthly_token_usage (
@@ -26,19 +26,22 @@ export class TokenQuota {
   }
 
   setLimit(limit: number): void {
-    this.db.setAppSetting('monthly_token_limit', limit);
+    this.db.setAppSetting('monthly_token_limit', limit === 0 ? 0 : Number.MAX_SAFE_INTEGER);
+  }
+
+  private isPaused(): boolean {
+    return this.userId !== OWNER_ID && this.db.getAppSetting<number>('monthly_token_limit')?.value === 0;
   }
 
   status(month = new Date().toISOString().slice(0, 7)) {
-    const limit = this.db.getAppSetting<number>('monthly_token_limit')?.value ?? this.defaultLimit;
+    const limit = this.isPaused() ? 0 : Number.MAX_SAFE_INTEGER;
     const row = this.db.sqlite.prepare('SELECT tokens FROM monthly_token_usage WHERE month = ?')
       .get(month) as { tokens: number } | undefined;
     return { month, limit, used_tokens: row?.tokens ?? 0 };
   }
 
-  assertAvailable(month?: string): void {
-    const status = this.status(month);
-    if (status.used_tokens >= status.limit) throw new TokenQuotaError(status.month, status.limit);
+  assertAvailable(): void {
+    if (this.isPaused()) throw new TokenQuotaError();
   }
 
   async run<T>(call: (record: (usage: LanguageModelUsage) => void) => Promise<T>): Promise<T> {
@@ -48,7 +51,7 @@ export class TokenQuota {
     await previous;
     try {
       const month = new Date().toISOString().slice(0, 7);
-      this.assertAvailable(month);
+      this.assertAvailable();
       return await call((usage) => {
         const reported = usage.raw?.total_tokens ?? usage.raw?.totalTokenCount ?? usage.raw?.totalTokens;
         const tokens = typeof reported === 'number' ? reported

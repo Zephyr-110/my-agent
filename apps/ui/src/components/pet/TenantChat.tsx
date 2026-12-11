@@ -83,7 +83,7 @@ export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogou
         opsSurfaceContext="chat-full" opsStageBounds={null}
       />
       <aside
-        id="pet-account-sidebar" aria-label="账号与额度"
+        id="pet-account-sidebar" aria-label="账号与用量"
         className={`${sidebarOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-30 w-56 flex-col border-r border-[var(--border)] app-sidebar-surface p-4 md:relative md:z-10 md:flex md:shrink-0`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -93,14 +93,14 @@ export function TenantChat({ profile, onLogout }: { profile: PetProfile; onLogou
           </div>
           <button type="button" className="btn-icon md:hidden!" onClick={() => setSidebarOpen(false)} aria-label="关闭账号侧栏"><X className="h-5 w-5" /></button>
         </div>
-        <section aria-label="本月聊天额度" className="mt-8 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
-          <h2 className="font-medium">本月聊天额度</h2>
+        <section aria-label="本月聊天用量" className="mt-8 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
+          <h2 className="font-medium">本月聊天用量</h2>
           {quota && <>
-            <p className="tabular-nums text-[var(--text-secondary)]">{tokenNumber.format(quota.used_tokens)} / {tokenNumber.format(quota.limit)} token</p>
-            <p className="text-xs text-[var(--text-muted)]">{quota.month} · UTC 月度{quota.limit === 0 ? ' · 已暂停' : ''}</p>
+            <p className="tabular-nums text-[var(--text-secondary)]">{tokenNumber.format(quota.used_tokens)} token</p>
+            <p className="text-xs text-[var(--text-muted)]">{quota.month} · UTC 月度 · {quota.limit === 0 ? '已暂停' : '不限额'}</p>
           </>}
-          {quotaError ? <button type="button" className="btn-secondary px-3 py-1 text-xs" onClick={refreshQuota}>额度加载失败，重试</button>
-            : !quota && <p className="text-xs text-[var(--text-secondary)]">正在读取额度…</p>}
+          {quotaError ? <button type="button" className="btn-secondary px-3 py-1 text-xs" onClick={refreshQuota}>用量加载失败，重试</button>
+            : !quota && <p className="text-xs text-[var(--text-secondary)]">正在读取用量…</p>}
         </section>
         <button type="button" onClick={onLogout} className="btn-secondary mt-auto inline-flex items-center gap-2 self-start px-3 py-2 text-sm"><LogOut className="h-4 w-4" />退出登录</button>
       </aside>

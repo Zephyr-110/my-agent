@@ -24,7 +24,7 @@ export interface ManagedUser {
 }
 
 export const SESSION_EXPIRED_MESSAGE = '登录会话已失效，请重新登录。';
-export const MONTHLY_QUOTA_MESSAGE = '本月聊天额度已用完，请联系管理员调整额度，或等到下月重置。';
+export const MONTHLY_QUOTA_MESSAGE = '当前账号的模型调用已暂停，请联系管理员。';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -45,9 +45,4 @@ export function accountLoginError(error: unknown, registering: boolean): string 
     if (error.status === 400) return '请检查用户名、密码和邀请码的格式。';
   }
   return registering ? '注册失败，请检查连接后重试。' : '登录失败，请检查连接后重试。';
-}
-
-export function parseMonthlyLimit(value: string): number | null {
-  const limit = Number(value);
-  return /^\d+$/.test(value) && Number.isSafeInteger(limit) ? limit : null;
 }

@@ -1,6 +1,6 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { type ManagedUser, parseMonthlyLimit } from '../../lib/tenant';
+import type { ManagedUser } from '../../lib/tenant';
 import { CopyButton } from '../CopyButton';
 
 const tokenNumber = new Intl.NumberFormat('zh-CN');
@@ -57,7 +57,7 @@ export function UserManagement() {
 
       <section className="muse-card space-y-3 p-[var(--density-card-pad)]" aria-labelledby="user-list-heading">
         <h2 id="user-list-heading" className="font-semibold">用户列表</h2>
-        <p className="text-sm text-[var(--text-secondary)]">额度按 UTC 月度计算，设为 0 可暂停账号的模型调用。</p>
+        <p className="text-sm text-[var(--text-secondary)]">账号默认不限额，Token 用量按 UTC 月份统计。管理员可以暂停或恢复普通账号的模型调用。</p>
         {listError ? (
           <div className="flex items-center gap-3 text-sm">
             <p role="alert">用户列表加载失败。</p>
@@ -73,23 +73,22 @@ export function UserManagement() {
 
 function UserQuotaRow({ user }: { user: ManagedUser }) {
   const [quota, setQuota] = useState(user.quota);
-  const [input, setInput] = useState(String(user.quota.limit));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ error: boolean; message: string } | null>(null);
-  const limit = parseMonthlyLimit(input);
+  const owner = user.id === 'owner';
+  const paused = quota.limit === 0;
+  const action = paused ? '恢复调用' : '暂停调用';
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (saving || limit === null || limit === quota.limit) return;
+  async function toggleCalls() {
+    if (saving) return;
     setSaving(true);
     setStatus(null);
     try {
-      const saved = await api.updateUserQuota(user.username, limit);
+      const saved = await api.updateUserQuota(user.username, paused ? Number.MAX_SAFE_INTEGER : 0);
       setQuota(saved);
-      setInput(String(saved.limit));
-      setStatus({ error: false, message: '额度已保存。' });
+      setStatus({ error: false, message: saved.limit === 0 ? '模型调用已暂停。' : '模型调用已恢复。' });
     } catch {
-      setStatus({ error: true, message: '保存额度失败，请重试。' });
+      setStatus({ error: true, message: `${action}失败，请重试。` });
     } finally {
       setSaving(false);
     }
@@ -97,24 +96,17 @@ function UserQuotaRow({ user }: { user: ManagedUser }) {
 
   return (
     <li className="py-3">
-      <form onSubmit={save} className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="break-all font-medium">{user.username}</p>
-          <p className="mt-1 text-xs tabular-nums text-[var(--text-secondary)]">已用 {tokenNumber.format(quota.used_tokens)} / {tokenNumber.format(quota.limit)} token</p>
+          <p className="mt-1 text-xs tabular-nums text-[var(--text-secondary)]">本月已用 {tokenNumber.format(quota.used_tokens)} token · {paused ? '已暂停' : '不限额'}</p>
         </div>
-        <div className="flex items-end gap-2">
-          <label className="grid gap-1 text-xs text-[var(--text-secondary)]">
-            月度额度
-            <input
-              aria-label={`${user.username} 的月度额度`} aria-invalid={limit === null} inputMode="numeric" value={input} disabled={saving}
-              onChange={(event) => { setInput(event.target.value); setStatus(null); }}
-              className="w-32 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-2 font-mono text-sm text-[var(--text-primary)]"
-            />
-          </label>
-          <button type="submit" disabled={saving || limit === null || limit === quota.limit} className="btn-secondary px-3 py-2 text-sm">{saving ? '保存中…' : '保存额度'}</button>
-        </div>
-      </form>
-      {limit === null && <p className="mt-1 text-xs text-[var(--warning)]">请输入有效的非负整数。</p>}
+        {!owner && (
+          <button type="button" disabled={saving} onClick={() => void toggleCalls()} aria-label={`${action}（${user.username}）`} className="btn-secondary px-3 py-2 text-sm">
+            {saving ? '保存中…' : action}
+          </button>
+        )}
+      </div>
       {status && <p role={status.error ? 'alert' : 'status'} className="mt-1 text-xs text-[var(--text-secondary)]">{status.message}</p>}
     </li>
   );

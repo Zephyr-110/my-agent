@@ -33,4 +33,4 @@
 
 定时任务的新建请求包含 `title`、`prompt`、`schedule_kind`，可选 `enabled`。支持 `daily_at`（`hour`、可选 `minute`）、`every_n_hours`（`hours`）以及 `once`（`run_at` 或 `delay_minutes`）。普通账号的每日宠物任务有当日聊天时可生成私人日记，社交草稿和发布功能归 owner。
 
-管理员需为普通账号配置 `pet_social` 模型路由。新账号默认每 UTC 月 100,000 token，可用 `DEFAULT_MONTHLY_TOKEN_LIMIT` 修改。根据提供商回传的 usage 计量。单次请求可能跨过上限，达到上限后新的聊天请求返回 HTTP 429 和 `MONTHLY_TOKEN_LIMIT_EXCEEDED`。
+管理员需为普通账号配置 `pet_social` 模型路由。根据提供商回传的 usage 按 UTC 月份统计用量。启用的账号（包括 owner）在 API 中以 `Number.MAX_SAFE_INTEGER` 表示不限额。管理员可将普通账号的 `monthly_token_limit` 设为 0 暂停模型调用，或设为任意正整数恢复调用。暂停期间，聊天请求返回 HTTP 429 和 `MONTHLY_TOKEN_LIMIT_EXCEEDED`。

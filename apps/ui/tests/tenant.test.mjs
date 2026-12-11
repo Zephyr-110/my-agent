@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { api, getStoredToken, setStoredToken, subscribeSessionExpiry } from '../src/lib/api.ts';
 import { buildCanonicalPath, parseDeepLink } from '../src/lib/routes.ts';
-import { accountLoginError, ApiError, MONTHLY_QUOTA_MESSAGE, parseMonthlyLimit } from '../src/lib/tenant.ts';
+import { accountLoginError, ApiError } from '../src/lib/tenant.ts';
 
 test('invite registration distinguishes invalid codes and existing usernames', () => {
   assert.match(accountLoginError(new ApiError(400, 'INVALID_INVITE', 'Invalid invite'), true), /邀请码.*过期/);
@@ -10,17 +10,9 @@ test('invite registration distinguishes invalid codes and existing usernames', (
   assert.match(accountLoginError(new ApiError(401, 'UNAUTHORIZED', 'Invalid credentials'), false), /用户名或密码错误/);
 });
 
-test('quota failures use local wording without treating unrelated 429s as exhausted monthly quota', () => {
-  assert.equal(new ApiError(429, 'MONTHLY_TOKEN_LIMIT_EXCEEDED', 'quota').message, MONTHLY_QUOTA_MESSAGE);
+test('paused accounts use local wording while unrelated 429s keep the server message', () => {
+  assert.match(new ApiError(429, 'MONTHLY_TOKEN_LIMIT_EXCEEDED', 'quota').message, /已暂停/);
   assert.equal(new ApiError(429, 'RATE_LIMITED', 'rate limited').message, 'rate limited');
-});
-
-test('owner quota edits accept zero and safe integers only', () => {
-  assert.equal(parseMonthlyLimit('0'), 0);
-  assert.equal(parseMonthlyLimit('100000'), 100000);
-  for (const invalid of ['', ' ', '-1', '+1', '1.0', '1e4', '9007199254740992']) {
-    assert.equal(parseMonthlyLimit(invalid), null, invalid);
-  }
 });
 
 test('owner user management round-trips through the settings deep link', () => {
@@ -78,6 +70,13 @@ test('invite signup uses its new session for adoption and a failed password logi
   setStoredToken('new-session');
   releaseStaleRequest(unauthorized());
   await assert.rejects(staleRequest, { status: 401 });
+  assert.equal(getStoredToken(), 'new-session');
+  assert.equal(expired, 0);
+
+  const reconnectCheck = new AbortController();
+  const pendingCheck = api.me(reconnectCheck.signal);
+  reconnectCheck.abort();
+  await assert.rejects(pendingCheck, { status: 401 });
   assert.equal(getStoredToken(), 'new-session');
   assert.equal(expired, 0);
 

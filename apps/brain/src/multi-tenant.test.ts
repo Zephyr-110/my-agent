@@ -29,7 +29,7 @@ function fixture() {
   cleanup.push(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const options = {
     dataDir, masterToken: master, brainEnvPath: path.join(dataDir, 'brain.env'),
-    defaultMonthlyTokenLimit: 100, backupGitRemote: null, backupPassphrase: null,
+    backupGitRemote: null, backupPassphrase: null,
   };
   return {
     dataDir, options,
@@ -188,7 +188,8 @@ describe('multi-tenant backend', () => {
     expect((await request(ctx, '/api/pet/posts', master)).status).toBe(200);
   });
 
-  it('meters streaming and private daily generations, serializes concurrent calls, and persists the UTC quota', async () => {
+  it('meters calls beyond legacy limits and preserves account-specific pauses across restarts', async () => {
+    vi.stubEnv('DEFAULT_MONTHLY_TOKEN_LIMIT', '100000');
     const test = fixture();
     const ctx = test.boot();
     let active = ctx;
@@ -196,12 +197,16 @@ describe('multi-tenant backend', () => {
     const alice = await addUser(ctx, 'alice');
     const bob = await addUser(ctx, 'bob');
     const aliceRuntime = ctx.findTenant(alice.userId)!;
-    const limit = await request(ctx, '/api/admin/users/alice/quota', master, 'PUT', { monthly_token_limit: 12 });
-    expect(limit.status).toBe(200);
+    const unlimited = Number.MAX_SAFE_INTEGER;
     expect((await (await request(ctx, '/api/admin/users', master)).json()).data)
-      .toContainEqual({ id: alice.userId, username: 'alice', quota: expect.objectContaining({ limit: 12, used_tokens: 0 }) });
+      .toContainEqual({ id: alice.userId, username: 'alice', quota: expect.objectContaining({ limit: unlimited, used_tokens: 0 }) });
+    expect((await request(ctx, '/api/admin/users/owner/quota', master, 'PUT', { monthly_token_limit: 0 })).status).toBe(400);
     expect((await request(ctx, '/api/admin/users/alice/quota', bob.token, 'PUT',
-      { monthly_token_limit: 1000 })).status).toBe(404);
+      { monthly_token_limit: 0 })).status).toBe(404);
+    aliceRuntime.db.setAppSetting('monthly_token_limit', 12);
+    ctx.db.setAppSetting('monthly_token_limit', 0);
+    expect(ctx.quota.status().limit).toBe(unlimited);
+    expect(() => ctx.quota.assertAvailable()).not.toThrow();
 
     vi.stubEnv('MT1_TEST_PROVIDER_KEY', 'local-test-key');
     ctx.llm.upsertProvider({
@@ -252,30 +257,36 @@ describe('multi-tenant backend', () => {
     expect(aliceRuntime.quota.status().used_tokens).toBe(7);
     const evening = new Date();
     evening.setHours(20, 0, 0, 0);
-    const competing = await Promise.allSettled([
+    const [ranDailyJob] = await Promise.all([
       aliceRuntime.heartbeat.runJobById('pet.daily_memory', evening),
       aliceRuntime.llm.generateTextForRole('pet_social', { prompt: 'Concurrent request' }),
     ]);
-    expect(competing[0]).toMatchObject({ status: 'fulfilled', value: true });
-    expect(competing[1]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({
-      message: expect.stringContaining('Monthly token limit'),
-    }) });
+    expect(ranDailyJob).toBe(true);
     expect(await ctx.findTenant(bob.userId)!.heartbeat.runJobById('pet.daily_memory', evening)).toBe(false);
     expect(aliceRuntime.db.listSocialPosts()).toEqual([]);
     expect(aliceRuntime.vault.listVaultFiles().some(({ path }) => path.includes('pet-daily/'))).toBe(true);
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
+    expect(aliceRuntime.quota.status()).toMatchObject({ limit: unlimited, used_tokens: 21 });
 
+    expect((await request(ctx, '/api/admin/users/alice/quota', master, 'PUT', { monthly_token_limit: 0 })).status).toBe(200);
     const blocked = await request(ctx, '/api/chat/sessions/sess_pet/messages', alice.token, 'POST',
-      { content: 'Over the limit' });
+      { content: 'Account paused' });
     expect(blocked.status).toBe(429);
     expect((await blocked.json()).error.code).toBe('MONTHLY_TOKEN_LIMIT_EXCEEDED');
+    await expect(aliceRuntime.llm.generateTextForRole('pet_social', { prompt: 'Paused request' }))
+      .rejects.toThrow('Model calls are paused');
+    expect(requests).toHaveLength(3);
     const bobQuota = await request(ctx, '/api/account/quota', bob.token);
-    expect((await bobQuota.json()).data).toMatchObject({ limit: 100, used_tokens: 0 });
+    expect((await bobQuota.json()).data).toMatchObject({ limit: unlimited, used_tokens: 0 });
     ctx.close();
     active = test.boot();
     const persisted = await request(active, '/api/account/quota', alice.token);
-    expect((await persisted.json()).data).toMatchObject({ limit: 12, used_tokens: 14 });
-    expect(active.findTenant(alice.userId)!.quota.status('2099-01').used_tokens).toBe(0);
+    expect((await persisted.json()).data).toMatchObject({ limit: 0, used_tokens: 21 });
+    const reloadedQuota = active.findTenant(alice.userId)!.quota;
+    expect(reloadedQuota.status('2099-01')).toMatchObject({ limit: 0, used_tokens: 0 });
+    const resumed = await request(active, '/api/admin/users/alice/quota', master, 'PUT', { monthly_token_limit: 100 });
+    expect((await resumed.json()).data).toMatchObject({ limit: unlimited, used_tokens: 21 });
+    expect(() => reloadedQuota.assertAvailable()).not.toThrow();
   });
 
   it('scopes WebSocket events and ops subscriptions to the authenticated account', async () => {

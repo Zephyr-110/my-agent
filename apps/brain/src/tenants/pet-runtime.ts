@@ -44,7 +44,7 @@ export function createPetRuntime(
     vault.ensureInitialized();
     if (!db.getSession('sess_pet')) db.createSession({ id: 'sess_pet', kind: 'pet', title: '电子宠物' });
     const skills = new SkillRegistry(config.skillsDir);
-    const quota = new TokenQuota(db, config.defaultMonthlyTokenLimit);
+    const quota = new TokenQuota(db, userId);
     const llm = new LlmRouter(modelDb, config, quota, false);
     const wsHub = new WsHub();
     const notify = new NotifyAdapter({ ...config, ntfyUrl: null, ntfyToken: null, ntfyTopic: null });

@@ -91,7 +91,7 @@ export function bootstrapBrain(
     petSkillsDir: config.petSkillsDir,
   });
   const wsHub = new WsHub();
-  const quota = new TokenQuota(db, config.defaultMonthlyTokenLimit);
+  const quota = new TokenQuota(db, OWNER_ID);
   const llm = new LlmRouter(db, config, quota);
   const notify = new NotifyAdapter(config);
   const social = new SocialAdapter(config);

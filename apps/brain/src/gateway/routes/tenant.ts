@@ -112,6 +112,9 @@ export function registerAccountAdminRoutes(
     const parsed = QuotaSchema.safeParse(await readRequestJson(c, null));
     if (!username.success || !parsed.success) return badRequest(c, 'A username and nonnegative monthly_token_limit are required');
     const account = accounts.find(username.data);
+    if (account?.id === OWNER_ID && parsed.data.monthly_token_limit === 0) {
+      return badRequest(c, 'Model calls cannot be paused for the owner');
+    }
     const tenant = account && findTenant(account.id);
     if (!tenant) return notFound(c, 'Account not found');
     tenant.quota.setLimit(parsed.data.monthly_token_limit);
