@@ -17,6 +17,7 @@ import type { TurnPhase } from '../lib/turnStateMachine';
 import { PetSleepingZzz } from './pet/PetSleepingZzz';
 import {
   StateBackgroundPlayer,
+  type StateBackgroundStageBounds,
   type StateBackgroundSurfaceContext,
 } from './StateBackgroundPlayer';
 
@@ -38,6 +39,7 @@ interface PetBackgroundLayerProps {
   eventPulse?: StateBgEventPulse | null;
   isKoukouSleeping?: boolean;
   surfaceContext?: StateBackgroundSurfaceContext;
+  stageBounds?: StateBackgroundStageBounds | null;
 }
 
 /**
@@ -67,6 +69,7 @@ export function PetBackgroundLayer({
   eventPulse = null,
   isKoukouSleeping = false,
   surfaceContext = 'chat-full',
+  stageBounds = null,
 }: PetBackgroundLayerProps) {
   const pageVisible = useDocumentVisible();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -149,6 +152,7 @@ export function PetBackgroundLayer({
         enabled
         isActiveSurface={isActiveSurface}
         surfaceContext={surfaceContext}
+        stageBounds={surfaceContext === 'chat-desktop-split' ? stageBounds : null}
         onPlaybackError={handleVideoError}
         overlay={isKoukouSleeping ? <PetSleepingZzz /> : null}
       />

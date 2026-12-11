@@ -15,7 +15,9 @@ import {
   getApprovalNavBadges,
   type PendingApprovalSummary,
 } from '../lib/approvalSummary';
+import type { AppTheme } from '../lib/theme';
 import type { WsSubscribeFn } from '../lib/ws';
+import { PetLivingBriefCards } from './pet/PetLivingBriefCards';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
 const HEALTH_ALERT_THRESHOLD_PCT = 85;
@@ -23,6 +25,7 @@ const DESKTOP_SPLIT_MIN_WIDTH = 1024; // Tailwind `lg` breakpoint
 const SUMMARY_POLL_INTERVAL_MS = 30_000;
 
 interface OpsLivingPanelProps {
+  persona?: AppTheme;
   isActive: boolean;
   collapsed: boolean;
   onCollapse: () => void;
@@ -32,6 +35,7 @@ interface OpsLivingPanelProps {
   onJumpApprovals: () => void;
   onJumpOpsHealth: () => void;
   onJumpPetReviews: () => void;
+  onJumpPetSocial?: () => void;
   onStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
 }
 
@@ -73,6 +77,7 @@ function boundsEqual(
  *   pending pet drafts) reusing Batch 6 APIs and navigation paths with zero new backend endpoints.
  */
 export function OpsLivingPanel({
+  persona = 'ops',
   isActive,
   collapsed,
   onCollapse,
@@ -82,8 +87,10 @@ export function OpsLivingPanel({
   onJumpApprovals,
   onJumpOpsHealth,
   onJumpPetReviews,
+  onJumpPetSocial,
   onStageBoundsChange,
 }: OpsLivingPanelProps) {
+  const isPet = persona === 'pet';
   const stageSlotRef = useRef<HTMLDivElement>(null);
   const lastBoundsRef = useRef<StateBackgroundStageBounds | null>(null);
   const wasDesktopWideRef = useRef(
@@ -116,7 +123,7 @@ export function OpsLivingPanel({
     }
     const seq = ++loadSeqRef.current;
     void Promise.all([
-      api.getMetrics().catch(() => null),
+      isPet ? Promise.resolve(null) : api.getMetrics().catch(() => null),
       api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => null),
     ]).then(([m, drafts]) => {
       if (!activeRef.current || loadSeqRef.current !== seq) return;
@@ -127,7 +134,7 @@ export function OpsLivingPanel({
       }
       if (drafts) setPendingDraftCount(drafts.length);
     });
-  }, []);
+  }, [isPet]);
 
   const emitBounds = useCallback(
     (next: StateBackgroundStageBounds | null) => {
@@ -269,10 +276,11 @@ export function OpsLivingPanel({
 
   return (
     <aside
-      aria-label="酷酷的生活区与要紧事摘要"
+      aria-label={isPet ? '抠抠的生活区与营业动态' : '酷酷的生活区与要紧事摘要'}
       aria-hidden={collapsed || undefined}
       inert={collapsed || undefined}
       data-ops-living-panel="true"
+      data-living-persona={persona}
       data-ops-living-collapsed={collapsed ? 'true' : 'false'}
       className={`relative hidden lg:flex flex-1 min-w-0 min-h-0 flex-col justify-between overflow-hidden transition-[opacity] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
         collapsed ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
@@ -299,12 +307,22 @@ export function OpsLivingPanel({
       {/* Upper Open Stage: unobstructed showcase window for the root nook + character layer */}
       <div ref={stageSlotRef} className="flex-1 min-h-[220px] w-full" aria-hidden="true" />
 
-      {/* Bottom Dock: Compact High-Signal Ops Summaries (reusing Batch 6 data & routes) */}
+      {/* Bottom Dock: Compact High-Signal Persona Summaries */}
       <div
         className={`relative z-10 min-w-[260px] px-4 xl:px-5 pb-3.5 pt-2 shrink-0 space-y-2 transition-[opacity,transform] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
           collapsed ? 'opacity-0 translate-x-3' : 'opacity-100 translate-x-0'
         }`}
       >
+        {isPet ? (
+          <PetLivingBriefCards
+            approvalSummary={approvalSummary}
+            pendingDraftCount={pendingDraftCount}
+            onJumpApprovals={onJumpApprovals}
+            onJumpPetReviews={onJumpPetReviews}
+            onJumpPetSocial={onJumpPetSocial ?? onJumpPetReviews}
+          />
+        ) : (
+        <>
         <div
           data-ops-display-spot="brief-header"
           data-ops-gold-divider="ops-brief"
@@ -480,6 +498,8 @@ export function OpsLivingPanel({
           </div>
           <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
         </button>
+        </>
+        )}
       </div>
     </aside>
   );

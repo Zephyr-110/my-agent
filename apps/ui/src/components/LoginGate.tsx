@@ -12,6 +12,11 @@ import {
   supportsWebmVideo,
   toHumanLoginError,
 } from '../lib/loginScene';
+import {
+  LOGIN_HANDOVER_TIMINGS,
+  type LoginTargetPersona,
+  parseLoginCloseupPreviewParam,
+} from '../lib/loginHandover';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import { isPasskeySupported, loginWithPasskey } from '../lib/webauthn';
 import { LoginStageLayers } from './login/LoginStageLayers';
@@ -23,6 +28,7 @@ import { useLoginVisualViewport } from './login/useLoginVisualViewport';
 interface LoginGateProps {
   onAuthenticated: () => void;
   exiting?: boolean;
+  targetPersona?: LoginTargetPersona;
 }
 
 /**
@@ -35,15 +41,24 @@ interface LoginGateProps {
  * - Return: Esc, clicking outside terminal console, or 30s idle glides smoothly back (2.4s), preserving token.
  * - Degraded mode: prefers-reduced-motion, video failure, or non-WebM Safari -> poster + direct terminal.
  */
-export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) {
+export function LoginGate({
+  onAuthenticated,
+  exiting = false,
+  targetPersona = 'main',
+}: LoginGateProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
   const viewport = useLoginVisualViewport();
+  const [previewCloseup] = useState<LoginTargetPersona | null>(() =>
+    typeof window !== 'undefined' ? parseLoginCloseupPreviewParam(window.location.search) : null
+  );
+  const resolvedPersona: LoginTargetPersona = previewCloseup ?? targetPersona;
+  const isCloseupEndpointMode = Boolean(previewCloseup) || exiting;
   const [seenInSession] = useState(() => hasSeenLoginIntroInSession());
   const [webmSupported] = useState(() => supportsWebmVideo());
-  const [layersReady, setLayersReady] = useState(false);
+  const [layersReady, setLayersReady] = useState(isCloseupEndpointMode);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
-  const [authSucceeded, setAuthSucceeded] = useState(exiting);
+  const [authSucceeded, setAuthSucceeded] = useState(isCloseupEndpointMode);
 
   // Preserved auth form state (100% identical semantics to previous LoginGate)
   const [token, setToken] = useState('');
@@ -59,9 +74,10 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
   const successTimerRef = useRef<number | null>(null);
 
   const isPortraitMobile = viewport.isPortraitMobile;
-  const isStaticMode = prefersReducedMotion || !webmSupported || videoFailed;
+  const isStaticMode =
+    !isCloseupEndpointMode && (prefersReducedMotion || !webmSupported || videoFailed);
   const variant: LoginSceneVariant = isStaticMode ? 'static' : seenInSession ? 'short' : 'full';
-  const isInstant = isStaticMode || exiting;
+  const isInstant = isStaticMode || isCloseupEndpointMode;
 
   const layout = computeStageLayout(viewport.layoutWidth, viewport.layoutHeight, isPortraitMobile);
 
@@ -71,7 +87,12 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     });
   }, []);
 
-  const rig = useLoginCameraRig({ layout, isStaticMode, isInstant });
+  const rig = useLoginCameraRig({
+    layout,
+    isStaticMode,
+    isInstant,
+    handoverEndpointPersona: isCloseupEndpointMode ? resolvedPersona : null,
+  });
 
   const handleAppendTokenChar = useCallback((ch: string) => {
     setToken((prev) => `${prev}${ch}`);
@@ -91,7 +112,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     triggerReturnToRoom,
     notifyTurnPushReady,
   } = useLoginChoreography({
-    exiting,
+    exiting: isCloseupEndpointMode,
     authSucceeded,
     isStaticMode,
     seenInSession,
@@ -137,7 +158,7 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
 
   // Preload crisp 2560x1440 layered assets in background for stutter-free video -> static crossfade
   useEffect(() => {
-    if (exiting || isStaticMode) return;
+    if (isStaticMode) return;
     let cancelled = false;
     Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
       .then(() => {
@@ -149,18 +170,22 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     return () => {
       cancelled = true;
     };
-  }, [exiting, isStaticMode]);
+  }, [isStaticMode]);
 
   const finishAuthSuccess = useCallback(() => {
     clearTimers();
     setAuthSucceeded(true);
-    const delayMs = prefersReducedMotion ? 0 : 260;
-    if (delayMs === 0) {
+    if (prefersReducedMotion || isStaticMode) {
       onAuthenticated();
       return;
     }
-    successTimerRef.current = window.setTimeout(() => onAuthenticated(), delayMs);
-  }, [clearTimers, onAuthenticated, prefersReducedMotion]);
+    rig.animateHandover(resolvedPersona, LOGIN_HANDOVER_TIMINGS.dollyDurationMs, () => {
+      successTimerRef.current = window.setTimeout(
+        () => onAuthenticated(),
+        LOGIN_HANDOVER_TIMINGS.settleHoldMs
+      );
+    });
+  }, [clearTimers, isStaticMode, onAuthenticated, prefersReducedMotion, resolvedPersona, rig]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -232,6 +257,8 @@ export function LoginGate({ onAuthenticated, exiting = false }: LoginGateProps) 
     <div
       data-login-scene="v9"
       data-login-phase={effectivePhase}
+      data-login-target-persona={resolvedPersona}
+      data-login-handover-endpoint={isCloseupEndpointMode ? 'true' : undefined}
       data-login-variant={variant}
       data-login-orientation={isPortraitMobile ? 'portrait' : 'landscape'}
       data-login-static-mode={isStaticMode ? 'true' : 'false'}

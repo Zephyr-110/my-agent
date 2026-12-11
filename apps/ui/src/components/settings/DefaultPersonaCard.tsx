@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { Check, Sparkles, UserCheck } from 'lucide-react';
 import {
+  clearStoredDefaultPersona,
   DEFAULT_PERSONA_OPTIONS,
   type DefaultPersonaMode,
+  getExplicitDefaultPersona,
   getPetStateBackgroundOption,
   PET_STATE_BACKGROUND_OPTIONS,
   type PetStateBackgroundMode,
@@ -25,8 +28,13 @@ export function DefaultPersonaCard({
   petStateBgMode,
   onPetStateBgModeChange,
 }: DefaultPersonaCardProps) {
-  const currentPersonaLabel =
-    DEFAULT_PERSONA_OPTIONS.find((opt) => opt.id === defaultPersona)?.name ?? '酷酷（默认）';
+  const [explicitPinned, setExplicitPinned] = useState<DefaultPersonaMode | null>(() =>
+    getExplicitDefaultPersona()
+  );
+  const effectivePinned = explicitPinned ? defaultPersona : null;
+  const currentPersonaLabel = effectivePinned
+    ? (DEFAULT_PERSONA_OPTIONS.find((opt) => opt.id === effectivePinned)?.name ?? '酷酷（默认）')
+    : '跟随上次人格';
   const currentPetBgModeLabel = getPetStateBackgroundOption(petStateBgMode).name;
 
   return (
@@ -48,12 +56,26 @@ export function DefaultPersonaCard({
               </span>
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-              选择登录后进入主页时默认展示的人格与场景；未设置时默认进入「酷酷」。对话期间仍可随时在输入区一键切换。
+              选择登录后进入主页时固定展示的人格与场景；未指定时默认记住上次使用的人格（首次登录为「酷酷」）。
             </p>
           </div>
-          <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-            当前：{currentPersonaLabel}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+              当前：{currentPersonaLabel}
+            </span>
+            {effectivePinned && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearStoredDefaultPersona();
+                  setExplicitPinned(null);
+                }}
+                className="btn-secondary h-7 px-2.5 text-[11px] cursor-pointer"
+              >
+                跟随上次
+              </button>
+            )}
+          </div>
         </div>
 
         <div
@@ -62,7 +84,7 @@ export function DefaultPersonaCard({
           className="grid grid-cols-1 sm:grid-cols-2 gap-3"
         >
           {DEFAULT_PERSONA_OPTIONS.map((opt) => {
-            const active = defaultPersona === opt.id;
+            const active = effectivePinned === opt.id;
             return (
               <button
                 key={opt.id}
@@ -70,7 +92,10 @@ export function DefaultPersonaCard({
                 role="radio"
                 aria-checked={active}
                 data-default-persona-option={opt.id}
-                onClick={() => onDefaultPersonaChange(opt.id)}
+                onClick={() => {
+                  setExplicitPinned(opt.id);
+                  onDefaultPersonaChange(opt.id);
+                }}
                 className={`btn-tactile text-left rounded-[var(--radius-card)] border p-3 cursor-pointer flex items-start justify-between gap-3 ${
                   active
                     ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'

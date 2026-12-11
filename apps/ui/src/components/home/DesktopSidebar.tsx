@@ -1,10 +1,13 @@
 import { Home, LogOut, Monitor, Sparkles } from 'lucide-react';
 import { getPersonaIdentity } from '../../lib/persona';
+import type { PetAvatarState } from '../../lib/petState';
 import type { TabKey } from '../../lib/routes';
 import type { AppTheme } from '../../lib/theme';
+import { PetAvatar } from '../PetAvatar';
 
 interface DesktopSidebarProps {
   activeTheme: AppTheme;
+  avatarState?: PetAvatarState;
   connected: boolean;
   tab: TabKey;
   onNavigateTab: (next: TabKey) => void;
@@ -27,6 +30,7 @@ const PRIMARY_ITEMS: Array<{
  */
 export function DesktopSidebar({
   activeTheme,
+  avatarState = 'idle',
   connected,
   tab,
   onNavigateTab,
@@ -42,11 +46,7 @@ export function DesktopSidebar({
         data-persona-handover="true"
         className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]"
       >
-        <img
-          src="/brand/coco-logo-icon.png"
-          alt="Coco"
-          className="h-9 w-9 shrink-0 rounded-full object-contain select-none"
-        />
+        <PetAvatar persona={activeTheme} variant="badge" size="sm" state={avatarState} />
         <div className="min-w-0">
           <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
             <span

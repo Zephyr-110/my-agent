@@ -85,18 +85,22 @@ export function isValidDefaultPersona(raw: string | null | undefined): raw is De
   return raw === 'main' || raw === 'pet';
 }
 
-/**
- * Reads the persisted default persona for login entry into Home.
- * Defaults strictly to `'main'` (酷酷) when no stored value exists.
- */
-export function getStoredDefaultPersona(): DefaultPersonaMode {
+export function getExplicitDefaultPersona(): DefaultPersonaMode | null {
   try {
     const raw = window.localStorage.getItem(DEFAULT_PERSONA_STORAGE_KEY);
     if (isValidDefaultPersona(raw)) return raw;
   } catch {
     // Ignore storage failures
   }
-  return 'main';
+  return null;
+}
+
+/**
+ * Reads the persisted default persona for login entry into Home.
+ * Defaults strictly to `'main'` (酷酷) when no stored value exists.
+ */
+export function getStoredDefaultPersona(): DefaultPersonaMode {
+  return getExplicitDefaultPersona() ?? 'main';
 }
 
 export function setStoredDefaultPersona(mode: DefaultPersonaMode): void {
@@ -104,6 +108,14 @@ export function setStoredDefaultPersona(mode: DefaultPersonaMode): void {
     window.localStorage.setItem(DEFAULT_PERSONA_STORAGE_KEY, mode);
   } catch {
     // Ignore storage quota / private mode failures
+  }
+}
+
+export function clearStoredDefaultPersona(): void {
+  try {
+    window.localStorage.removeItem(DEFAULT_PERSONA_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures
   }
 }
 

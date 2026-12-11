@@ -1,18 +1,32 @@
 import type { ApprovalDto } from '@my-agent/shared';
-import { getStoredDefaultPersona } from './petStateBackground.ts';
+import { getExplicitDefaultPersona, getStoredDefaultPersona } from './petStateBackground.ts';
 import type { ChatPersonaMode } from './sessionIsolation.ts';
 import type { AppTheme } from './theme.ts';
 
 const LAST_PERSONA_STORAGE_KEY = 'my_agent_last_persona_mode_v1';
 
-export function getStoredChatPersonaMode(): ChatPersonaMode {
+export function getStoredLastPersonaMode(): ChatPersonaMode | null {
   try {
     const raw = window.localStorage.getItem(LAST_PERSONA_STORAGE_KEY);
     if (raw === 'main' || raw === 'pet') return raw;
   } catch {
     // Ignore storage failures in restricted WebViews
   }
-  return getStoredDefaultPersona();
+  return null;
+}
+
+/**
+ * Resolves the target persona for login transition and post-login landing:
+ * 1. Explicit Settings default persona (when user explicitly pinned one)
+ * 2. Last used / exited persona (remembered across logout/login)
+ * 3. First-time default: `'main'` (酷酷)
+ */
+export function resolveLoginTargetPersona(): ChatPersonaMode {
+  return getExplicitDefaultPersona() ?? getStoredLastPersonaMode() ?? 'main';
+}
+
+export function getStoredChatPersonaMode(): ChatPersonaMode {
+  return getStoredLastPersonaMode() ?? getStoredDefaultPersona();
 }
 
 export function setStoredChatPersonaMode(mode: ChatPersonaMode): void {

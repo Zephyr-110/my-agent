@@ -5,12 +5,17 @@ import {
   formatMatrix3d,
   formatSceneTransform,
 } from '../../lib/loginCamera';
+import {
+  evaluateHandoverFrame,
+  type LoginTargetPersona,
+} from '../../lib/loginHandover';
 import type { StageCameraLayout } from '../../lib/loginScene';
 
 interface UseLoginCameraRigOptions {
   layout: StageCameraLayout;
   isStaticMode: boolean;
   isInstant: boolean;
+  handoverEndpointPersona?: LoginTargetPersona | null;
 }
 
 /**
@@ -24,6 +29,7 @@ export function useLoginCameraRig({
   layout,
   isStaticMode,
   isInstant,
+  handoverEndpointPersona = null,
 }: UseLoginCameraRigOptions) {
   const stageRef = useRef<HTMLDivElement>(null);
   const kukuLayerRef = useRef<HTMLImageElement>(null);
@@ -35,8 +41,50 @@ export function useLoginCameraRig({
   const layoutRef = useRef(layout);
   const isStaticRef = useRef(isStaticMode);
   const progressRef = useRef(isInstant ? 1 : 0);
+  const handoverStateRef = useRef<{ active: boolean; t: number; persona: LoginTargetPersona }>({
+    active: Boolean(handoverEndpointPersona),
+    t: handoverEndpointPersona ? 1 : 0,
+    persona: handoverEndpointPersona ?? 'main',
+  });
   const rafIdRef = useRef<number | null>(null);
   const [cameraMoving, setCameraMoving] = useState(false);
+
+  const applyHandoverFrame = useCallback((rawT: number, persona: LoginTargetPersona) => {
+    const clamped = Math.max(0, Math.min(1, rawT));
+    handoverStateRef.current = { active: true, t: clamped, persona };
+
+    if (stageRef.current) {
+      stageRef.current.dataset.cameraProgress = clamped.toFixed(3);
+      stageRef.current.dataset.handoverPersona = persona;
+    }
+
+    const frame = evaluateHandoverFrame(clamped, layoutRef.current, persona);
+
+    if (stageRef.current) {
+      stageRef.current.style.transform = formatSceneTransform(frame.scene);
+    }
+    if (kukuLayerRef.current) {
+      kukuLayerRef.current.style.transform =
+        frame.kuku.tx === 0 && frame.kuku.ty === 0 && frame.kuku.scale === 1
+          ? 'none'
+          : formatForegroundTransform(frame.kuku);
+      kukuLayerRef.current.style.opacity = frame.kuku.opacity.toFixed(3);
+    }
+    if (screenGlowRef.current) {
+      screenGlowRef.current.style.transform = `scale(${frame.screenGlow.scale.toFixed(5)})`;
+      screenGlowRef.current.style.opacity = frame.screenGlow.opacity.toFixed(3);
+    }
+    if (brandLogoRef.current) {
+      brandLogoRef.current.style.opacity = '0';
+    }
+    if (terminalPlaneRef.current) {
+      terminalPlaneRef.current.style.transform = 'none';
+      terminalPlaneRef.current.style.opacity = frame.terminalOpacity.toFixed(3);
+    }
+    if (vignetteRef.current) {
+      vignetteRef.current.style.opacity = frame.vignetteOpacity.toFixed(3);
+    }
+  }, []);
 
   const applyFrame = useCallback(
     (rawT: number, direction: 'push' | 'pull' | 'static') => {
@@ -164,16 +212,55 @@ export function useLoginCameraRig({
     [applyFrame, cancelAnimation]
   );
 
+  const animateHandover = useCallback(
+    (persona: LoginTargetPersona, durationMs: number, onComplete?: () => void) => {
+      cancelAnimation();
+      if (durationMs <= 0) {
+        applyHandoverFrame(1, persona);
+        onComplete?.();
+        return;
+      }
+
+      const startTime = performance.now();
+      setCameraMoving(true);
+
+      const tick = (now: number) => {
+        const frac = Math.min(1, (now - startTime) / durationMs);
+        applyHandoverFrame(frac, persona);
+
+        if (frac < 1) {
+          rafIdRef.current = window.requestAnimationFrame(tick);
+        } else {
+          rafIdRef.current = null;
+          applyHandoverFrame(1, persona);
+          setCameraMoving(false);
+          onComplete?.();
+        }
+      };
+
+      rafIdRef.current = window.requestAnimationFrame(tick);
+    },
+    [applyHandoverFrame, cancelAnimation]
+  );
+
   // Sync latest viewport/orientation layout and immediately re-apply current progress frame
   useLayoutEffect(() => {
     layoutRef.current = layout;
     isStaticRef.current = isStaticMode;
+    if (handoverEndpointPersona) {
+      applyHandoverFrame(1, handoverEndpointPersona);
+      return;
+    }
+    if (handoverStateRef.current.active && rafIdRef.current === null) {
+      applyHandoverFrame(handoverStateRef.current.t, handoverStateRef.current.persona);
+      return;
+    }
     if (isInstant) {
       applyFrame(1, 'static');
     } else if (rafIdRef.current === null) {
       applyFrame(progressRef.current, 'static');
     }
-  }, [applyFrame, isInstant, isStaticMode, layout]);
+  }, [applyFrame, applyHandoverFrame, handoverEndpointPersona, isInstant, isStaticMode, layout]);
 
   useEffect(() => {
     return () => {
@@ -193,6 +280,7 @@ export function useLoginCameraRig({
     progressRef,
     cameraMoving,
     animateTo,
+    animateHandover,
     snapTo,
     cancelAnimation,
   };

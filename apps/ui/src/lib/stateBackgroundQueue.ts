@@ -150,9 +150,10 @@ function buildWakeToThinkingClips(
   const clips: QueuedStateClip[] = [];
   let seq = startSeq;
   const wakeEntry = manifest.states.wake;
-  if (wakeEntry?.intro) {
+  const wakeFile = wakeEntry?.intro ?? wakeEntry?.loop ?? null;
+  if (wakeFile) {
     seq += 1;
-    clips.push(makeClip(seq, 'wake', 'intro', wakeEntry.intro, false));
+    clips.push(makeClip(seq, 'wake', wakeEntry?.intro ? 'intro' : 'loop', wakeFile, false));
   }
   const thinking = buildAmbientClips(manifest, 'thinking', seq);
   clips.push(...thinking.clips);

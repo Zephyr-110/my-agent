@@ -54,16 +54,24 @@ export function ChatMessageItem({
     const [, taskId, status, body] = subagentMatch;
     if (isOps) {
       return (
-        <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''}>
-          <OpsReplySurface
-            content={body ?? ''}
-            keyPrefix={m.id}
-            animateEntrance={isNewlyAnimated}
-            timestampLabel={timestampLabel}
-            subagentHeader={{ status: status ?? '', taskId: taskId ?? '' }}
-            onNavigate={onNavigatePath}
-            onQuote={onQuoteReply}
-          />
+        <div
+          data-msg-id={m.id}
+          data-msg-persona={persona}
+          data-session-kind={sessionKind ?? ''}
+          className="flex items-start gap-2.5"
+        >
+          <PetAvatar persona="ops" variant="badge" size="xs" state={msgAvatarState} className="mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <OpsReplySurface
+              content={body ?? ''}
+              keyPrefix={m.id}
+              animateEntrance={isNewlyAnimated}
+              timestampLabel={timestampLabel}
+              subagentHeader={{ status: status ?? '', taskId: taskId ?? '' }}
+              onNavigate={onNavigatePath}
+              onQuote={onQuoteReply}
+            />
+          </div>
         </div>
       );
     }
@@ -138,23 +146,31 @@ export function ChatMessageItem({
 
   if (isOps) {
     return (
-      <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''}>
-        <OpsReplySurface
-          content={m.content}
-          keyPrefix={m.id}
-          tools={persistedTools}
-          animateEntrance={isNewlyAnimated}
-          timestampLabel={timestampLabel}
-          systemLabel={
-            m.role === 'system' ? '系统消息' : sessionKind === 'subagent' ? '后台子代理' : null
-          }
-          onNavigate={onNavigatePath}
-          onQuote={onQuoteReply}
-          onRetry={
-            retryPrompt && onRetryPrompt ? () => onRetryPrompt(retryPrompt) : undefined
-          }
-          retryDisabled={retryDisabled}
-        />
+      <div
+        data-msg-id={m.id}
+        data-msg-persona={persona}
+        data-session-kind={sessionKind ?? ''}
+        className="flex items-start gap-2.5"
+      >
+        <PetAvatar persona="ops" variant="badge" size="xs" state={msgAvatarState} className="mt-0.5" />
+        <div className="flex-1 min-w-0">
+          <OpsReplySurface
+            content={m.content}
+            keyPrefix={m.id}
+            tools={persistedTools}
+            animateEntrance={isNewlyAnimated}
+            timestampLabel={timestampLabel}
+            systemLabel={
+              m.role === 'system' ? '系统消息' : sessionKind === 'subagent' ? '后台子代理' : null
+            }
+            onNavigate={onNavigatePath}
+            onQuote={onQuoteReply}
+            onRetry={
+              retryPrompt && onRetryPrompt ? () => onRetryPrompt(retryPrompt) : undefined
+            }
+            retryDisabled={retryDisabled}
+          />
+        </div>
       </div>
     );
   }

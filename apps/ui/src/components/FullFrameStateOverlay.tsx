@@ -19,9 +19,11 @@ export function FullFrameStateOverlay({
   overlay,
 }: FullFrameStateOverlayProps) {
   const readabilityVeil =
-    surfaceContext === 'chat-full'
-      ? 'linear-gradient(to top, rgba(250, 246, 240, 0.72) 0%, rgba(250, 246, 240, 0.24) 26%, rgba(250, 246, 240, 0.14) 68%, rgba(250, 246, 240, 0.44) 100%)'
-      : 'radial-gradient(ellipse 74% 82% at 50% 50%, rgba(250, 246, 240, 0.46) 0%, rgba(250, 246, 240, 0.24) 70%, rgba(250, 246, 240, 0.14) 100%)';
+    surfaceContext === 'chat-desktop-split'
+      ? 'linear-gradient(to top, rgba(250, 246, 240, 0.72) 0%, rgba(250, 246, 240, 0) 28%), linear-gradient(to right, var(--bg-canvas) 0%, rgba(250, 246, 240, 0.44) 4%, rgba(250, 246, 240, 0) 12%)'
+      : surfaceContext === 'chat-full'
+        ? 'linear-gradient(to top, rgba(250, 246, 240, 0.72) 0%, rgba(250, 246, 240, 0.24) 26%, rgba(250, 246, 240, 0.14) 68%, rgba(250, 246, 240, 0.44) 100%)'
+        : 'radial-gradient(ellipse 74% 82% at 50% 50%, rgba(250, 246, 240, 0.46) 0%, rgba(250, 246, 240, 0.24) 70%, rgba(250, 246, 240, 0.14) 100%)';
 
   return (
     <>

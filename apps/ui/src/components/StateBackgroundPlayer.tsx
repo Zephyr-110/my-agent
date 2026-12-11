@@ -192,6 +192,8 @@ const SCENE_SPLIT_FOUR_WAY_MASK =
   'linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%), linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)';
 const DARK_FULL_FRAME_WATERMARK_VIGNETTE =
   'radial-gradient(ellipse 22% 28% at 91% 85%, rgba(12, 11, 10, 0.98) 0%, rgba(12, 11, 10, 0.96) 44%, rgba(12, 11, 10, 0.72) 68%, rgba(12, 11, 10, 0) 100%)';
+const WARM_FULL_FRAME_WATERMARK_VIGNETTE =
+  'radial-gradient(ellipse 26% 32% at 94% 88%, rgba(248, 242, 234, 1) 0%, rgba(248, 242, 234, 1) 54%, rgba(248, 242, 234, 0.84) 72%, rgba(248, 242, 234, 0.34) 88%, rgba(248, 242, 234, 0) 100%)';
 const PURE_BLACK_STATIC_GLOW =
   'radial-gradient(ellipse 56% 48% at 50% 52%, rgba(242, 239, 233, 0.045) 0%, rgba(255, 214, 165, 0.032) 38%, rgba(12, 11, 10, 0) 74%)';
 
@@ -607,7 +609,19 @@ export function StateBackgroundPlayer({
             className="absolute"
             style={
               isFullFrame
-                ? { inset: 0 }
+                ? isSplitStage
+                  ? {
+                      width: '100%',
+                      aspectRatio: '16 / 9',
+                      left: '50%',
+                      top: '52%',
+                      transform: 'translate(-50%, -50%)',
+                      maskImage: SCENE_SPLIT_FOUR_WAY_MASK,
+                      WebkitMaskImage: SCENE_SPLIT_FOUR_WAY_MASK,
+                      maskComposite: 'intersect',
+                      WebkitMaskComposite: 'source-in',
+                    }
+                  : { inset: 0 }
                 : showNookScene
                   ? {
                       left: '63%',
@@ -681,6 +695,13 @@ export function StateBackgroundPlayer({
                 />
               );
             })}
+            {isFullFrame && isSplitStage && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{ background: WARM_FULL_FRAME_WATERMARK_VIGNETTE }}
+              />
+            )}
           </div>
         </div>
 

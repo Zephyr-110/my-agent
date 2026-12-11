@@ -1139,9 +1139,9 @@ export function ChatView({
         </div>
       )}
 
-      {/* Desktop Collapsible Kuku Session Drawer (collapsed by default; never mounted in Koukou mode) */}
+      {/* Desktop Collapsible Persona Session Drawer (unified for Kuku & Koukou) */}
       <ChatSessionDrawer
-        open={currentMode === 'main' && showSessionsDrawer}
+        open={showSessionsDrawer}
         loading={loadingInitial}
         chatMode={currentMode}
         sessions={sessions}
@@ -1153,79 +1153,58 @@ export function ChatView({
 
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Lightweight Context Strip: Kuku session drawer toggle (main only) + active task abort + right-panel restore */}
-        {(currentMode === 'main' || runningTask) && (
-          <div className="hidden md:flex px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              {currentMode === 'main' && (
-                <button
-                  type="button"
-                  data-kuku-session-drawer-btn="true"
-                  data-active-tab={showSessionsDrawer ? 'true' : undefined}
-                  onClick={() => setShowSessionsDrawer((v) => !v)}
-                  className={`btn-tactile h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
-                    showSessionsDrawer
-                      ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  <History className="h-3.5 w-3.5" />
-                  <span>酷酷会话</span>
-                  <span
-                    className={`font-mono text-[10.5px] tabular-nums ${
-                      showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {loadingInitial ? '…' : modeFilteredSessions.length}
-                  </span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {runningTask && (
-                <button
-                  type="button"
-                  onClick={() => void handleAbort(runningTask.id)}
-                  className="btn-danger-outline h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                  中止任务 ({runningTask.step_count}/{runningTask.max_steps})
-                </button>
-              )}
-              {currentMode === 'main' && opsLivingCollapsed && (
-                <OpsLivingExpandButton onExpand={() => toggleOpsLivingPanel(false)} />
-              )}
-            </div>
+        {/* Unified Context Strip: session drawer toggle + active task abort + right-panel restore */}
+        <div className="hidden md:flex px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-kuku-session-drawer-btn="true"
+              data-session-drawer-btn={currentMode}
+              data-active-tab={showSessionsDrawer ? 'true' : undefined}
+              onClick={() => setShowSessionsDrawer((v) => !v)}
+              className={`btn-tactile h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+                showSessionsDrawer
+                  ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>{currentMode === 'pet' ? '抠抠会话' : '酷酷会话'}</span>
+              <span
+                className={`font-mono text-[10.5px] tabular-nums ${
+                  showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {loadingInitial ? '…' : modeFilteredSessions.length}
+              </span>
+            </button>
           </div>
-        )}
 
-        {/* Desktop Permanent Hero Mascot Strip on Pet Persona Chat Header (mobile keeps only top bar + messages + composer) */}
-        {currentMode === 'pet' && (
-          <div className="hidden md:block px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm shrink-0">
-            <div className="max-w-3xl mx-auto flex items-center gap-3 min-w-0">
-              <PetAvatar persona="pet" variant="hero" size="md" interactive state={petState} />
-              <div className="min-w-0 flex-1">
-                <span className="pet-display-title inline-block py-0.5 text-[14px] leading-normal font-bold text-[var(--text-primary)]">
-                  抠抠 · Coco
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {runningTask && (
+              <button
+                type="button"
+                onClick={() => void handleAbort(runningTask.id)}
+                className="btn-danger-outline h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                中止任务 ({runningTask.step_count}/{runningTask.max_steps})
+              </button>
+            )}
+            {opsLivingCollapsed && (
+              <OpsLivingExpandButton onExpand={() => toggleOpsLivingPanel(false)} />
+            )}
           </div>
-        )}
+        </div>
 
-        {/* Content Pane: Desktop Ops horizontal split (left workspace + right living zone); mobile & Pet remain single column */}
+        {/* Content Pane: Unified Desktop horizontal split (left chat column + right living zone) for both personas */}
         <div className="relative flex-1 min-h-0 flex flex-row overflow-hidden">
           <div
-            data-ops-chat-pane={currentMode === 'main' ? (opsLivingCollapsed ? 'expanded' : 'split') : 'pet'}
-            className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden ${
-              currentMode === 'main'
-                ? `w-full lg:shrink-0 lg:border-r lg:transition-[width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
-                    opsLivingCollapsed
-                      ? 'lg:w-full lg:border-transparent'
-                      : 'lg:w-[min(760px,55%)] lg:border-[var(--border)]/50'
-                  }`
-                : 'flex-1'
+            data-ops-chat-pane={opsLivingCollapsed ? 'expanded' : 'split'}
+            className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden w-full lg:shrink-0 lg:border-r lg:transition-[width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+              opsLivingCollapsed
+                ? 'lg:w-full lg:border-transparent'
+                : 'lg:w-[min(760px,55%)] lg:border-[var(--border)]/50'
             }`}
           >
             {/* Foreground Submission Card (top of Home chat area; zero placeholder when queue is empty) */}
@@ -1233,7 +1212,7 @@ export function ChatView({
               <div className="relative z-10 px-4 md:px-6 pt-3 shrink-0 empty:hidden">
                 <div
                   className={`w-full mx-auto empty:hidden ${
-                    currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+                    opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
                   }`}
                 >
                   <SubmissionCard
@@ -1267,7 +1246,7 @@ export function ChatView({
               <div
                 ref={contentRef}
                 className={`w-full mx-auto flex-1 flex flex-col justify-end space-y-4 lg:transition-[max-width] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
-                  currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+                  opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
                 }`}
               >
                 {hasMore && !isLoading && (
@@ -1434,15 +1413,26 @@ export function ChatView({
                 {/* Live Streaming Assistant Turn (Ops: unified flagship rounded surface; Pet: grouped multi-bubble) */}
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) &&
                   (isOpsSession ? (
-                    <OpsReplySurface
-                      content={streamDraft}
-                      keyPrefix="live"
-                      tools={liveTools}
-                      shellOutput={liveShell}
-                      interimNotes={liveInterimNotes}
-                      streaming
-                      onNavigate={onNavigatePath}
-                    />
+                    <div className="flex items-start gap-2.5">
+                      <PetAvatar
+                        persona="ops"
+                        variant="badge"
+                        state={sessionTurnAvatarState ?? 'working'}
+                        size="xs"
+                        className="mt-0.5"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <OpsReplySurface
+                          content={streamDraft}
+                          keyPrefix="live"
+                          tools={liveTools}
+                          shellOutput={liveShell}
+                          interimNotes={liveInterimNotes}
+                          streaming
+                          onNavigate={onNavigatePath}
+                        />
+                      </div>
+                    </div>
                   ) : (
                   <div className="flex items-start gap-2.5">
                     <PetAvatar
@@ -1504,7 +1494,7 @@ export function ChatView({
 
                 {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
                 {!isLoading && waitingContinueTask && !runningTask && (
-                  <div className={`${isOpsSession ? '' : 'ml-[38px]'} flex flex-wrap items-center gap-2.5 pt-1`}>
+                  <div className="ml-[38px] flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
@@ -1553,7 +1543,7 @@ export function ChatView({
               data-chat-composer="true"
               data-send-flash={sendFeedbackActive ? 'true' : undefined}
               className={`mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
-                currentMode === 'main' && opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
+                opsLivingCollapsed ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
               } ${sendFeedbackActive ? 'composer-flash-cyan' : ''}`}
             >
               {uploadNotice && (
@@ -1774,20 +1764,20 @@ export function ChatView({
           </div>
           </div>
 
-          {currentMode === 'main' && (
-            <OpsLivingPanel
-              isActive={isActive && currentMode === 'main'}
-              collapsed={opsLivingCollapsed}
-              onCollapse={() => toggleOpsLivingPanel(true)}
-              approvalSummary={approvalSummary}
-              draftReviewSignal={draftReviewSignal}
-              subscribeWs={subscribeWs}
-              onJumpApprovals={() => onJumpApprovals()}
-              onJumpOpsHealth={() => onNavigatePath('/ops#health')}
-              onJumpPetReviews={() => onNavigatePath('/pet?tab=reviews')}
-              onStageBoundsChange={onOpsStageBoundsChange}
-            />
-          )}
+          <OpsLivingPanel
+            persona={sessionPersona}
+            isActive={isActive}
+            collapsed={opsLivingCollapsed}
+            onCollapse={() => toggleOpsLivingPanel(true)}
+            approvalSummary={approvalSummary}
+            draftReviewSignal={draftReviewSignal}
+            subscribeWs={subscribeWs}
+            onJumpApprovals={() => onJumpApprovals()}
+            onJumpOpsHealth={() => onNavigatePath('/ops#health')}
+            onJumpPetReviews={() => onNavigatePath('/pet?tab=reviews')}
+            onJumpPetSocial={() => onNavigatePath('/pet')}
+            onStageBoundsChange={onOpsStageBoundsChange}
+          />
         </div>
       </div>
 

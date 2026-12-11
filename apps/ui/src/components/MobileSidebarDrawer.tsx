@@ -9,9 +9,11 @@ import {
 } from '../lib/mobileSwipe';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
+import type { PetAvatarState } from '../lib/petState';
 import type { TabKey } from '../lib/routes';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import { filterSessionsForChatMode } from '../lib/sessionIsolation';
+import { PetAvatar } from './PetAvatar';
 
 export interface MobileNavItem {
   key: TabKey;
@@ -36,6 +38,7 @@ interface MobileSidebarDrawerProps {
   onSelectSession: (sessionId: string) => void;
   onCreateSession: (kind: 'main' | 'pet') => void;
   activeTheme: AppTheme;
+  avatarState?: PetAvatarState;
   connected: boolean;
   onLogout: () => void;
 }
@@ -63,6 +66,7 @@ export function MobileSidebarDrawer({
   onSelectSession,
   onCreateSession,
   activeTheme,
+  avatarState = 'idle',
   connected,
   onLogout,
 }: MobileSidebarDrawerProps) {
@@ -154,11 +158,7 @@ export function MobileSidebarDrawer({
           className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/brand/coco-logo-icon.png"
-              alt="Coco"
-              className="h-8 w-8 shrink-0 rounded-full object-contain select-none"
-            />
+            <PetAvatar persona={activeTheme} variant="badge" size="sm" state={avatarState} />
             <div className="min-w-0">
               <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
                 <span
@@ -292,91 +292,80 @@ export function MobileSidebarDrawer({
           </div>
         </div>
 
-        {/* Section 3: Kuku Session List (hidden in Koukou mode — Koukou uses a single continuous thread) */}
+        {/* Section 3: Persona Session List (unified structure for both Kuku & Koukou) */}
         <div className="flex-1 min-h-0 flex flex-col">
-          {chatMode === 'main' ? (
-            <>
-              <div className="px-3.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
-                <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
-                  酷酷会话
-                  <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
-                    {loadingSessions ? '…' : visibleSessions.length}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCreateSession('main');
-                    onClose();
-                  }}
-                  className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
-                  style={{ minHeight: '32px' }}
-                >
-                  <Plus className="h-3 w-3" />
-                  新建
-                </button>
-              </div>
-
-              <div
-                ref={sessionListRef}
-                data-mobile-solid-list="true"
-                data-scroll-fade={sessionFade}
-                data-session-drawer-mode={chatMode}
-                className="flex-1 overflow-y-auto p-2.5 space-y-1"
-              >
-                {visibleSessions.length === 0 && !loadingSessions ? (
-                  <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
-                    暂无酷酷会话，点击上方新建
-                  </div>
-                ) : (
-                  visibleSessions.map((s) => {
-                    const active = s.id === activeSessionId;
-                    const staggerIdx = sessionStagger.get(s.id);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        data-press-surface="row"
-                        data-session-item-id={s.id}
-                        data-session-kind={s.kind}
-                        data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-                        style={
-                          staggerIdx !== undefined
-                            ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
-                            : undefined
-                        }
-                        onClick={() => {
-                          onSelectSession(s.id);
-                          onClose();
-                        }}
-                        className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                          staggerIdx !== undefined ? 'list-item-stagger' : ''
-                        } ${
-                          active
-                            ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                            : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs truncate">{s.title}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                            {s.kind === 'subagent' ? '后台' : '酷酷'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          ) : (
-            <div
-              data-koukou-single-thread-note="true"
-              className="flex-1 px-4 py-6 text-xs text-[var(--text-muted)] leading-relaxed"
+          <div className="px-3.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
+              {chatMode === 'pet' ? '抠抠会话' : '酷酷会话'}
+              <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
+                {loadingSessions ? '…' : visibleSessions.length}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onCreateSession(chatMode);
+                onClose();
+              }}
+              className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+              style={{ minHeight: '32px' }}
             >
-              抠抠这边只保留一条持续对话流，无需切换会话。
-            </div>
-          )}
+              <Plus className="h-3 w-3" />
+              新建
+            </button>
+          </div>
+
+          <div
+            ref={sessionListRef}
+            data-mobile-solid-list="true"
+            data-scroll-fade={sessionFade}
+            data-session-drawer-mode={chatMode}
+            className="flex-1 overflow-y-auto p-2.5 space-y-1"
+          >
+            {visibleSessions.length === 0 && !loadingSessions ? (
+              <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                暂无{chatMode === 'pet' ? '抠抠' : '酷酷'}会话，点击上方新建
+              </div>
+            ) : (
+              visibleSessions.map((s) => {
+                const active = s.id === activeSessionId;
+                const staggerIdx = sessionStagger.get(s.id);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-press-surface="row"
+                    data-session-item-id={s.id}
+                    data-session-kind={s.kind}
+                    data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                    style={
+                      staggerIdx !== undefined
+                        ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
+                        : undefined
+                    }
+                    onClick={() => {
+                      onSelectSession(s.id);
+                      onClose();
+                    }}
+                    className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
+                      staggerIdx !== undefined ? 'list-item-stagger' : ''
+                    } ${
+                      active
+                        ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                        : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs truncate">{s.title}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
         {/* Footer Corner: 3rd Top-Level Entry (后台屏幕) + Logout */}

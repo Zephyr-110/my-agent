@@ -14,6 +14,7 @@ import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
 import { MemoryProseView } from './components/memory/MemoryProseView';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
+import { PetAvatar } from './components/PetAvatar';
 import { PetView } from './components/PetView';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
@@ -44,7 +45,6 @@ import {
   formatTurnSummaryForPersona,
   getPersonaIdentity,
 } from './lib/persona';
-import { getStoredDefaultPersona } from './lib/petStateBackground';
 import { usePetBackgroundSignals } from './lib/usePetBackgroundSignals';
 import { type PetAvatarState, SLEEP_IDLE_THRESHOLD_MS } from './lib/petState';
 import {
@@ -69,6 +69,7 @@ import {
 } from './lib/sessionIsolation';
 import {
   getStoredChatPersonaMode,
+  resolveLoginTargetPersona,
   setStoredChatPersonaMode,
 } from './lib/submissionQueue';
 import type { AppTheme } from './lib/theme';
@@ -575,6 +576,7 @@ export function App() {
               : 'bg-[var(--text-muted)]';
 
   const handleLogout = async () => {
+    setStoredChatPersonaMode(chatMode);
     await api.logout();
     setAuthed(false);
   };
@@ -794,10 +796,12 @@ export function App() {
   }
 
   if (!authed) {
+    const loginTargetPersona = resolveLoginTargetPersona();
     return (
       <LoginGate
+        targetPersona={loginTargetPersona}
         onAuthenticated={() => {
-          const preferred = getStoredDefaultPersona();
+          const preferred = resolveLoginTargetPersona();
           setStoredChatPersonaMode(preferred);
           setChatMode(preferred);
           setLastPersonaTheme(preferred === 'pet' ? 'pet' : 'ops');
@@ -829,7 +833,7 @@ export function App() {
   ];
 
   const isDesktopOpsChatSplit =
-    tab === 'home' && activeTheme === 'ops' && Boolean(opsStageBounds && opsStageBounds.width > 0);
+    tab === 'home' && Boolean(opsStageBounds && opsStageBounds.width > 0);
   const opsSurfaceContext: 'chat-desktop-split' | 'chat-full' | 'panel' = isDesktopOpsChatSplit
     ? 'chat-desktop-split'
     : tab === 'home'
@@ -881,6 +885,7 @@ export function App() {
       {/* Desktop Sidebar (strictly 3 top-level entries: 家 / 抠抠 + corner 后台) */}
       <DesktopSidebar
         activeTheme={activeTheme}
+        avatarState={headerTurnState}
         connected={connected}
         tab={tab}
         onNavigateTab={(next) => navigateTab(next)}
@@ -900,12 +905,7 @@ export function App() {
               title="打开导航与会话边栏"
               className="md:hidden btn-tactile h-10 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <img
-                src="/brand/coco-logo-icon.png"
-                alt=""
-                aria-hidden="true"
-                className="h-6 w-6 shrink-0 rounded-full object-contain select-none"
-              />
+              <PetAvatar persona={activeTheme} variant="badge" size="xs" state={headerTurnState} />
               <span className="pet-display-title text-[13.5px] font-bold text-[var(--text-primary)] leading-none">
                 Coco
               </span>
@@ -1138,6 +1138,7 @@ export function App() {
         onSelectSession={handleSidebarSelectSession}
         onCreateSession={(kind) => void handleSidebarCreateSession(kind)}
         activeTheme={activeTheme}
+        avatarState={headerTurnState}
         connected={connected}
         onLogout={() => void handleLogout()}
       />
@@ -1150,8 +1151,8 @@ export function App() {
         sessions={sessions}
       />
 
-      {/* Seamless 340ms post-login CRT handover overlay (crossfades out over live App) */}
-      {loginHandover && <LoginGate onAuthenticated={() => {}} exiting />}
+      {/* Seamless 360ms post-login persona-closeup handover overlay (crossfades out over live App) */}
+      {loginHandover && <LoginGate onAuthenticated={() => {}} exiting targetPersona={chatMode} />}
     </div>
   );
 }

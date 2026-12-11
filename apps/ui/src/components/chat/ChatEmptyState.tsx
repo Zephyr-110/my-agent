@@ -24,20 +24,14 @@ export function ChatEmptyState({ persona, petState, onQuickSend }: ChatEmptyStat
       className="my-auto py-8 px-4 rounded-[var(--radius-card-lg)] flex flex-col items-center text-center"
       style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
     >
-      {!isOps && (
-        <PetAvatar
-          persona="pet"
-          variant="hero"
-          size="lg"
-          interactive
-          state={petState}
-        />
-      )}
-      <h2
-        className={`pet-display-title ${
-          isOps ? 'text-[20px]' : 'mt-4 text-[18px]'
-        } font-bold text-[var(--text-primary)]`}
-      >
+      <PetAvatar
+        persona={persona}
+        variant="hero"
+        size="lg"
+        interactive
+        state={petState}
+      />
+      <h2 className="pet-display-title mt-4 text-[18px] font-bold text-[var(--text-primary)]">
         {identity.readyHeadline}
       </h2>
       <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">

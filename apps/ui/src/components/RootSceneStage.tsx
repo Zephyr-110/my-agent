@@ -89,7 +89,8 @@ export function RootSceneStage({
             targetState={petTargetState}
             eventPulse={petEventPulse}
             isKoukouSleeping={isKoukouSleeping}
-            surfaceContext={opsSurfaceContext === 'panel' ? 'panel' : 'chat-full'}
+            surfaceContext={opsSurfaceContext}
+            stageBounds={opsSurfaceContext === 'chat-desktop-split' ? opsStageBounds : null}
           />
         ) : (
           <StateBackgroundPlayer

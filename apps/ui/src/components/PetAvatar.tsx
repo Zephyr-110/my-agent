@@ -147,7 +147,7 @@ export function PetAvatar({
           className={
             persona === 'ops'
               ? 'h-full w-full object-cover object-[50%_24%] scale-[1.16]'
-              : 'h-full w-full object-contain scale-[1.12] translate-y-[2%]'
+              : 'h-full w-full object-cover object-[50%_38%] scale-[1.04]'
           }
         />
       </span>
@@ -189,8 +189,6 @@ export function PetAvatar({
               ? 'coco-sleeping'
               : 'coco-idle';
 
-  const compactHero = px <= 56;
-
   return (
     <span
       className={`relative inline-flex items-center justify-center shrink-0 select-none ${
@@ -206,20 +204,6 @@ export function PetAvatar({
         triggerEasterEgg(true);
       }}
     >
-      {/* Subtle grounded shadow (Pet warm plushie cutout only) */}
-      {persona === 'pet' && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 rounded-full"
-          style={{
-            width: Math.round(px * 0.58),
-            height: size === 'xl' ? 12 : compactHero ? 5 : 9,
-            background:
-              'radial-gradient(ellipse at center, rgba(110, 80, 56, 0.2) 0%, rgba(110, 80, 56, 0) 72%)',
-          }}
-        />
-      )}
-
       <img
         key={jellyActive ? `jelly-${jellyKey}` : `${persona}-base`}
         src={spriteSrc}
@@ -234,8 +218,10 @@ export function PetAvatar({
             ? { maskImage: OPS_HERO_MASK, WebkitMaskImage: OPS_HERO_MASK }
             : undefined
         }
-        className={`coco-sprite relative z-10 h-full w-full object-contain ${
-          persona === 'pet' ? 'drop-shadow-[0_6px_14px_rgba(110,80,56,0.16)]' : 'rounded-full'
+        className={`coco-sprite relative z-10 h-full w-full object-cover rounded-full ${
+          persona === 'pet'
+            ? 'border-2 border-[var(--border-strong)] shadow-[var(--shadow-card)]'
+            : ''
         } ${stateAnimClass} ${jellyActive ? 'coco-jelly' : ''}`}
       />
 
