@@ -4,6 +4,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
   type LanguageModel,
+  type LanguageModelUsage,
   type ModelMessage,
   type ToolSet,
   generateText,
@@ -18,6 +19,7 @@ import type {
 } from '@my-agent/shared';
 import { type BrainConfig, upsertEnvFileKey } from '../config.js';
 import type { AgentDatabase, LlmProviderRow } from '../memory/db.js';
+import type { TokenQuota } from '../tenants/quota.js';
 
 export function maskApiKey(key: string | undefined): string | null {
   if (!key || key.trim().length === 0) return null;
@@ -129,8 +131,14 @@ export type RoleReadiness =
 export class LlmRouter {
   constructor(
     private readonly db: AgentDatabase,
-    private readonly config: BrainConfig
+    private readonly config: BrainConfig,
+    private readonly quota?: TokenQuota,
+    private readonly allowOpsFallback = true,
   ) {}
+
+  private withUsage<T>(call: (record: (usage: LanguageModelUsage) => void) => Promise<T>): Promise<T> {
+    return this.quota ? this.quota.run(call) : call(() => {});
+  }
 
   listPublicProviders(): LlmProviderPublicDto[] {
     return this.db.listProviders().map((row) => {
@@ -388,7 +396,9 @@ export class LlmRouter {
   }
 
   resolveRoleTargets(role: LlmRole): ResolvedModelTarget[] {
-    const route = this.db.getRoleRoute(role) ?? this.db.getRoleRoute('main_ops');
+    if (!this.allowOpsFallback && role !== 'pet_social' && role !== 'memory_dream') return [];
+    const route = this.db.getRoleRoute(role) ??
+      (this.allowOpsFallback ? this.db.getRoleRoute('main_ops') : undefined);
     if (!route) return [];
 
     const targets: ResolvedModelTarget[] = [];
@@ -463,6 +473,7 @@ export class LlmRouter {
           name: provider.id,
           apiKey,
           baseURL: provider.base_url || 'https://api.openai.com/v1',
+          includeUsage: true,
         });
         return instance(modelId);
       }
@@ -488,17 +499,25 @@ export class LlmRouter {
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i]!;
       try {
-        const result = await generateText({
-          model: target.model,
-          ...(input.system ? { system: input.system } : {}),
-          ...(input.messages ? { messages: input.messages } : { prompt: input.prompt ?? '' }),
-          ...(input.tools ? { tools: input.tools } : {}),
-          ...(target.temperature !== undefined ? { temperature: target.temperature } : {}),
-          ...(target.maxOutputTokens !== undefined
-            ? { maxOutputTokens: target.maxOutputTokens }
-            : {}),
-          ...(target.providerOptions ? { providerOptions: target.providerOptions as never } : {}),
-          ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+        const result = await this.withUsage(async (record) => {
+          const reported: LanguageModelUsage[] = [];
+          try {
+            return await generateText({
+              model: target.model,
+              ...(input.system ? { system: input.system } : {}),
+              ...(input.messages ? { messages: input.messages } : { prompt: input.prompt ?? '' }),
+              ...(input.tools ? { tools: input.tools } : {}),
+              ...(target.temperature !== undefined ? { temperature: target.temperature } : {}),
+              ...(target.maxOutputTokens !== undefined
+                ? { maxOutputTokens: target.maxOutputTokens }
+                : {}),
+              ...(target.providerOptions ? { providerOptions: target.providerOptions as never } : {}),
+              ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+              onStepEnd: ({ usage }) => { reported.push(usage); },
+            });
+          } finally {
+            for (const usage of reported) record(usage);
+          }
         });
         return { text: result.text, providerId: target.providerId, modelId: target.modelId };
       } catch (err) {
@@ -546,7 +565,8 @@ export class LlmRouter {
       target: ResolvedModelTarget,
       msgs: ModelMessage[],
       stepSignal: AbortSignal
-    ) => {
+    ) => this.withUsage(async (record) => {
+      stepSignal.throwIfAborted();
       const result = streamText({
         model: target.model,
         system: input.system,
@@ -561,6 +581,8 @@ export class LlmRouter {
       });
 
       let text = '';
+      let streamError: unknown;
+      let hasStreamError = false;
       const toolCalls: Array<{
         toolCallId: string;
         toolName: string;
@@ -577,13 +599,17 @@ export class LlmRouter {
             toolName: part.toolName,
             input: (part.input ?? {}) as Record<string, unknown>,
           });
-        } else if (part.type === 'error') {
-          throw part.error;
+        } else if (part.type === 'finish-step') {
+          record(part.usage);
+        } else if (part.type === 'error' && !hasStreamError) {
+          streamError = part.error;
+          hasStreamError = true;
         }
       }
 
+      if (hasStreamError) throw streamError;
       return { text, toolCalls };
-    };
+    });
 
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i]!;

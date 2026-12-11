@@ -11,6 +11,7 @@
 | `03-uds-protocol-and-ops-hand.md` | Rust `ops-hand` 接口文档：UDS 协议、全功能 `exec_shell`、防注入隔离、L3 拦截与 Watchdog |
 | `04-api-and-websocket.md` | TS `brain` 对外接口文档：REST API、WebSocket 实时事件协议、鉴权与 ntfy 推送载荷 |
 | `05-sqlite-schema.md` | SQLite 完整建表 DDL、FTS5 跨会话检索索引与状态机枚举定义 |
+| `06-multi-tenant-backend.md` | 多租户迁移、回滚、邀请码、宠物配置与额度接口 |
 
 ## 2. 技术栈总览
 

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type http from 'node:http';
 import { serve } from '@hono/node-server';
 import { WebSocketServer } from 'ws';
@@ -16,8 +17,8 @@ import {
   type BrainAppDeps,
   buildAllowedOriginSet,
   createBrainApp,
-  isAuthorizedToken,
 } from './gateway/app.js';
+import { resolvePrincipal } from './gateway/auth-helpers.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
 import { UploadService } from './media/uploads.js';
@@ -43,6 +44,7 @@ import { PetPersonaService } from './persona/pet.js';
 import { createPetDailyDraftJob } from './persona/pet-daily-job.js';
 import { createPetTools } from './persona/pet-tools.js';
 import { createPetTurnHook } from './persona/pet-turn-hooks.js';
+import { formatPetProfile, type PetProfile } from './persona/pet-profile.js';
 import { SkillRegistry } from './persona/skills.js';
 import { createBaseTools } from './runtime/base-tools.js';
 import { RuntimeEngine } from './runtime/engine.js';
@@ -52,19 +54,29 @@ import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
 import { ScheduledTaskRunner } from './runtime/scheduled-tasks.js';
 import { createScheduledTasksJob } from './runtime/scheduled-tasks-job.js';
 import { createSocialApprovalExecutor } from './social/social-approval-executor.js';
+import { AccountStore } from './tenants/accounts.js';
+import { migrateOwnerLayout, OWNER_ID, tenantConfig } from './tenants/layout.js';
+import { createPetRuntime, type PetRuntime } from './tenants/pet-runtime.js';
+import { TokenQuota } from './tenants/quota.js';
 import { makeId } from './utils/id.js';
 
 export interface BrainRuntimeContext extends BrainAppDeps {
   app: ReturnType<typeof createBrainApp>;
   heartbeat: HeartbeatScheduler;
+  findTenant(id: string): PetRuntime | undefined;
+  startJobs(): void;
+  close(): void;
 }
 
 export function bootstrapBrain(
   overrides: Partial<BrainConfig> = {},
   customHand?: HandClientLike
 ): BrainRuntimeContext {
-  const config = loadConfig(overrides);
+  const rootConfig = loadConfig(overrides);
+  const config = migrateOwnerLayout(rootConfig);
   const db = new AgentDatabase(config.dbPath);
+  const accounts = new AccountStore(db);
+  accounts.removeMissingAccounts((id) => fs.existsSync(tenantConfig(rootConfig, id).dataDir));
   const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir, {
     opsSkillsDir: config.opsSkillsDir,
     petSkillsDir: config.petSkillsDir,
@@ -79,7 +91,8 @@ export function bootstrapBrain(
     petSkillsDir: config.petSkillsDir,
   });
   const wsHub = new WsHub();
-  const llm = new LlmRouter(db, config);
+  const quota = new TokenQuota(db, config.defaultMonthlyTokenLimit);
+  const llm = new LlmRouter(db, config, quota);
   const notify = new NotifyAdapter(config);
   const social = new SocialAdapter(config);
   const web = new WebAdapter(config, {
@@ -108,7 +121,10 @@ export function bootstrapBrain(
   approvals.registerExecutor(createShellApprovalExecutor(hand, config.handHmacSecret));
   approvals.registerExecutor(createSocialApprovalExecutor(social, db));
   const petCapabilityPort = new PetCapabilityAdapter(db, vault, approvals, wsHub);
-  const pet = new PetPersonaService(petCapabilityPort, skills, llm);
+  const pet = new PetPersonaService(petCapabilityPort, skills, llm, () => {
+    const profile = db.getAppSetting<PetProfile>('pet_profile')?.value;
+    return profile ? formatPetProfile(profile) : '';
+  });
   const opsPetBridge = new OpsPetBridgeService(db, vault, llm);
   const scheduledTasks = new ScheduledTaskRunner({
     db,
@@ -171,6 +187,7 @@ export function bootstrapBrain(
   heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
 
   const deps: BrainAppDeps = {
+    userId: OWNER_ID,
     config,
     db,
     vault,
@@ -189,10 +206,53 @@ export function bootstrapBrain(
     wsHub,
     backup,
     uploads,
+    quota,
   };
-  const app = createBrainApp(deps);
+  const owner = { ...deps, heartbeat };
+  const pets = new Map<string, PetRuntime>();
+  let jobsStarted = false;
+  const findTenant = (id: string): PetRuntime | undefined => {
+    if (id === OWNER_ID) return owner;
+    const paths = tenantConfig(rootConfig, id);
+    if (!fs.statSync(paths.dbPath, { throwIfNoEntry: false })?.isFile()) return undefined;
+    const existing = pets.get(id);
+    if (existing) return existing;
+    const petRuntime = createPetRuntime(id, paths, db);
+    pets.set(id, petRuntime);
+    if (jobsStarted) petRuntime.heartbeat.start();
+    return petRuntime;
+  };
+  const provision = (id: string) => {
+    const paths = tenantConfig(rootConfig, id);
+    fs.mkdirSync(paths.dataDir, { mode: 0o700 });
+    try {
+      createPetRuntime(id, paths, db).db.close();
+    } catch (error) {
+      fs.rmSync(paths.dataDir, { recursive: true, force: true });
+      throw error;
+    }
+  };
+  const app = createBrainApp(owner, accounts, findTenant, provision);
 
-  return { ...deps, app, heartbeat };
+  return {
+    ...owner, app, findTenant,
+    startJobs() {
+      if (jobsStarted) return;
+      for (const { id } of accounts.list()) findTenant(id);
+      jobsStarted = true;
+      heartbeat.start();
+      for (const petRuntime of pets.values()) petRuntime.heartbeat.start();
+    },
+    close() {
+      heartbeat.stop();
+      for (const petRuntime of pets.values()) {
+        petRuntime.heartbeat.stop();
+        petRuntime.db.close();
+      }
+      pets.clear();
+      db.close();
+    },
+  };
 }
 
 export function attachWebSocketServer(
@@ -206,6 +266,11 @@ export function attachWebSocketServer(
   server.on('upgrade', (req, socket, head) => {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     if (reqUrl.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+    if (reqUrl.searchParams.has('user_id')) {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();
       return;
     }
@@ -225,52 +290,58 @@ export function attachWebSocketServer(
     const cookieMatch = cookieHeader.match(/(?:^|;\s*)agent_session=([^;]+)/);
     const cookieToken = cookieMatch?.[1];
 
-    const ok =
-      isAuthorizedToken(tokenQuery, ctx.config.masterToken, ctx.db) ||
-      isAuthorizedToken(bearer, ctx.config.masterToken, ctx.db) ||
-      isAuthorizedToken(cookieToken, ctx.config.masterToken, ctx.db);
-
-    if (!ok) {
+    let token: string | undefined;
+    let principal: ReturnType<typeof resolvePrincipal> = null;
+    for (const candidate of [tokenQuery, bearer, cookieToken]) {
+      principal = resolvePrincipal(candidate, ctx.config.masterToken, ctx.db);
+      if (principal) {
+        token = candidate;
+        break;
+      }
+    }
+    const tenant = principal && ctx.findTenant(principal.userId);
+    if (!principal || !tenant) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return;
     }
 
+    const { userId, sessionId } = principal;
+    const hub = tenant.wsHub;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
-    });
-  });
+      const clientId = makeId('ws');
+      const stillAuthorized = () => {
+        const current = resolvePrincipal(token, ctx.config.masterToken, ctx.db);
+        if (current?.userId === userId && current.sessionId === sessionId) return true;
+        ws.close(1008, 'Session expired or revoked');
+        return false;
+      };
+      hub.addClient({
+        id: clientId,
+        send: (data) => {
+          if (ws.readyState === ws.OPEN && stillAuthorized()) ws.send(data);
+        },
+        close: () => ws.close(),
+      });
 
-  wss.on('connection', (ws) => {
-    const clientId = makeId('ws');
-    ctx.wsHub.addClient({
-      id: clientId,
-      send: (data) => {
-        if (ws.readyState === ws.OPEN) ws.send(data);
-      },
-      close: () => ws.close(),
-    });
-
-    ws.on('message', (raw) => {
-      try {
-        const parsed = WsClientMessageSchema.safeParse(JSON.parse(raw.toString('utf8')));
-        if (!parsed.success) return;
-        if (parsed.data.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
-        } else if (parsed.data.type === 'subscribe_ops') {
-          if (parsed.data.enabled) {
-            ctx.wsHub.subscribe(clientId, OPS_WS_TOPIC);
-          } else {
-            ctx.wsHub.unsubscribe(clientId, OPS_WS_TOPIC);
+      ws.on('message', (raw) => {
+        if (!stillAuthorized()) return;
+        try {
+          const parsed = WsClientMessageSchema.safeParse(JSON.parse(raw.toString('utf8')));
+          if (!parsed.success) return;
+          if (parsed.data.type === 'ping') {
+            ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
+          } else if (parsed.data.type === 'subscribe_ops' && userId === OWNER_ID) {
+            if (parsed.data.enabled) hub.subscribe(clientId, OPS_WS_TOPIC);
+            else hub.unsubscribe(clientId, OPS_WS_TOPIC);
           }
+        } catch {
+          // ignore malformed frames
         }
-      } catch {
-        // ignore malformed frames
-      }
-    });
+      });
 
-    ws.on('close', () => {
-      ctx.wsHub.removeClient(clientId);
+      ws.on('close', () => hub.removeClient(clientId));
+      wss.emit('connection', ws, req);
     });
   });
 
@@ -279,6 +350,7 @@ export function attachWebSocketServer(
 
 export function startBrainServer(overrides: Partial<BrainConfig> = {}) {
   const ctx = bootstrapBrain(overrides);
+  ctx.startJobs();
   const server = serve(
     {
       fetch: ctx.app.fetch,
@@ -293,13 +365,11 @@ export function startBrainServer(overrides: Partial<BrainConfig> = {}) {
   ) as unknown as http.Server;
 
   const wss = attachWebSocketServer(server, ctx);
-  ctx.heartbeat.start();
-
   const shutdown = () => {
-    ctx.heartbeat.stop();
+    for (const client of wss.clients) client.terminate();
     wss.close();
     server.close();
-    ctx.db.close();
+    ctx.close();
   };
 
   return { ctx, server, wss, shutdown };

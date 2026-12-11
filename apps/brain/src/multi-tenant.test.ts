@@ -1,0 +1,408 @@
+import { once } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import WebSocket from 'ws';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadConfig } from './config.js';
+import { hashSessionToken } from './gateway/auth-helpers.js';
+import { attachWebSocketServer, bootstrapBrain, type BrainRuntimeContext } from './index.js';
+import { AgentDatabase } from './memory/db.js';
+import { OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
+import { migrateOwnerLayout } from './tenants/layout.js';
+
+const master = 'multi-tenant-owner-token';
+const password = 'a-long-test-password';
+const cleanup: Array<() => void> = [];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  while (cleanup.length) cleanup.pop()!();
+});
+
+function fixture() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-mt1-'));
+  cleanup.push(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const options = {
+    dataDir, masterToken: master, brainEnvPath: path.join(dataDir, 'brain.env'),
+    defaultMonthlyTokenLimit: 100, backupGitRemote: null, backupPassphrase: null,
+  };
+  return {
+    dataDir, options,
+    boot: () => bootstrapBrain(options),
+  };
+}
+
+function request(
+  ctx: BrainRuntimeContext, url: string, token?: string, method = 'GET', body?: unknown,
+) {
+  return ctx.app.request(url, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function invite(ctx: BrainRuntimeContext, expiresAt?: number): Promise<string> {
+  const response = await request(ctx, '/api/admin/invites', master, 'POST',
+    expiresAt === undefined ? {} : { expires_at: expiresAt });
+  expect(response.status).toBe(201);
+  return (await response.json()).data.code;
+}
+
+function register(ctx: BrainRuntimeContext, username: string, code: string) {
+  return request(ctx, '/api/auth/register', undefined, 'POST', { username, password, invite_code: code });
+}
+
+async function addUser(ctx: BrainRuntimeContext, username: string) {
+  const response = await register(ctx, username, await invite(ctx));
+  expect(response.status).toBe(201);
+  const { session_token: token, session_id: sessionId } = (await response.json()).data;
+  const userId = ctx.db.findActiveAuthSessionByHash(hashSessionToken(token))!.user_id;
+  return { token: token as string, sessionId: sessionId as string, userId };
+}
+
+describe('multi-tenant backend', () => {
+  it('only registers with unexpired, single-use invites and binds password sessions to their accounts', async () => {
+    const ctx = fixture().boot();
+    cleanup.push(() => ctx.close());
+    const invalid = await register(ctx, 'alice', 'invalid');
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error.code).toBe('INVALID_INVITE');
+
+    const expiresAt = Date.now() + 60_000;
+    const expiring = await invite(ctx, expiresAt);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
+    const expired = await register(ctx, 'alice', expiring);
+    expect((await expired.json()).error.code).toBe('INVALID_INVITE');
+    clock.mockRestore();
+
+    const shared = await invite(ctx);
+    const results = await Promise.all([register(ctx, 'race-one', shared), register(ctx, 'race-two', shared)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([201, 400]);
+
+    const alice = await addUser(ctx, 'Alice');
+    const duplicateInvite = await invite(ctx);
+    expect((await register(ctx, 'ALICE', duplicateInvite)).status).toBe(409);
+    expect((await register(ctx, 'bob', duplicateInvite)).status).toBe(201);
+    expect((await register(ctx, 'another', duplicateInvite)).status).toBe(400);
+
+    const login = await request(ctx, '/api/auth/user/login', undefined, 'POST', { username: 'ALICE', password });
+    expect(login.status).toBe(200);
+    expect(login.headers.get('set-cookie')).toContain('HttpOnly');
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const me = await ctx.app.request('/api/auth/me', { headers: { Cookie: cookie } });
+    expect((await me.json()).data.session_id).toBe((await login.json()).data.session_id);
+    const mySessions = await request(ctx, '/api/auth/sessions', alice.token);
+    expect((await mySessions.json()).data).toEqual([
+      expect.objectContaining({ auth_method: 'password' }),
+      expect.objectContaining({ auth_method: 'password' }),
+    ]);
+    expect((await request(ctx, `/api/auth/sessions/${alice.sessionId}`, master, 'DELETE')).status).toBe(404);
+    expect((await request(ctx, '/api/auth/user/login', undefined, 'POST',
+      { username: 'alice', password: 'wrong-password' })).status).toBe(401);
+    expect((await request(ctx, '/api/admin/invites', alice.token, 'POST', {})).status).toBe(404);
+  });
+
+  it('isolates chat, vault files, uploads, scheduled tasks, and owner-only endpoints at the API boundary', async () => {
+    const ctx = fixture().boot();
+    cleanup.push(() => ctx.close());
+    // Keep this upload isolation test independent of the host volume's free space.
+    vi.spyOn(fs, 'statfsSync').mockReturnValue({ blocks: 100, bavail: 90 } as fs.StatsFs);
+    const alice = await addUser(ctx, 'alice');
+    const bob = await addUser(ctx, 'bob');
+    const session = await request(ctx, '/api/chat/sessions', alice.token, 'POST', { title: 'Alice private' });
+    expect(session.status).toBe(201);
+    const sessionId = (await session.json()).data.id;
+    const messagePath = `/api/chat/sessions/${sessionId}/messages`;
+    const message = await request(ctx, messagePath, alice.token, 'POST', { content: 'Alice only' });
+    expect(message.status).toBe(202);
+    const taskId = (await message.json()).data.task_id;
+    await vi.waitFor(() => expect(ctx.findTenant(alice.userId)!.db.getTask(taskId)?.status).toBe('FAILED'));
+    expect((await request(ctx, messagePath, bob.token)).status).toBe(404);
+    expect((await request(ctx, messagePath, master)).status).toBe(404);
+    expect((await request(ctx, `/api/chat/tasks/${taskId}/abort`, bob.token, 'POST')).status).toBe(404);
+    expect((await (await request(ctx, '/api/chat/sessions/sess_pet/messages', bob.token)).json()).data.messages)
+      .toEqual([]);
+    expect((await request(ctx, '/api/chat/sessions', alice.token, 'POST', { kind: 'main' })).status).toBe(403);
+    expect((await request(ctx, '/api/chat/sessions?user_id=owner', alice.token)).status).toBe(400);
+    expect((await request(ctx, '/api/chat/sessions', alice.token, 'POST', { user_id: 'owner' })).status).toBe(400);
+
+    const memoryPath = 'memories/private.md';
+    const file = `/api/vault/file?path=${memoryPath}`;
+    expect((await request(ctx, '/api/vault/file', alice.token, 'PUT',
+      { path: memoryPath, content: 'Alice private vault' })).status).toBe(200);
+    expect((await (await request(ctx, file, alice.token)).json()).data.content).toBe('Alice private vault');
+    expect((await request(ctx, file, bob.token)).status).toBe(404);
+    expect((await request(ctx, '/api/vault/file?path=memories/public-memory.md', bob.token)).status).toBe(404);
+    expect((await request(ctx, '/api/vault/file?path=memories/../../owner/memories/PET_SOUL.md', bob.token)).status)
+      .toBe(400);
+
+    const uploaded = await ctx.app.request(`/api/uploads?filename=private.txt&session_id=${sessionId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${alice.token}`, 'Content-Type': 'text/plain' },
+      body: 'Alice private upload',
+    });
+    expect(uploaded.status).toBe(201);
+    const upload = (await uploaded.json()).data;
+    expect(await (await request(ctx, upload.url, alice.token)).text()).toBe('Alice private upload');
+    expect((await request(ctx, upload.url, bob.token)).status).toBe(404);
+    expect((await request(ctx, upload.url, bob.token, 'DELETE')).status).toBe(404);
+    expect(fs.existsSync(path.join(ctx.config.dataDir, '..', alice.userId, 'uploads', upload.path))).toBe(true);
+
+    const scheduleUrl = '/api/pet/scheduled-tasks';
+    const schedule = await request(ctx, scheduleUrl, alice.token, 'POST',
+      { title: 'Alice reminder', prompt: 'Remember this', schedule_kind: 'once', delay_minutes: 1 });
+    expect(schedule.status).toBe(201);
+    const task = (await schedule.json()).data;
+    expect((await (await request(ctx, scheduleUrl, bob.token)).json()).data).toEqual([]);
+    expect((await request(ctx, `${scheduleUrl}/${task.id}`, bob.token, 'PATCH', { enabled: false })).status).toBe(404);
+    const afterDue = new Date(task.next_run_at + 1);
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+    expect(await aliceRuntime.heartbeat.runJobById('runtime.scheduled_tasks', afterDue)).toBe(true);
+    expect(await ctx.findTenant(bob.userId)!.heartbeat.runJobById('runtime.scheduled_tasks', afterDue)).toBe(false);
+    expect(aliceRuntime.db.getScheduledTask(task.id)?.last_status).toBe('failed');
+
+    for (const ownerPath of ['/api/ops/metrics', '/api/approvals', '/api/settings/models',
+      '/api/pet/posts', '/api/pet/reviews', '/api/pet/status', '/api/auth/passkey/credentials']) {
+      // Even if the client still has an owner cookie, the valid bearer session is authoritative.
+      const forbidden = await ctx.app.request(ownerPath, {
+        headers: { Authorization: `Bearer ${bob.token}`, Cookie: `agent_session=${master}` },
+      });
+      expect(forbidden.status, ownerPath).toBe(404);
+    }
+    expect((await request(ctx, '/api/pet/posts', master)).status).toBe(200);
+  });
+
+  it('meters streaming and private daily generations, serializes concurrent calls, and persists the UTC quota', async () => {
+    const test = fixture();
+    const ctx = test.boot();
+    let active = ctx;
+    cleanup.push(() => active.close());
+    const alice = await addUser(ctx, 'alice');
+    const bob = await addUser(ctx, 'bob');
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+    const limit = await request(ctx, '/api/admin/users/alice/quota', master, 'PUT', { monthly_token_limit: 12 });
+    expect(limit.status).toBe(200);
+    expect((await request(ctx, '/api/admin/users/alice/quota', bob.token, 'PUT',
+      { monthly_token_limit: 1000 })).status).toBe(404);
+
+    vi.stubEnv('MT1_TEST_PROVIDER_KEY', 'local-test-key');
+    ctx.llm.upsertProvider({
+      id: 'mt1', protocol: 'openai-compatible', baseURL: 'https://mt1.example.test/v1',
+      envKeyName: 'MT1_TEST_PROVIDER_KEY',
+    });
+    ctx.llm.upsertRoleRoute({ role: 'pet_social', providerId: 'mt1', modelId: 'mt1-model' });
+    const requests: Array<{ stream?: boolean; messages: Array<{ content: string }>; stream_options?: unknown;
+      tools?: Array<{ function: { name: string } }> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as (typeof requests)[number];
+      requests.push(body);
+      const common = { id: 'mt1', model: 'mt1-model', created: 1 };
+      const usage = { prompt_tokens: 4, completion_tokens: 2, total_tokens: 7 };
+      if (!body.stream) {
+        return Response.json({ ...common, choices: [{ index: 0, finish_reason: 'stop',
+          message: { role: 'assistant', content: 'A reminder from your cat' } }], usage });
+      }
+      const frames = [
+        { ...common, choices: [{ index: 0, delta: { content: 'Miaow' }, finish_reason: null }] },
+        { ...common, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+        { ...common, choices: [], usage },
+      ];
+      return new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') +
+        'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+    }));
+
+    expect((await request(ctx, '/api/pet/profile', alice.token, 'PUT', {
+      name: 'Mooncat', custom_personality: 'Makes quiet jokes',
+    })).status).toBe(200);
+    expect((await (await request(ctx, '/api/pet/templates', alice.token)).json()).data).toHaveLength(4);
+    const talk = await request(ctx, '/api/chat/sessions/sess_pet/messages', alice.token, 'POST',
+      { content: 'A story for the diary' });
+    expect(talk.status).toBe(202);
+    const taskId = (await talk.json()).data.task_id;
+    await vi.waitFor(() => expect(aliceRuntime.db.getTask(taskId)?.status).toBe('COMPLETED'));
+    expect(requests[0]?.messages[0]?.content).toContain('Mooncat');
+    expect(requests[0]?.messages[0]?.content).toContain('Makes quiet jokes');
+    expect(requests[0]?.tools?.map(({ function: tool }) => tool.name).sort()).toEqual([
+      'read_memory', 'write_memory',
+    ]);
+    expect(requests[0]?.stream_options).toEqual({ include_usage: true });
+    expect(aliceRuntime.quota.status().used_tokens).toBe(7);
+    const evening = new Date();
+    evening.setHours(20, 0, 0, 0);
+    const competing = await Promise.allSettled([
+      aliceRuntime.heartbeat.runJobById('pet.daily_memory', evening),
+      aliceRuntime.llm.generateTextForRole('pet_social', { prompt: 'Concurrent request' }),
+    ]);
+    expect(competing[0]).toMatchObject({ status: 'fulfilled', value: true });
+    expect(competing[1]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({
+      message: expect.stringContaining('Monthly token limit'),
+    }) });
+    expect(await ctx.findTenant(bob.userId)!.heartbeat.runJobById('pet.daily_memory', evening)).toBe(false);
+    expect(aliceRuntime.db.listSocialPosts()).toEqual([]);
+    expect(aliceRuntime.vault.listVaultFiles().some(({ path }) => path.includes('pet-daily/'))).toBe(true);
+    expect(requests).toHaveLength(2);
+
+    const blocked = await request(ctx, '/api/chat/sessions/sess_pet/messages', alice.token, 'POST',
+      { content: 'Over the limit' });
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).error.code).toBe('MONTHLY_TOKEN_LIMIT_EXCEEDED');
+    const bobQuota = await request(ctx, '/api/account/quota', bob.token);
+    expect((await bobQuota.json()).data).toMatchObject({ limit: 100, used_tokens: 0 });
+    ctx.close();
+    active = test.boot();
+    const persisted = await request(active, '/api/account/quota', alice.token);
+    expect((await persisted.json()).data).toMatchObject({ limit: 12, used_tokens: 14 });
+    expect(active.findTenant(alice.userId)!.quota.status('2099-01').used_tokens).toBe(0);
+  });
+
+  it('scopes WebSocket events and ops subscriptions to the authenticated account', async () => {
+    const ctx = fixture().boot();
+    cleanup.push(() => ctx.close());
+    const alice = await addUser(ctx, 'alice');
+    const bob = await addUser(ctx, 'bob');
+    const server = http.createServer();
+    const wss = attachWebSocketServer(server, ctx);
+    cleanup.push(() => {
+      for (const client of wss.clients) client.terminate();
+      wss.close();
+      server.close();
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as { port: number }).port;
+    const connect = async (token: string) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+      const events: Array<{ type: string }> = [];
+      ws.on('message', (raw) => events.push(JSON.parse(raw.toString())));
+      await once(ws, 'open');
+      return { ws, events };
+    };
+    const [a, b, owner] = await Promise.all([connect(alice.token), connect(bob.token), connect(master)]);
+    for (const { ws } of [a, b, owner]) {
+      ws.send(JSON.stringify({ type: 'subscribe_ops', enabled: true }));
+    }
+    await vi.waitFor(() => expect(ctx.wsHub.hasSubscribers(OPS_WS_TOPIC)).toBe(true));
+    expect(ctx.findTenant(alice.userId)!.wsHub.hasSubscribers(OPS_WS_TOPIC)).toBe(false);
+    ctx.findTenant(alice.userId)!.wsHub.broadcast({ type: 'pong', payload: { ts: 1 } });
+    ctx.wsHub.broadcast(OPS_WS_TOPIC, { type: 'pong', payload: { ts: 2 } });
+    await vi.waitFor(() => {
+      expect(a.events).toEqual([{ type: 'pong', payload: { ts: 1 } }]);
+      expect(owner.events).toEqual([{ type: 'pong', payload: { ts: 2 } }]);
+    });
+    expect(b.events).toEqual([]);
+    const closed = once(a.ws, 'close');
+    expect((await request(ctx, `/api/auth/sessions/${alice.sessionId}`, alice.token, 'DELETE')).status).toBe(200);
+    ctx.findTenant(alice.userId)!.wsHub.broadcast({ type: 'pong', payload: { ts: 3 } });
+    await closed;
+    expect(a.events).toHaveLength(1);
+  });
+
+  it('migrates committed WAL data, legacy sessions and files once, with a restorable backup', async () => {
+    const test = fixture();
+    const config = loadConfig(test.options);
+    const legacy = new AgentDatabase(config.dbPath);
+    cleanup.push(() => legacy.close());
+    legacy.ensureDefaultSessions();
+    const message = legacy.addMessage({ sessionId: 'sess_main', role: 'user', content: 'Legacy message from WAL' });
+    // Simulate the auth schema from before account binding.
+    legacy.sqlite.exec(`
+      DROP TABLE auth_sessions;
+      CREATE TABLE auth_sessions (
+        id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL,
+        auth_method TEXT NOT NULL CHECK (auth_method IN ('master_token', 'passkey')),
+        created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      );
+    `);
+    const device = 'legacy-device-token';
+    const now = Date.now();
+    legacy.sqlite.prepare('INSERT INTO auth_sessions VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('legacy-session', hashSessionToken(device), 'Existing device', 'passkey', now, now, now + 60_000);
+    expect(fs.existsSync(config.dbPath + '-wal')).toBe(true);
+    for (const dir of [config.memoriesDir, config.uploadsDir, config.outboxDir]) {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'legacy.txt'), dir);
+    }
+    const ctx = test.boot();
+    cleanup.push(() => { if (ctx.db.sqlite.open) ctx.close(); });
+    expect(ctx.config.dataDir).toBe(path.join(test.dataDir, 'users', 'owner'));
+    expect(ctx.db.getMessage(message.id)?.content).toBe('Legacy message from WAL');
+    const me = await request(ctx, '/api/auth/me', device);
+    expect((await me.json()).data.session_id).toBe('legacy-session');
+    expect(ctx.db.findActiveAuthSessionByHash(hashSessionToken(device))?.user_id).toBe('owner');
+    expect(fs.readFileSync(path.join(ctx.config.uploadsDir, 'legacy.txt'), 'utf8')).toBe(config.uploadsDir);
+    expect(fs.readFileSync(path.join(ctx.config.outboxDir, 'legacy.txt'), 'utf8')).toBe(config.outboxDir);
+    ctx.vault.writeMemory('migration-marker.md', 'Write to the active layout');
+    ctx.close();
+
+    const backupRoot = path.join(test.dataDir, 'legacy-mt1-backups');
+    const [backupName] = fs.readdirSync(backupRoot);
+    const backup = path.join(backupRoot, backupName!);
+    const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'layout.json'), 'utf8'));
+    const dbEntry = manifest.find(({ target }: { target: string }) => target === 'agent.db');
+    const copy = new Database(path.join(backup, dbEntry.entry), { readonly: true });
+    try {
+      expect(copy.prepare('SELECT content FROM messages WHERE id = ?').get(message.id))
+        .toEqual({ content: 'Legacy message from WAL' });
+      expect(copy.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      copy.close();
+    }
+    expect(fs.readFileSync(path.join(config.memoriesDir, 'legacy.txt'), 'utf8')).toBe(config.memoriesDir);
+    const rebooted = test.boot();
+    cleanup.push(() => rebooted.close());
+    expect(fs.readdirSync(backupRoot)).toEqual([backupName]);
+    expect(rebooted.vault.readMemory('migration-marker.md')).toBe('Write to the active layout');
+  });
+
+  it('leaves legacy data intact and refuses to publish a failed migration', () => {
+    const config = loadConfig(fixture().options);
+    fs.writeFileSync(config.dbPath, 'broken legacy SQLite');
+    fs.mkdirSync(config.memoriesDir);
+    fs.writeFileSync(path.join(config.memoriesDir, 'keep.md'), 'Do not lose this');
+    expect(() => migrateOwnerLayout(config)).toThrow('Owner layout migration failed');
+    expect(fs.readFileSync(config.dbPath, 'utf8')).toBe('broken legacy SQLite');
+    expect(fs.readFileSync(path.join(config.memoriesDir, 'keep.md'), 'utf8')).toBe('Do not lose this');
+    expect(fs.existsSync(path.join(config.dataDir, 'users', 'owner'))).toBe(false);
+  });
+
+  it('exports only owner data in Git backups and treats removal of a guest directory as account deletion', async () => {
+    const test = fixture();
+    const ctx = test.boot();
+    let active = ctx;
+    cleanup.push(() => active.close());
+    const alice = await addUser(ctx, 'alice');
+    await invite(ctx);
+    ctx.vault.writeMemory('owner-note.md', 'Owner note');
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+    aliceRuntime.vault.writeMemory('private.md', 'Alice private note');
+    const backup = await ctx.backup.runBackup({ trigger: 'test' });
+    expect(backup.ok).toBe(true);
+    const backupDbPath = path.join(ctx.backup.repoDir, 'db', 'agent.db');
+    const snapshot = new Database(backupDbPath, { readonly: true });
+    try {
+      expect(snapshot.prepare('SELECT username FROM tenant_accounts').all()).toEqual([{ username: 'owner' }]);
+      expect(snapshot.prepare('SELECT * FROM tenant_invites').all()).toEqual([]);
+      expect(snapshot.prepare('SELECT * FROM auth_sessions').all()).toEqual([]);
+    } finally {
+      snapshot.close();
+    }
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'memories', 'private.md'))).toBe(false);
+    const accountDir = aliceRuntime.config.dataDir;
+    ctx.close();
+    fs.rmSync(accountDir, { recursive: true });
+    active = test.boot();
+    expect((await request(active, '/api/auth/me', alice.token)).status).toBe(401);
+    expect((await request(active, '/api/auth/user/login', undefined, 'POST', { username: 'alice', password })).status)
+      .toBe(401);
+    expect((await addUser(active, 'alice')).userId).not.toBe(alice.userId);
+  });
+});

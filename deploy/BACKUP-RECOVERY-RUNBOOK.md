@@ -6,7 +6,8 @@
 ## 1. 安全边界与零密钥自证
 
 - **私有仓库强约束**：`BACKUP_GIT_REMOTE` 必须指向**私有** Git 仓库（例如 `git@github.com:Zephyr-110/my-agent-memory-backup.git`）。代码硬拦截公开仓库 `Zephyr-110/my-agent`。
-- **绝不备份密钥**：`/etc/my-agent/brain.env`（含 `MASTER_TOKEN`、`HAND_HMAC_SECRET`、`LLM_*_API_KEY`）、`/etc/my-agent/hand.toml`、`douyin-cookie.json`、`media_tmp/` 均被 allowlist + `.gitignore` 严格排除；`agent.db` 快照自动清空 `auth_sessions` 表；支持配置 `BACKUP_PASSPHRASE` 对 `db/agent.db.enc` 做 AES-256-CBC（PBKDF2 100k）加密。
+- **绝不备份密钥**：`/etc/my-agent/brain.env`（含 `MASTER_TOKEN`、`HAND_HMAC_SECRET`、`LLM_*_API_KEY`）、`/etc/my-agent/hand.toml`、`douyin-cookie.json`、`media_tmp/` 均被 allowlist + `.gitignore` 严格排除。owner 的 `agent.db` 快照清除设备会话、普通账号记录及邀请码。可配置 `BACKUP_PASSPHRASE` 对 `db/agent.db.enc` 做 AES-256-CBC（PBKDF2 100k）加密。
+- 多租户部署中 Git 备份覆盖 `users/owner/` 的记忆、技能和 SQLite。完整租户备份及首次迁移的回滚方式见 [多租户后端](../docs/personal-agent-docs/06-multi-tenant-backend.md)。
 - **每次备份前自动跑 Secret Audit Gate**：扫描所有暂存文件与数据库文本列，命中任何密钥模式或运行期环境变量密钥立即中止提交、写失败状态并推送 ntfy 告警。
 - **零静默失败**：备份状态落盘 `/var/lib/my-agent/backups/backup-status.json`，在控制台「主机体检」与 `GET /api/ops/backup/status` 可见最后一次成功时间；任何失败或超过 36 小时无成功记录均触发告警与非零退出码。
 

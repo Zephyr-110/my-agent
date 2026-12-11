@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import type { Context } from 'hono';
 import { setCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
 import type { HandClientLike } from '../adapters/hand-client.js';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
@@ -9,22 +11,33 @@ import type { ApprovalService } from '../approval/service.js';
 import type { BrainConfig } from '../config.js';
 import type { UploadService } from '../media/uploads.js';
 import type { BackupService } from '../memory/backup.js';
-import type { AgentDatabase } from '../memory/db.js';
+import type { AgentDatabase, AuthMethod } from '../memory/db.js';
 import type { VaultManager } from '../memory/vault.js';
 import type { PetPersonaService } from '../persona/pet.js';
 import type { SkillRegistry } from '../persona/skills.js';
 import type { RuntimeEngine } from '../runtime/engine.js';
 import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
 import type { ScheduledTaskRunner } from '../runtime/scheduled-tasks.js';
+import { OWNER_ID } from '../tenants/layout.js';
+import type { TokenQuota } from '../tenants/quota.js';
 import type { PasskeyService } from './passkey.js';
 import type { WsHub } from './ws-hub.js';
 
-export interface BrainAppDeps {
+export interface TenantAppDeps {
+  userId: string;
   config: BrainConfig;
   db: AgentDatabase;
   vault: VaultManager;
   skills: SkillRegistry;
   llm: LlmRouter;
+  scheduledTasks: ScheduledTaskRunner;
+  runtime: RuntimeEngine;
+  wsHub: WsHub;
+  uploads: UploadService;
+  quota: TokenQuota;
+}
+
+export interface BrainAppDeps extends TenantAppDeps {
   hand: HandClientLike;
   notify: NotifyAdapter;
   social: SocialAdapter;
@@ -32,16 +45,30 @@ export interface BrainAppDeps {
   approvals: ApprovalService;
   pet: PetPersonaService;
   opsPetBridge: OpsPetBridgeService;
-  scheduledTasks: ScheduledTaskRunner;
-  runtime: RuntimeEngine;
   passkey: PasskeyService;
-  wsHub: WsHub;
   backup: BackupService;
-  uploads: UploadService;
 }
+
+export interface Principal {
+  userId: string;
+  sessionId: string | null;
+}
+
+export type AuthEnv = { Variables: { principal: Principal; tenant: TenantAppDeps } };
 
 export const SESSION_COOKIE_NAME = 'agent_session';
 export const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
+
+export async function readRequestJson(c: Context, fallback: unknown = {}): Promise<unknown> {
+  const body: unknown = await c.req.json().catch(() => fallback);
+  if (body && typeof body === 'object' && Object.hasOwn(body, 'user_id')) {
+    throw new HTTPException(400, { res: c.json({
+      ok: false,
+      error: { code: 'BAD_REQUEST', message: 'The authenticated session selects the account' },
+    }, 400) });
+  }
+  return body;
+}
 
 export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
@@ -66,17 +93,19 @@ export function isAuthorizedToken(
   masterToken: string,
   db?: AgentDatabase
 ): boolean {
-  if (!candidate) return false;
-  const trimmed = candidate.trim();
-  if (!trimmed) return false;
-  if (timingSafeEqualStr(trimmed, masterToken)) {
-    return true;
-  }
-  if (db) {
-    const found = db.findActiveAuthSessionByHash(hashSessionToken(trimmed));
-    return found !== null;
-  }
-  return false;
+  return resolvePrincipal(candidate, masterToken, db) !== null;
+}
+
+export function resolvePrincipal(
+  candidate: string | undefined,
+  masterToken: string,
+  db?: AgentDatabase
+): Principal | null {
+  const token = candidate?.trim();
+  if (!token) return null;
+  if (isMasterTokenMatch(token, masterToken)) return { userId: OWNER_ID, sessionId: null };
+  const session = db?.findActiveAuthSessionByHash(hashSessionToken(token));
+  return session ? { userId: session.user_id, sessionId: session.id } : null;
 }
 
 export function buildAllowedOriginSet(config: BrainConfig): Set<string> {
@@ -115,13 +144,15 @@ export function resolveRequestOrigin(c: {
 export function issueDeviceSession(
   deps: Pick<BrainAppDeps, 'config' | 'db'>,
   c: Parameters<typeof setCookie>[0],
-  authMethod: 'master_token' | 'passkey',
+  authMethod: AuthMethod,
+  userId: string,
   labelSuffix?: string
 ): { sessionToken: string; sessionId: string } {
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const uaLabel = summarizeUserAgent(c.req.header('user-agent'));
   const label = labelSuffix ? `${labelSuffix} · ${uaLabel}` : uaLabel;
   const session = deps.db.createAuthSession({
+    userId,
     tokenHash: hashSessionToken(rawToken),
     label,
     authMethod,

@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { BackupService, restoreFromBackup } from './memory/backup.js';
 import { AgentDatabase } from './memory/db.js';
 import { VaultManager } from './memory/vault.js';
+import { OWNER_ID, tenantConfig } from './tenants/layout.js';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -50,12 +51,17 @@ async function main(): Promise<void> {
   }
 
   const dataDirArg = parseArg(rest, '--data-dir');
-  const config = loadConfig({
+  const rootConfig = loadConfig({
     ...(dataDirArg ? { dataDir: path.resolve(dataDirArg) } : {}),
   });
+  const owner = tenantConfig(rootConfig, OWNER_ID);
+  const config = fs.existsSync(owner.dataDir) ? owner : rootConfig;
 
   const db = new AgentDatabase(config.dbPath);
-  const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir);
+  const vault = new VaultManager(config.memoriesDir, config.skillsDir, config.mediaTmpDir, {
+    opsSkillsDir: config.opsSkillsDir,
+    petSkillsDir: config.petSkillsDir,
+  });
   const notify = new NotifyAdapter(config);
   const backup = new BackupService(config, db, vault, notify);
 

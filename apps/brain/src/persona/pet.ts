@@ -24,7 +24,8 @@ export class PetPersonaService {
   constructor(
     private readonly port: PetCapabilityPort,
     private readonly skills: SkillRegistry,
-    private readonly llm: LlmRouter
+    private readonly llm: LlmRouter,
+    private readonly identityPrompt: () => string = () => '',
   ) {}
 
   isPromoIntent(text: string): boolean {
@@ -49,7 +50,9 @@ export class PetPersonaService {
             .join('\n\n')
         : '（未启用额外社媒 Skill）';
 
-    return `${publicMemoryPrompt}\n\n---\n\n## Sanitized Pet Snippets Pool (Only Permitted Work/Life Input)\n${snippetsSection}\n\n---\n\n## Active Pet Skills\n${skillsSection}`;
+    const prompt = `${publicMemoryPrompt}\n\n---\n\n## Sanitized Pet Snippets Pool (Only Permitted Work/Life Input)\n${snippetsSection}\n\n---\n\n## Active Pet Skills\n${skillsSection}`;
+    const identity = this.identityPrompt();
+    return identity ? `${prompt}\n\n---\n\n${identity}` : prompt;
   }
 
   async draftDailyPost(input: {

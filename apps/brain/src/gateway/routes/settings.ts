@@ -7,7 +7,7 @@ import {
   UpsertRoleRouteBodySchema,
 } from '@my-agent/shared';
 import type { AgentDatabase } from '../../memory/db.js';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { readRequestJson, type BrainAppDeps, type TenantAppDeps } from '../auth-helpers.js';
 
 const BUILTIN_PET_BG_IDS = new Set([
   'default',
@@ -45,7 +45,7 @@ export function registerSettingsRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.post('/api/settings/models/test', async (c) => {
-    const parsed = TestProviderBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = TestProviderBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: '请检查接口地址与协议格式' } },
@@ -69,7 +69,7 @@ export function registerSettingsRoutes(app: Hono, deps: BrainAppDeps): void {
         400
       );
     }
-    const parsed = UpsertProviderBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = UpsertProviderBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -94,7 +94,7 @@ export function registerSettingsRoutes(app: Hono, deps: BrainAppDeps): void {
         400
       );
     }
-    const parsed = UpsertRoleRouteBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = UpsertRoleRouteBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -119,7 +119,9 @@ export function registerSettingsRoutes(app: Hono, deps: BrainAppDeps): void {
       return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
     }
   });
+}
 
+export function registerAppearanceRoutes(app: Hono, deps: TenantAppDeps): void {
   // --- 2.7b Cross-device Appearance Settings (Pet Background selection) ---
   app.get('/api/settings/appearance', (c) => {
     const stored = deps.db.getAppSetting<string>('pet_background_id');
@@ -143,7 +145,7 @@ export function registerSettingsRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.put('/api/settings/appearance', async (c) => {
-    const parsed = UpdateUiAppearanceBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = UpdateUiAppearanceBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },

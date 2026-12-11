@@ -8,6 +8,7 @@ export interface BrainConfig {
   host: string;
   isProduction: boolean;
   dataDir: string;
+  defaultMonthlyTokenLimit: number;
   dbPath: string;
   memoriesDir: string;
   skillsDir: string;
@@ -223,6 +224,9 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     host: overrides.host ?? (process.env.HOST || '127.0.0.1'),
     isProduction,
     dataDir,
+    defaultMonthlyTokenLimit:
+      overrides.defaultMonthlyTokenLimit ??
+      parseBoundedInt(process.env.DEFAULT_MONTHLY_TOKEN_LIMIT, 100_000, 1, Number.MAX_SAFE_INTEGER),
     dbPath: overrides.dbPath ?? (process.env.AGENT_DB_PATH || path.join(dataDir, 'agent.db')),
     memoriesDir: overrides.memoriesDir ?? path.join(dataDir, 'memories'),
     skillsDir: overrides.skillsDir ?? path.join(dataDir, 'skills'),

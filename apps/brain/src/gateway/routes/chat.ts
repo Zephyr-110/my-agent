@@ -1,28 +1,49 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import {
   type Attachment,
   CreateSessionBodySchema,
   SendMessageBodySchema,
+  SessionKindSchema,
 } from '@my-agent/shared';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { OWNER_ID } from '../../tenants/layout.js';
+import { TOKEN_QUOTA_CODE, TokenQuotaError } from '../../tenants/quota.js';
+import { readRequestJson, type TenantAppDeps } from '../auth-helpers.js';
 
-export function registerChatRoutes(app: Hono, deps: BrainAppDeps): void {
+const CreatePetSessionBodySchema = CreateSessionBodySchema.extend({
+  kind: SessionKindSchema.default('pet'),
+});
+
+export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
+  function quotaFailure(c: Context) {
+    try {
+      deps.quota.assertAvailable();
+    } catch (error) {
+      if (!(error instanceof TokenQuotaError)) throw error;
+      return c.json({ ok: false, error: { code: TOKEN_QUOTA_CODE, message: error.message } }, 429);
+    }
+  }
+
   app.get('/api/chat/sessions', (c) => {
     return c.json({ ok: true, data: deps.db.listSessions() });
   });
 
   app.post('/api/chat/sessions', async (c) => {
-    const parsed = CreateSessionBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const schema = deps.userId === OWNER_ID ? CreateSessionBodySchema : CreatePetSessionBodySchema;
+    const parsed = schema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
         400
       );
     }
+    const kind = parsed.data.kind;
+    if (deps.userId !== OWNER_ID && kind !== 'pet') {
+      return c.json({ ok: false, error: { code: 'FORBIDDEN', message: 'Only pet sessions are available' } }, 403);
+    }
     const title =
       parsed.data.title ||
       (parsed.data.kind === 'pet' ? '电子宠物新会话' : '主机管家新对话');
-    const session = deps.db.createSession({ kind: parsed.data.kind, title });
+    const session = deps.db.createSession({ kind, title });
     return c.json({ ok: true, data: session }, 201);
   });
 
@@ -52,7 +73,7 @@ export function registerChatRoutes(app: Hono, deps: BrainAppDeps): void {
         404
       );
     }
-    const parsed = SendMessageBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = SendMessageBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -88,6 +109,8 @@ export function registerChatRoutes(app: Hono, deps: BrainAppDeps): void {
       });
     }
 
+    const quotaError = quotaFailure(c);
+    if (quotaError) return quotaError;
     const result = deps.runtime.enqueueUserMessage({
       sessionId: id,
       content: parsed.data.content,
@@ -113,9 +136,11 @@ export function registerChatRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.post('/api/chat/tasks/:taskId/continue', async (c) => {
     const taskId = c.req.param('taskId');
-    const body = (await c.req.json().catch(() => ({}))) as { extra_turns?: number };
+    const quotaError = deps.db.getTask(taskId) && quotaFailure(c);
+    if (quotaError) return quotaError;
+    const body = (await readRequestJson(c)) as { extra_turns?: number } | null;
     const extraTurns =
-      typeof body.extra_turns === 'number' && Number.isFinite(body.extra_turns)
+      typeof body?.extra_turns === 'number' && Number.isFinite(body.extra_turns)
         ? body.extra_turns
         : 30;
     const task = deps.runtime.continueTask(taskId, extraTurns);
@@ -136,6 +161,8 @@ export function registerChatRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.post('/api/chat/tasks/:taskId/resume', (c) => {
     const taskId = c.req.param('taskId');
+    const quotaError = deps.db.getTask(taskId) && quotaFailure(c);
+    if (quotaError) return quotaError;
     const task = deps.runtime.continueTask(taskId, 30);
     if (!task) {
       return c.json(

@@ -1,16 +1,17 @@
 import type { Hono } from 'hono';
 import { type SocialPlatform, TriggerDailyBodySchema } from '@my-agent/shared';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { readRequestJson, type BrainAppDeps, type TenantAppDeps } from '../auth-helpers.js';
 
-export function registerPetRoutes(app: Hono, deps: BrainAppDeps): void {
-  // --- 2.6 Pet & Social ---
+export function registerPetRoutes(app: Hono, deps: TenantAppDeps): void {
   app.get('/api/pet/snippets', (c) => {
     const usedQuery = c.req.query('used');
     const used =
       usedQuery === undefined ? undefined : usedQuery === 'true' || usedQuery === '1';
     return c.json({ ok: true, data: deps.db.listPetSnippets(used, 50) });
   });
+}
 
+export function registerSocialRoutes(app: Hono, deps: BrainAppDeps): void {
   app.get('/api/pet/posts', (c) => {
     const platform = c.req.query('platform') as SocialPlatform | undefined;
     return c.json({ ok: true, data: deps.db.listSocialPosts(platform || undefined, 50) });
@@ -22,7 +23,7 @@ export function registerPetRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.post('/api/pet/trigger-daily', async (c) => {
-    const parsed = TriggerDailyBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = TriggerDailyBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -43,7 +44,7 @@ export function registerPetRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.post('/api/pet/draft-reply', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as {
+    const body = (await readRequestJson(c)) as {
       platform?: SocialPlatform;
       author?: string;
       text?: string;

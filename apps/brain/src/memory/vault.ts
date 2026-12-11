@@ -321,18 +321,26 @@ function inferLegacySkillPersona(fileName: string, rawContent: string): 'ops' | 
 export class VaultManager {
   public readonly opsSkillsDir: string;
   public readonly petSkillsDir: string;
+  private readonly privatePet: boolean;
 
   constructor(
     public readonly memoriesDir: string,
     public readonly skillsDir: string,
     public readonly mediaTmpDir: string,
-    opts: { opsSkillsDir?: string; petSkillsDir?: string } = {}
+    opts: { opsSkillsDir?: string; petSkillsDir?: string; privatePet?: boolean } = {}
   ) {
     this.opsSkillsDir = opts.opsSkillsDir ?? path.join(this.skillsDir, 'ops');
     this.petSkillsDir = opts.petSkillsDir ?? path.join(this.skillsDir, 'pet');
+    this.privatePet = opts.privatePet ?? false;
   }
 
   ensureInitialized(): void {
+    if (this.privatePet) {
+      fs.mkdirSync(path.join(this.memoriesDir, 'daily'), { recursive: true });
+      fs.mkdirSync(this.petSkillsDir, { recursive: true });
+      fs.mkdirSync(this.mediaTmpDir, { recursive: true });
+      return;
+    }
     fs.mkdirSync(this.memoriesDir, { recursive: true });
     fs.mkdirSync(path.join(this.memoriesDir, 'daily'), { recursive: true });
     fs.mkdirSync(path.join(this.memoriesDir, 'ops'), { recursive: true });
@@ -415,6 +423,10 @@ export class VaultManager {
     const absPath = path.resolve(baseDir, relPath);
     if (absPath !== baseDir && !absPath.startsWith(baseDir + path.sep)) {
       throw new Error('Path traversal rejected');
+    }
+    if (this.privatePet && root === 'skills' &&
+        !absPath.startsWith(path.resolve(this.petSkillsDir) + path.sep)) {
+      throw new Error('Only pet skills are available');
     }
 
     return { root, relPath, absPath };

@@ -16,21 +16,26 @@ export function createBaseTools(deps: {
   vault: VaultManager;
   llm: LlmRouter;
   enableDailySanitizeFeed?: boolean;
+  privatePet?: boolean;
 }): RegisteredTool[] {
   return [
     {
       name: 'read_memory',
-      scope: 'both',
+      scope: deps.privatePet ? 'pet' : 'both',
       buildDefinition: ({ isPetMode }) =>
         tool({
-          description: isPetMode
-            ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
-            : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md) or an Ops skill runbook from skills/ops/ (e.g., skills/ops/ops-hand-connectivity.md).',
+          description: deps.privatePet
+            ? 'Read a markdown file from your private memory vault.'
+            : isPetMode
+              ? 'Read a public-layer markdown file from memories/ ONLY (PET_SOUL.md, public-memory.md, persona/, profile/). Raw ops/projects/daily/USER memory is physically forbidden.'
+              : 'Read a markdown file from memories/ (e.g., ops/server-baseline.md, projects/my-agent.md) or an Ops skill runbook from skills/ops/ (e.g., skills/ops/ops-hand-connectivity.md).',
           inputSchema: z.object({
             path: z
               .string()
               .describe(
-                'Relative path under memories/ (or skills/ops/ for ops mode), e.g. ops/server-baseline.md or skills/ops/ops-hand-connectivity.md'
+                deps.privatePet
+                  ? 'Relative path under your memories directory'
+                  : 'Relative path under memories/ (or skills/ops/ for ops mode), e.g. ops/server-baseline.md or skills/ops/ops-hand-connectivity.md'
               ),
           }),
         }),
@@ -40,13 +45,13 @@ export function createBaseTools(deps: {
           const content = deps.vault.readVaultFile(rawPath, { petMode: false });
           return { path: rawPath, content };
         }
-        const content = deps.vault.readMemory(rawPath, { petMode: isPetMode });
+        const content = deps.vault.readMemory(rawPath, { petMode: isPetMode && !deps.privatePet });
         return { path: input.path, content };
       },
     },
     {
       name: 'write_memory',
-      scope: 'ops',
+      scope: deps.privatePet ? 'pet' : 'ops',
       buildDefinition: () =>
         tool({
           description: 'Write or append durable knowledge to a markdown file under memories/.',

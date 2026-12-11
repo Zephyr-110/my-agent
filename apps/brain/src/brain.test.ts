@@ -222,7 +222,7 @@ describe('@my-agent/brain core architecture', () => {
     expect(ctx.db.getSession(s1.id)?.summary).toBeTruthy();
 
     // Seed an 8-day-old media file to test media_tmp auto cleanup
-    const oldMedia = path.join(tmpDir, 'media_tmp', 'stale.png');
+    const oldMedia = path.join(ctx.config.mediaTmpDir, 'stale.png');
     fs.writeFileSync(oldMedia, 'png');
     const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
     fs.utimesSync(oldMedia, eightDaysAgo, eightDaysAgo);

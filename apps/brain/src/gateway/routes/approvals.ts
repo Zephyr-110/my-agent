@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import { type ApprovalStatus, DecideApprovalBodySchema } from '@my-agent/shared';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
 
 export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
   app.get('/api/approvals', (c) => {
@@ -24,7 +24,7 @@ export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.post('/api/approvals/:id/decide', async (c) => {
     const id = c.req.param('id');
-    const parsed = DecideApprovalBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = DecideApprovalBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },

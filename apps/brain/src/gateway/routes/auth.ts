@@ -1,25 +1,46 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import { LoginBodySchema } from '@my-agent/shared';
+import { z } from 'zod';
+import { type AccountStore, RegistrationError } from '../../tenants/accounts.js';
+import { OWNER_ID } from '../../tenants/layout.js';
 import {
+  type AuthEnv,
   type BrainAppDeps,
   hashSessionToken,
   isMasterTokenMatch,
   issueDeviceSession,
+  readRequestJson,
   resolveRequestOrigin,
+  resolvePrincipal,
   SESSION_COOKIE_NAME,
   shouldUseSecureCookie,
 } from '../auth-helpers.js';
 
-export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedAt: number): void {
+export const UsernameSchema = z.string().trim().min(3).max(64).regex(/^[a-zA-Z0-9_-]+$/);
+const PasswordLoginSchema = z.strictObject({
+  username: UsernameSchema,
+  password: z.string().min(8).max(256),
+});
+const RegistrationSchema = PasswordLoginSchema.extend({ invite_code: z.string().min(1).max(128) });
+
+export function registerPublicAuthRoutes(
+  app: Hono<AuthEnv>, deps: BrainAppDeps, startedAt: number,
+  accounts: AccountStore, provision: (id: string) => void, isActive: (id: string) => boolean,
+): void {
   // Unified health check (both /healthz for Rust Watchdog & /api/healthz per API doc)
-  const healthHandler = (c: { json: (data: unknown, status?: number) => Response }) => {
+  const healthHandler = (c: Context<AuthEnv>) => {
     const sqliteOk = deps.db.healthCheck();
+    const bearer = c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1];
+    const principal = resolvePrincipal(bearer, deps.config.masterToken, deps.db) ??
+      resolvePrincipal(getCookie(c, SESSION_COOKIE_NAME), deps.config.masterToken, deps.db);
     return c.json(
       {
         ok: sqliteOk,
-        uptime_sec: Math.floor((Date.now() - startedAt) / 1000),
-        sqlite: sqliteOk ? 'ok' : 'error',
+        ...(principal?.userId === OWNER_ID ? {
+          uptime_sec: Math.floor((Date.now() - startedAt) / 1000),
+          sqlite: sqliteOk ? 'ok' : 'error',
+        } : {}),
       },
       sqliteOk ? 200 : 503
     );
@@ -29,7 +50,7 @@ export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedA
 
   // --- Auth endpoints ---
   app.post('/api/auth/login', async (c) => {
-    const parsed = LoginBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = LoginBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing master token' } },
@@ -42,7 +63,39 @@ export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedA
         401
       );
     }
-    const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'master_token');
+    const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'master_token', OWNER_ID);
+    return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } });
+  });
+
+  app.post('/api/auth/register', async (c) => {
+    const parsed = RegistrationSchema.safeParse(await readRequestJson(c, null));
+    if (!parsed.success) {
+      return c.json({ ok: false, error: {
+        code: 'BAD_REQUEST', message: 'A valid username, password and invite_code are required',
+      } }, 400);
+    }
+    try {
+      const { username, password, invite_code } = parsed.data;
+      const account = await accounts.register({ username, password, inviteCode: invite_code, provision });
+      const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'password', account.id);
+      return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } }, 201);
+    } catch (error) {
+      if (!(error instanceof RegistrationError)) throw error;
+      return c.json({ ok: false, error: { code: error.code, message: error.message } },
+        error.code === 'USERNAME_TAKEN' ? 409 : 400);
+    }
+  });
+
+  app.post('/api/auth/user/login', async (c) => {
+    const parsed = PasswordLoginSchema.safeParse(await readRequestJson(c, null));
+    if (!parsed.success) {
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Username and password are required' } }, 400);
+    }
+    const account = await accounts.authenticate(parsed.data.username, parsed.data.password);
+    if (!account || !isActive(account.id)) {
+      return c.json({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Invalid username or password' } }, 401);
+    }
+    const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'password', account.id);
     return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } });
   });
 
@@ -76,7 +129,7 @@ export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedA
   });
 
   app.post('/api/auth/passkey/login/verify', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as {
+    const body = (await readRequestJson(c)) as {
       credentialId?: string;
       clientDataJSON?: string;
       authenticatorData?: string;
@@ -100,7 +153,7 @@ export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedA
         authenticatorData: body.authenticatorData,
         signature: body.signature,
       });
-      const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'passkey', verified.label);
+      const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'passkey', OWNER_ID, verified.label);
       return c.json({
         ok: true,
         data: {
@@ -116,42 +169,30 @@ export function registerPublicAuthRoutes(app: Hono, deps: BrainAppDeps, startedA
   });
 }
 
-export function registerProtectedAuthRoutes(app: Hono, deps: BrainAppDeps): void {
+export function registerProtectedAuthRoutes(app: Hono<AuthEnv>, deps: BrainAppDeps): void {
   app.get('/api/auth/me', (c) => {
-    const authHeader = c.req.header('Authorization');
-    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
-    const activeToken = bearer || cookieToken;
-    const session = activeToken
-      ? deps.db.findActiveAuthSessionByHash(hashSessionToken(activeToken))
-      : null;
+    const { sessionId } = c.get('principal');
     return c.json({
       ok: true,
       data: {
         authenticated: true,
-        session_id: session?.id ?? null,
+        session_id: sessionId,
       },
     });
   });
 
   // --- Per-Device Auth Session Management (Single-Device Revocation) ---
   app.get('/api/auth/sessions', (c) => {
-    const authHeader = c.req.header('Authorization');
-    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
-    const activeToken = bearer || cookieToken;
-    const current = activeToken
-      ? deps.db.findActiveAuthSessionByHash(hashSessionToken(activeToken))
-      : null;
-    const sessions = deps.db.listAuthSessions().map((s) => ({
+    const { userId, sessionId } = c.get('principal');
+    const sessions = deps.db.listAuthSessions(userId).map((s) => ({
       ...s,
-      is_current: current ? s.id === current.id : false,
+      is_current: s.id === sessionId,
     }));
     return c.json({ ok: true, data: sessions });
   });
 
   app.delete('/api/auth/sessions/:id', (c) => {
-    const revoked = deps.db.revokeAuthSession(c.req.param('id'));
+    const revoked = deps.db.revokeAuthSession(c.req.param('id'), c.get('principal').userId);
     if (!revoked) {
       return c.json(
         { ok: false, error: { code: 'NOT_FOUND', message: 'Auth session not found' } },
@@ -160,8 +201,9 @@ export function registerProtectedAuthRoutes(app: Hono, deps: BrainAppDeps): void
     }
     return c.json({ ok: true, data: { revoked: true } });
   });
+}
 
-  // --- Authenticated Passkey Management ---
+export function registerOwnerPasskeyRoutes(app: Hono, deps: BrainAppDeps): void {
   app.get('/api/auth/passkey/credentials', (c) => {
     const creds = deps.db.listPasskeys().map(({ public_key_spki_b64: _pk, ...pub }) => pub);
     return c.json({ ok: true, data: creds });
@@ -173,7 +215,7 @@ export function registerProtectedAuthRoutes(app: Hono, deps: BrainAppDeps): void
   });
 
   app.post('/api/auth/passkey/register/verify', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as {
+    const body = (await readRequestJson(c)) as {
       credentialId?: string;
       label?: string;
       clientDataJSON?: string;

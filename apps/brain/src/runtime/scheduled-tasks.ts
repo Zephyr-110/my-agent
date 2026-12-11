@@ -123,6 +123,7 @@ export function parseScheduleSpec(
 }
 
 export interface ScheduledTaskRunnerDeps {
+  petOnly?: boolean;
   db: AgentDatabase;
   llm: LlmRouter;
   notify: NotifyAdapter;
@@ -159,7 +160,7 @@ export class ScheduledTaskRunner {
     if (!title) throw new Error('定时任务标题不能为空。');
     if (!prompt) throw new Error('定时任务提示词 prompt 不能为空。');
 
-    const persona: ScheduledTaskPersona = input.persona ?? 'ops';
+    const persona: ScheduledTaskPersona = this.deps.petOnly ? 'pet' : input.persona ?? 'ops';
     const enabled = input.enabled !== false;
     const schedule = parseScheduleSpec(input, nowMs);
     const nextRunAt = enabled ? computeInitialNextRunAt(schedule, nowMs) : null;
@@ -186,7 +187,7 @@ export class ScheduledTaskRunner {
     nowMs: number = Date.now()
   ): ScheduledTaskDto {
     const existing = this.deps.db.getScheduledTask(id);
-    if (!existing) {
+    if (!existing || (this.deps.petOnly && existing.persona !== 'pet')) {
       throw new Error(`定时任务 "${id}" 不存在。`);
     }
 
@@ -208,7 +209,7 @@ export class ScheduledTaskRunner {
     return this.deps.db.updateScheduledTask(id, {
       ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
       ...(patch.prompt !== undefined ? { prompt: patch.prompt.trim() } : {}),
-      ...(patch.persona !== undefined ? { persona: patch.persona } : {}),
+      ...(!this.deps.petOnly && patch.persona !== undefined ? { persona: patch.persona } : {}),
       ...(scheduleChanged ? { schedule: nextSchedule } : {}),
       enabled: nextEnabled,
       next_run_at: nextRunAt,
@@ -216,6 +217,9 @@ export class ScheduledTaskRunner {
   }
 
   disableTask(id: string): ScheduledTaskDto {
+    if (this.deps.petOnly && this.deps.db.getScheduledTask(id)?.persona !== 'pet') {
+      throw new Error(`定时任务 "${id}" 不存在。`);
+    }
     const disabled = this.deps.db.disableScheduledTask(id);
     if (!disabled) {
       throw new Error(`定时任务 "${id}" 不存在。`);
@@ -224,7 +228,7 @@ export class ScheduledTaskRunner {
   }
 
   listTasks(opts?: { enabled?: boolean; persona?: ScheduledTaskPersona; limit?: number }): ScheduledTaskDto[] {
-    return this.deps.db.listScheduledTasks(opts);
+    return this.deps.db.listScheduledTasks(this.deps.petOnly ? { ...opts, persona: 'pet' } : opts);
   }
 
   /**
@@ -237,7 +241,7 @@ export class ScheduledTaskRunner {
     }
 
     const nowMs = now.getTime();
-    const dueList = this.deps.db.listDueScheduledTasks(nowMs, 1);
+    const dueList = this.deps.db.listDueScheduledTasks(nowMs, 1, this.deps.petOnly ? 'pet' : undefined);
     const scheduled = dueList[0];
     if (!scheduled) {
       return false;

@@ -1,7 +1,8 @@
 import type { Hono } from 'hono';
 import { type UploadPurpose, UploadPurposeSchema } from '@my-agent/shared';
 import { UploadError } from '../../media/uploads.js';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { OWNER_ID } from '../../tenants/layout.js';
+import type { TenantAppDeps } from '../auth-helpers.js';
 
 export interface UploadRouteHooks {
   onUploadDeleted?: ReadonlyArray<(uploadId: string) => void>;
@@ -13,7 +14,7 @@ export interface UploadRouteHooks {
  */
 export function registerUploadRoutes(
   app: Hono,
-  deps: BrainAppDeps,
+  deps: TenantAppDeps,
   hooks: UploadRouteHooks = {}
 ): void {
   app.post('/api/uploads', async (c) => {
@@ -26,6 +27,9 @@ export function registerUploadRoutes(
       );
     }
     const sessionId = c.req.query('session_id') || null;
+    if (deps.userId !== OWNER_ID && sessionId && !deps.db.getSession(sessionId)) {
+      return c.json({ ok: false, error: { code: 'NOT_FOUND', message: 'Session not found' } }, 404);
+    }
     try {
       const uploaded = await deps.uploads.handleStreamingUpload({
         body: c.req.raw.body,
@@ -39,12 +43,15 @@ export function registerUploadRoutes(
       return c.json({ ok: true, data: uploaded }, 201);
     } catch (err) {
       if (err instanceof UploadError) {
+        const message = deps.userId !== OWNER_ID && err.code === 'INSUFFICIENT_STORAGE'
+          ? 'Upload storage is unavailable'
+          : err.message;
         return c.json(
-          { ok: false, error: { code: err.code, message: err.message } },
+          { ok: false, error: { code: err.code, message } },
           err.status
         );
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = deps.userId === OWNER_ID && err instanceof Error ? err.message : 'Upload failed';
       return c.json({ ok: false, error: { code: 'INTERNAL_ERROR', message: msg } }, 500);
     }
   });
@@ -69,7 +76,10 @@ export function registerUploadRoutes(
   app.get('/api/uploads/:id', (c) => {
     const id = c.req.param('id');
     const forceDownload = c.req.query('download') === '1' || c.req.query('download') === 'true';
-    return deps.uploads.serveUploadResponse(id, c.req.header('range'), forceDownload);
+    const response = deps.uploads.serveUploadResponse(id, c.req.header('range'), forceDownload);
+    response.headers.append('Vary', 'Authorization, Cookie');
+    if (deps.userId !== OWNER_ID) response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   });
 
   app.delete('/api/uploads/:id', (c) => {

@@ -45,6 +45,28 @@ export interface LlmProviderRow {
   updated_at: number;
 }
 
+export type AuthMethod = 'master_token' | 'passkey' | 'password';
+
+interface AuthSessionMetadata {
+  id: string;
+  label: string;
+  auth_method: AuthMethod;
+  created_at: number;
+  last_used_at: number;
+  expires_at: number;
+}
+
+const AUTH_SESSION_COLUMNS = `
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL,
+  token_hash   TEXT NOT NULL UNIQUE,
+  label        TEXT NOT NULL,
+  auth_method  TEXT NOT NULL CHECK (auth_method IN ('master_token', 'passkey', 'password')),
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+`;
+
 export interface TaskRecord extends TaskDto {
   checkpoint_json: string | null;
 }
@@ -231,13 +253,7 @@ CREATE TABLE IF NOT EXISTS webauthn_credentials (
 );
 
 CREATE TABLE IF NOT EXISTS auth_sessions (
-  id           TEXT PRIMARY KEY,
-  token_hash   TEXT NOT NULL UNIQUE,
-  label        TEXT NOT NULL,
-  auth_method  TEXT NOT NULL CHECK (auth_method IN ('master_token', 'passkey')),
-  created_at   INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL,
-  expires_at   INTEGER NOT NULL
+  ${AUTH_SESSION_COLUMNS}
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
@@ -279,6 +295,23 @@ export class AgentDatabase {
     this.migrateMessagesAttachmentsColumn();
     this.migrateRoleRoutesVisionColumn();
     this.migrateApprovalsSuggestionColumns();
+    this.migrateAuthSessionsUserBinding();
+  }
+
+  private migrateAuthSessionsUserBinding(): void {
+    const columns = this.sqlite.pragma('table_info(auth_sessions)') as Array<{ name: string }>;
+    if (columns.some(({ name }) => name === 'user_id')) return;
+    this.sqlite.transaction(() => {
+      this.sqlite.exec(`
+        CREATE TABLE auth_sessions_new (${AUTH_SESSION_COLUMNS});
+        INSERT INTO auth_sessions_new
+        SELECT id, 'owner', token_hash, label, auth_method, created_at, last_used_at, expires_at
+        FROM auth_sessions;
+        DROP TABLE auth_sessions;
+        ALTER TABLE auth_sessions_new RENAME TO auth_sessions;
+        CREATE INDEX idx_auth_sessions_expires ON auth_sessions(expires_at);
+      `);
+    })();
   }
 
   private migrateApprovalsSuggestionColumns(): void {
@@ -1549,27 +1582,21 @@ export class AgentDatabase {
   // --- Per-Device Revocable Auth Sessions ---
 
   createAuthSession(input: {
+    userId: string;
     tokenHash: string;
     label: string;
-    authMethod: 'master_token' | 'passkey';
+    authMethod: AuthMethod;
     ttlMs: number;
-  }): {
-    id: string;
-    label: string;
-    auth_method: 'master_token' | 'passkey';
-    created_at: number;
-    last_used_at: number;
-    expires_at: number;
-  } {
+  }): AuthSessionMetadata {
     const id = makeId('auth');
     const now = nowMs();
     const expiresAt = now + input.ttlMs;
     this.sqlite
       .prepare(
-        `INSERT INTO auth_sessions (id, token_hash, label, auth_method, created_at, last_used_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO auth_sessions (id, user_id, token_hash, label, auth_method, created_at, last_used_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, input.tokenHash, input.label, input.authMethod, now, now, expiresAt);
+      .run(id, input.userId, input.tokenHash, input.label, input.authMethod, now, now, expiresAt);
     return {
       id,
       label: input.label,
@@ -1580,27 +1607,12 @@ export class AgentDatabase {
     };
   }
 
-  findActiveAuthSessionByHash(tokenHash: string): {
-    id: string;
-    label: string;
-    auth_method: 'master_token' | 'passkey';
-    created_at: number;
-    last_used_at: number;
-    expires_at: number;
-  } | null {
+  findActiveAuthSessionByHash(tokenHash: string): (AuthSessionMetadata & { user_id: string }) | null {
     const now = nowMs();
     const row = this.sqlite
-      .prepare('SELECT id, label, auth_method, created_at, last_used_at, expires_at FROM auth_sessions WHERE token_hash = ? AND expires_at > ?')
-      .get(tokenHash, now) as
-      | {
-          id: string;
-          label: string;
-          auth_method: 'master_token' | 'passkey';
-          created_at: number;
-          last_used_at: number;
-          expires_at: number;
-        }
-      | undefined;
+      .prepare(`SELECT id, user_id, label, auth_method, created_at, last_used_at, expires_at
+        FROM auth_sessions WHERE token_hash = ? AND expires_at > ?`)
+      .get(tokenHash, now) as (AuthSessionMetadata & { user_id: string }) | undefined;
     if (!row) return null;
     if (now - row.last_used_at > 60_000) {
       this.sqlite.prepare('UPDATE auth_sessions SET last_used_at = ? WHERE id = ?').run(now, row.id);
@@ -1608,32 +1620,19 @@ export class AgentDatabase {
     return row;
   }
 
-  listAuthSessions(): Array<{
-    id: string;
-    label: string;
-    auth_method: 'master_token' | 'passkey';
-    created_at: number;
-    last_used_at: number;
-    expires_at: number;
-  }> {
+  listAuthSessions(userId: string): AuthSessionMetadata[] {
     const now = nowMs();
     this.sqlite.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
     return this.sqlite
       .prepare(
-        'SELECT id, label, auth_method, created_at, last_used_at, expires_at FROM auth_sessions ORDER BY last_used_at DESC'
+        `SELECT id, label, auth_method, created_at, last_used_at, expires_at
+         FROM auth_sessions WHERE user_id = ? ORDER BY last_used_at DESC`
       )
-      .all() as Array<{
-      id: string;
-      label: string;
-      auth_method: 'master_token' | 'passkey';
-      created_at: number;
-      last_used_at: number;
-      expires_at: number;
-    }>;
+      .all(userId) as AuthSessionMetadata[];
   }
 
-  revokeAuthSession(id: string): boolean {
-    const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE id = ?').run(id);
+  revokeAuthSession(id: string, userId: string): boolean {
+    const res = this.sqlite.prepare('DELETE FROM auth_sessions WHERE id = ? AND user_id = ?').run(id, userId);
     return res.changes > 0;
   }
 
@@ -1715,15 +1714,16 @@ export class AgentDatabase {
     return rows.map((r) => this.mapScheduledTaskRow(r));
   }
 
-  listDueScheduledTasks(atMs: number, limit = 50): ScheduledTaskDto[] {
+  listDueScheduledTasks(atMs: number, limit = 50, persona?: ScheduledTaskPersona): ScheduledTaskDto[] {
     const rows = this.sqlite
       .prepare(
         `SELECT * FROM scheduled_tasks
          WHERE enabled = 1 AND trigger = 'time' AND next_run_at IS NOT NULL AND next_run_at <= ?
+         ${persona ? 'AND persona = ?' : ''}
          ORDER BY next_run_at ASC, created_at ASC
          LIMIT ?`
       )
-      .all(atMs, limit) as Array<Record<string, unknown>>;
+      .all(atMs, ...(persona ? [persona] : []), limit) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapScheduledTaskRow(r));
   }
 

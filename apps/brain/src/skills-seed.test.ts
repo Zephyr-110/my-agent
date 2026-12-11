@@ -26,14 +26,11 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-seed-skills-'));
     cleanups.push(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-    const skillsDir = path.join(tmpDir, 'skills');
-    const opsSkillsDir = path.join(skillsDir, 'ops');
-    const petSkillsDir = path.join(skillsDir, 'pet');
     const sharedOverrides = {
       dataDir: tmpDir,
       dbPath: path.join(tmpDir, 'agent.db'),
       memoriesDir: path.join(tmpDir, 'memories'),
-      skillsDir,
+      skillsDir: path.join(tmpDir, 'skills'),
       mediaTmpDir: path.join(tmpDir, 'media_tmp'),
       uploadsDir: path.join(tmpDir, 'uploads'),
       outboxDir: path.join(tmpDir, 'outbox'),
@@ -45,6 +42,7 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
 
     // 1. First boot against empty skills dir -> ops seeds strictly under skills/ops/, pet skills strictly under skills/pet/
     const boot1 = bootstrapBrain(sharedOverrides);
+    const { skillsDir, opsSkillsDir, petSkillsDir } = boot1.config;
     try {
       // Flat skillsDir root must contain NO .md files (only ops/ and pet/ subdirs)
       const rootMdFiles = fs
@@ -154,18 +152,19 @@ describe('Skills persona split (skills/ops vs skills/pet) & non-overwriting star
     });
     try {
       // Legacy flat files migrated to persona subdirs with edits intact
-      expect(fs.existsSync(path.join(skillsDir, 'pet-daily-vibe.md'))).toBe(false);
-      expect(fs.existsSync(path.join(skillsDir, 'ops-hand-connectivity.md'))).toBe(false);
-      expect(fs.readFileSync(path.join(skillsDir, 'pet', 'pet-daily-vibe.md'), 'utf8')).toBe(
+      const activeSkillsDir = ctx.config.skillsDir;
+      expect(fs.existsSync(path.join(activeSkillsDir, 'pet-daily-vibe.md'))).toBe(false);
+      expect(fs.existsSync(path.join(activeSkillsDir, 'ops-hand-connectivity.md'))).toBe(false);
+      expect(fs.readFileSync(path.join(activeSkillsDir, 'pet', 'pet-daily-vibe.md'), 'utf8')).toBe(
         customPet
       );
       expect(
-        fs.readFileSync(path.join(skillsDir, 'ops', 'ops-hand-connectivity.md'), 'utf8')
+        fs.readFileSync(path.join(activeSkillsDir, 'ops', 'ops-hand-connectivity.md'), 'utf8')
       ).toBe(customOps);
       // Remaining default pet + seeded ops files also present in their respective dirs
-      expect(fs.existsSync(path.join(skillsDir, 'pet', 'pet-promo-roast.md'))).toBe(true);
-      expect(fs.existsSync(path.join(skillsDir, 'ops', 'ops-release-rollout.md'))).toBe(true);
-      expect(fs.existsSync(path.join(skillsDir, 'ops', 'ops-l3-etckeeper.md'))).toBe(true);
+      expect(fs.existsSync(path.join(activeSkillsDir, 'pet', 'pet-promo-roast.md'))).toBe(true);
+      expect(fs.existsSync(path.join(activeSkillsDir, 'ops', 'ops-release-rollout.md'))).toBe(true);
+      expect(fs.existsSync(path.join(activeSkillsDir, 'ops', 'ops-l3-etckeeper.md'))).toBe(true);
     } finally {
       ctx.heartbeat.stop();
       ctx.db.close();

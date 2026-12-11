@@ -38,6 +38,8 @@ const EXCLUDED_SENSITIVE_PATHS: string[] = [
   'agent.db-wal',
   'agent.db-shm',
   'auth_sessions (table scrubbed in snapshot)',
+  'tenant_accounts (guest rows scrubbed in snapshot)',
+  'tenant_invites (table scrubbed in snapshot)',
 ];
 
 const FORBIDDEN_FILENAME_PATTERNS: RegExp[] = [
@@ -330,7 +332,7 @@ export function auditStagedBackup(params: {
   };
 }
 
-function readDbCounts(dbPath: string): {
+function readDbCounts(dbPath: string, scrubTenantAuth = false): {
   integrityOk: boolean;
   counts: {
     sessions: number;
@@ -346,19 +348,21 @@ function readDbCounts(dbPath: string): {
     const ic = snapDb.pragma('integrity_check', { simple: true });
     const integrityOk = String(ic).toLowerCase() === 'ok';
 
-    // Scrub auth_sessions in backup copy so not even hashed device tokens leave the host
-    const hasAuthSessions = snapDb
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auth_sessions'")
-      .get();
-    if (hasAuthSessions) {
-      snapDb.prepare('DELETE FROM auth_sessions').run();
+    const hasTable = snapDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?");
+    if (integrityOk) {
+      snapDb.pragma('secure_delete = ON');
+      snapDb.transaction(() => {
+        if (hasTable.get('auth_sessions')) snapDb.exec('DELETE FROM auth_sessions');
+        if (scrubTenantAuth) {
+          if (hasTable.get('tenant_invites')) snapDb.exec('DELETE FROM tenant_invites');
+          if (hasTable.get('tenant_accounts')) snapDb.exec("DELETE FROM tenant_accounts WHERE id <> 'owner'");
+        }
+      })();
+      if (scrubTenantAuth) snapDb.exec('VACUUM');
     }
 
     const countTable = (table: string): number => {
-      const exists = snapDb
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?")
-        .get(table);
-      if (!exists) return 0;
+      if (!hasTable.get(table)) return 0;
       const row = snapDb.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as { cnt: number };
       return Number(row?.cnt ?? 0);
     };
@@ -570,7 +574,7 @@ export class BackupService {
 
       // 3. WAL-safe online SQLite backup (zero downtime for live brain)
       await this.db.sqlite.backup(tmpSnapPath);
-      const { integrityOk, counts: dbCounts } = readDbCounts(tmpSnapPath);
+      const { integrityOk, counts: dbCounts } = readDbCounts(tmpSnapPath, true);
       if (!integrityOk) {
         throw new Error('SQLite snapshot failed PRAGMA integrity_check');
       }

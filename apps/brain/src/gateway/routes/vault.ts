@@ -1,9 +1,10 @@
 import type { Hono } from 'hono';
 import { PatchSkillBodySchema, PutVaultFileBodySchema } from '@my-agent/shared';
 import { getOrCreateAboutYouProseSnapshot } from '../../memory/dreaming.js';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { OWNER_ID } from '../../tenants/layout.js';
+import { readRequestJson, type TenantAppDeps } from '../auth-helpers.js';
 
-export function registerVaultRoutes(app: Hono, deps: BrainAppDeps): void {
+export function registerVaultRoutes(app: Hono, deps: TenantAppDeps): void {
   // --- 2.4c Read-Only "About You" Prose Memory Snapshot (never writes back to Vault) ---
   app.get('/api/memory/prose', async (c) => {
     try {
@@ -13,7 +14,7 @@ export function registerVaultRoutes(app: Hono, deps: BrainAppDeps): void {
       });
       return c.json({ ok: true, data: snapshot });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = deps.userId === OWNER_ID && err instanceof Error ? err.message : 'Memory snapshot unavailable';
       return c.json({ ok: false, error: { code: 'INTERNAL_ERROR', message: msg } }, 500);
     }
   });
@@ -51,7 +52,7 @@ export function registerVaultRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.put('/api/vault/file', async (c) => {
-    const parsed = PutVaultFileBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = PutVaultFileBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -73,7 +74,7 @@ export function registerVaultRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.patch('/api/vault/skills/:name', async (c) => {
     const name = c.req.param('name');
-    const parsed = PatchSkillBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = PatchSkillBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },

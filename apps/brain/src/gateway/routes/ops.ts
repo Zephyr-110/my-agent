@@ -9,7 +9,7 @@ import {
 import { buildOpsRollbackApprovalCopy } from '../../approval/copy.js';
 import { computeParamsSha256 } from '../../approval/hmac.js';
 import { runNightlyDreaming } from '../../memory/dreaming.js';
-import type { BrainAppDeps } from '../auth-helpers.js';
+import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
 
 export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   // --- 2.4 Ops Metrics & Audit ---
@@ -38,7 +38,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.post('/api/ops/etckeeper/rollback', async (c) => {
-    const parsed = EtckeeperRollbackBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = EtckeeperRollbackBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -109,7 +109,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
 
   // --- 2.4c Ops <-> Pet Governance Channel (Group 4 — Sanitization Gate & Draft Review) ---
   app.post('/api/ops/daily-notes', async (c) => {
-    const parsed = OpsDailyNoteBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = OpsDailyNoteBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
@@ -134,7 +134,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.post('/api/ops/pet-drafts/:postId/review', async (c) => {
     const postId = c.req.param('postId');
-    const parsed = ReviewPetDraftBodySchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = ReviewPetDraftBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
