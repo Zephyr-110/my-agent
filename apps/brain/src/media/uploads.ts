@@ -14,6 +14,7 @@ import {
 import type { BrainConfig } from '../config.js';
 import type { AgentDatabase } from '../memory/db.js';
 import { makeId } from '../utils/id.js';
+import { inspectAttachment, isDocumentExtension } from './inspect-attachment.js';
 
 export class UploadError extends Error {
   constructor(
@@ -750,6 +751,10 @@ export class UploadService {
         classified.kind,
         classified.fallbackMime
       );
+      if (isDocumentExtension(classified.ext) && classified.ext !== '.pdf') {
+        const result = await inspectAttachment(tmpPath, classified.ext, 'check');
+        if (result.error) throw new UploadError(415, 'INVALID_ARCHIVE', result.error);
+      }
 
       const sha256 = hasher.digest('hex');
       const today = new Date().toISOString().slice(0, 10);
@@ -1050,6 +1055,19 @@ export class UploadService {
         // ignore cleanup errors
       }
       throw err;
+    }
+  }
+
+  async readDocumentPreview(id: string): Promise<string | null> {
+    const record = this.db.getUpload(id);
+    if (!record || record.purpose !== 'chat' || record.kind !== 'file') return null;
+    const ext = path.extname(record.path).toLowerCase();
+    if (!isDocumentExtension(ext)) return null;
+    try {
+      const { text } = await inspectAttachment(this.resolveAbsolutePath(record.path), ext, 'read');
+      return text?.trim() || '';
+    } catch {
+      return '';
     }
   }
 

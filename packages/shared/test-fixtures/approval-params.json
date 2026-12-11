@@ -1,0 +1,28 @@
+[
+  {
+    "name": "default rollback",
+    "params": { "op": "rollback" },
+    "sha256": "b69409bb008abdc26af22ce5e82e1cf70c0b846ae1a568e421cb6ad4538b1673"
+  },
+  {
+    "name": "explicit rollback target",
+    "params": { "op": "rollback", "commit_hash": "12ab34cd" },
+    "sha256": "e059ba7ec4624671b23e28c6b24e97260fc42d11fc6a9c8f21d04b8f16fc30bf"
+  },
+  {
+    "name": "Unicode and escaped shell strings",
+    "params": { "cwd": "/etc/caddy", "command": "echo 快🐈\n\t\"\\" },
+    "sha256": "9b3b9eecbb9b62830fba4007dcd1386532674dc37cfaa3e395fd85b951d12ace"
+  },
+  {
+    "name": "nested JSON, UTF-16 key ordering and number formatting",
+    "params": {
+      "2": 2,
+      "10": 10,
+      "z": [{ "b": false, "a": null }, 1e-7, 1e+21, 0.000001, 18446744073709550000, 0.30000000000000004],
+      "\ue000": 2,
+      "🐈": 1
+    },
+    "sha256": "753a731b1c06b4b39a99956032599c47b02afb9526ddad97c6aa78df4b712ef2"
+  }
+]

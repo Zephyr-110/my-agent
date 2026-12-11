@@ -30,6 +30,9 @@ my-agent/
 ### 环境要求
 - Node.js >= 22 + pnpm 12 (`pnpm install`)
 - Rust >= 1.85 (`cargo`)
+- Python >= 3.9 与 Office 虚拟环境（用于 DOCX、XLSX、PDF 和 ZIP 入站验收测试及聊天预览）
+
+在 Office 虚拟环境中运行 `python -m pip install -r apps/brain/requirements-office.txt`。将 `OFFICE_PYTHON` 指向该环境的 Python，或激活该环境后运行测试。聊天预览读取当前消息的附件。ZIP 预览列出成员并读取少量文本内容，始终直接从归档读取。
 
 ### 常用命令
 

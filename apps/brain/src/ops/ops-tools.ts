@@ -1,4 +1,4 @@
-import type { PetDraftReviewStatus } from '@my-agent/shared';
+import { EtckeeperRollbackBodySchema, type PetDraftReviewStatus } from '@my-agent/shared';
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { HandClientLike } from '../adapters/hand-client.js';
@@ -7,14 +7,13 @@ import { computeParamsSha256 } from '../approval/hmac.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { OpsPetBridgeService } from '../runtime/ops-pet-bridge.js';
 import { ApprovalPauseSignal, type RegisteredTool } from '../runtime/tool-registry.js';
+import { createEtckeeperRollbackApproval, rollbackParams } from './etckeeper-rollback.js';
 
 export const DEFAULT_ETCKEEPER_LOG_LIMIT = 15;
 export const MAX_ETCKEEPER_LOG_LIMIT = 50;
 
 /**
- * Ops-owned tools (`exec_shell`, `etckeeper_commit`, `etckeeper_log`, and Ops <-> Pet governance bridge tools).
- * Physically scoped to non-pet sessions (`scope: 'ops'`).
- * Note: `rollback` is intentionally NOT exposed to the LLM — rollback initiation stays console/API-only with L3 approval.
+ * Ops-owned shell, etckeeper, and Ops <-> Pet governance tools.
  */
 export function createOpsTools(deps: {
   hand: HandClientLike;
@@ -102,6 +101,25 @@ export function createOpsTools(deps: {
         );
         if (!resp.ok) throw new Error(resp.error?.message ?? 'etckeeper commit failed');
         return resp.data;
+      },
+    },
+    {
+      name: 'etckeeper_rollback',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description: 'Request owner L3 approval to roll back /etc via etckeeper. The task waits for the owner. Defaults to HEAD~1.',
+          inputSchema: EtckeeperRollbackBodySchema,
+        }),
+      execute: async (input, { task, toolCallId }) => {
+        const request = EtckeeperRollbackBodySchema.parse(input);
+        const approval = await createEtckeeperRollbackApproval(deps.approvals, request, task.id);
+        throw new ApprovalPauseSignal(approval.id, 'etckeeper_rollback', 'Owner L3 approval is required', {
+          toolCallId,
+          toolName: 'etckeeper_rollback',
+          action: 'backup.etckeeper',
+          input: rollbackParams(request.commit_hash),
+        });
       },
     },
     {

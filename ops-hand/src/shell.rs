@@ -419,9 +419,11 @@ pub async fn exec_etckeeper(
                     .commit_hash
                     .clone()
                     .unwrap_or_else(|| "HEAD~1".to_string());
-                if !target
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '~' | '^' | '-' | '_' | '.'))
+                if !(4..=64).contains(&target.len())
+                    || !target.as_bytes()[0].is_ascii_alphanumeric()
+                    || !target
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '~' | '^' | '-' | '_' | '.'))
                 {
                     return Err("Invalid commit_hash format".to_string());
                 }

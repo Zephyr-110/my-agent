@@ -159,6 +159,8 @@ describe('multi-tenant backend', () => {
     expect((await request(ctx, upload.url, bob.token)).status).toBe(404);
     expect((await request(ctx, upload.url, bob.token, 'DELETE')).status).toBe(404);
     expect(fs.existsSync(path.join(ctx.config.dataDir, '..', alice.userId, 'uploads', upload.path))).toBe(true);
+    expect((await request(ctx, '/api/chat/sessions/sess_pet/messages', bob.token, 'POST',
+      { content: 'Read this', attachments: [upload] })).status).toBe(400);
 
     const scheduleUrl = '/api/pet/scheduled-tasks';
     const schedule = await request(ctx, scheduleUrl, alice.token, 'POST',
@@ -181,6 +183,8 @@ describe('multi-tenant backend', () => {
       });
       expect(forbidden.status, ownerPath).toBe(404);
     }
+    expect((await request(ctx, '/api/ops/etckeeper/rollback', bob.token, 'POST', {})).status).toBe(404);
+    expect((await request(ctx, '/api/ops/etckeeper/log', bob.token)).status).toBe(404);
     expect((await request(ctx, '/api/pet/posts', master)).status).toBe(200);
   });
 

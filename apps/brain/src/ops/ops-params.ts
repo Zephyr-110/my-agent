@@ -1,5 +1,5 @@
 /**
- * Canonical parameter extraction for Ops approval payloads (shell.exec / backup.etckeeper).
+ * Canonical parameter extraction for shell approvals.
  * Kept identical to pre-refactor ApprovalService behavior so HMAC params_sha256 parity holds.
  */
 export function extractOpsParams(payload: Record<string, unknown>): Record<string, unknown> {
@@ -12,13 +12,6 @@ export function extractOpsParams(payload: Record<string, unknown>): Record<strin
       inner.command = payload.text;
     }
     return inner;
-  }
-  if (payload.action === 'backup.etckeeper') {
-    return {
-      op: payload.op ?? 'rollback',
-      ...(payload.commit_hash ? { commit_hash: payload.commit_hash } : {}),
-      ...(payload.message ? { message: payload.message } : {}),
-    };
   }
   const command = String(payload.text ?? payload.command ?? '');
   return {

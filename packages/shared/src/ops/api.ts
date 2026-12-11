@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
+export const EtckeeperRollbackTargetSchema = z.string().min(4).max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9~^_.-]*$/);
+
 export const EtckeeperRollbackBodySchema = z.object({
-  commit_hash: z.string().min(4).max(64).optional(),
+  commit_hash: EtckeeperRollbackTargetSchema.optional(),
   reason: z.string().max(500).optional(),
 });
 export type EtckeeperRollbackBody = z.infer<typeof EtckeeperRollbackBodySchema>;

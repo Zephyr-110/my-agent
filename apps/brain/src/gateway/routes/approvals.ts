@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { type ApprovalStatus, DecideApprovalBodySchema } from '@my-agent/shared';
+import { ZodError } from 'zod';
 import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
 
 export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
@@ -40,6 +41,9 @@ export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
       });
       return c.json({ ok: true, data: result });
     } catch (err) {
+      if (err instanceof ZodError) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: err.message } }, 400);
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'APPROVAL_NOT_FOUND') {
         return c.json(

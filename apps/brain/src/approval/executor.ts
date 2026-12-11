@@ -24,6 +24,7 @@ export interface ApprovalExecutor {
   readonly id: string;
   readonly categories: readonly ApprovalCategory[];
   matches?: (approval: ApprovalDto, finalPayload: Record<string, unknown>) => boolean;
+  preparePayload?: (payload: Record<string, unknown>) => Record<string, unknown>;
   computeParamsSha256?: (
     finalPayload: Record<string, unknown>,
     approval: ApprovalDto

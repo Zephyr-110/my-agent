@@ -2,7 +2,7 @@ import type { HandClientLike } from '../adapters/hand-client.js';
 import type { ApprovalExecutor } from '../approval/executor.js';
 import { computeParamsSha256, signApprovalToken } from '../approval/hmac.js';
 import { makeId } from '../utils/id.js';
-import { extractOpsParams } from './ops-params.js';
+import { extractRollbackParams, prepareRollbackPayload } from './etckeeper-rollback.js';
 
 /**
  * Ops-owned post-approval executor for L3 `/etc` configuration rollback (`backup.etckeeper`).
@@ -16,11 +16,12 @@ export function createEtckeeperApprovalExecutor(
   return {
     id: 'ops.etckeeper',
     categories: ['ops_shell', 'other'],
-    matches: (approval, finalPayload) =>
-      approval.payload.action === 'backup.etckeeper' || finalPayload.action === 'backup.etckeeper',
-    computeParamsSha256: (finalPayload) => computeParamsSha256(extractOpsParams(finalPayload)),
+    matches: (approval) =>
+      approval.risk_level === 'L3' && approval.payload.action === 'backup.etckeeper',
+    preparePayload: prepareRollbackPayload,
+    computeParamsSha256: (finalPayload) => computeParamsSha256(extractRollbackParams(finalPayload)),
     async execute({ approval, finalPayload, resumeTask }) {
-      const actionParams = extractOpsParams(finalPayload);
+      const actionParams = extractRollbackParams(finalPayload);
       const { token } = signApprovalToken({
         secret: handHmacSecret,
         reqId: makeId('req'),
@@ -41,7 +42,7 @@ export function createEtckeeperApprovalExecutor(
       }
 
       const handResp = await hand.etckeeper(
-        actionParams as { op: 'commit' | 'rollback'; commit_hash?: string; message?: string },
+        actionParams,
         { approvalToken: token, approvalId: approval.id }
       );
       return {

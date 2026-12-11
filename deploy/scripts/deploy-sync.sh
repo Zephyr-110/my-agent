@@ -14,14 +14,15 @@ echo "[2/4] Building static Rust ops-hand for ${RUST_TARGET}..."
 cargo build --manifest-path ops-hand/Cargo.toml --release --target "${RUST_TARGET}"
 
 echo "[3/4] Syncing prebuilt artifacts to ${VPS_HOST}:/opt/my-agent/..."
-ssh "${VPS_HOST}" "mkdir -p /opt/my-agent/{bin,brain,www,scripts,packages/shared/dist} /var/lib/my-agent/{memories,skills,media_tmp,uploads,logs,backups} /etc/my-agent"
+ssh "${VPS_HOST}" "mkdir -p /opt/my-agent/{bin,brain,www,scripts,packages/shared/dist,seeds/skills} /var/lib/my-agent/{memories,skills,media_tmp,uploads,logs,backups} /etc/my-agent"
 
 rsync -az "ops-hand/target/${RUST_TARGET}/release/ops-hand" "${VPS_HOST}:/opt/my-agent/bin/ops-hand.new"
 rsync -az --delete apps/ui/dist/ "${VPS_HOST}:/opt/my-agent/www/"
 rsync -az --delete packages/shared/dist/ "${VPS_HOST}:/opt/my-agent/packages/shared/dist/"
 rsync -az packages/shared/package.json "${VPS_HOST}:/opt/my-agent/packages/shared/"
 rsync -az --delete apps/brain/dist/ "${VPS_HOST}:/opt/my-agent/brain/dist/"
-rsync -az apps/brain/package.json "${VPS_HOST}:/opt/my-agent/brain/"
+rsync -az apps/brain/package.json apps/brain/requirements-office.txt "${VPS_HOST}:/opt/my-agent/brain/"
+rsync -az seeds/skills/ops-l3-etckeeper.md "${VPS_HOST}:/opt/my-agent/seeds/skills/"
 rsync -az deploy/scripts/backup-cold.sh deploy/scripts/restore-backup.sh "${VPS_HOST}:/opt/my-agent/scripts/"
 rsync -az deploy/systemd/agent-backup.service deploy/systemd/agent-backup.timer "${VPS_HOST}:/etc/systemd/system/"
 

@@ -6,9 +6,8 @@ import {
   ReviewPetDraftBodySchema,
   ScheduledTaskPersonaSchema,
 } from '@my-agent/shared';
-import { buildOpsRollbackApprovalCopy } from '../../approval/copy.js';
-import { computeParamsSha256 } from '../../approval/hmac.js';
 import { runNightlyDreaming } from '../../memory/dreaming.js';
+import { createEtckeeperRollbackApproval } from '../../ops/etckeeper-rollback.js';
 import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
 
 export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
@@ -45,28 +44,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
         400
       );
     }
-    const params: Record<string, unknown> = {
-      op: 'rollback',
-      ...(parsed.data.commit_hash ? { commit_hash: parsed.data.commit_hash } : {}),
-    };
-    const copy = buildOpsRollbackApprovalCopy({
-      commitHash: parsed.data.commit_hash,
-      reason: parsed.data.reason,
-    });
-    const approval = await deps.approvals.createPending({
-      category: 'ops_shell',
-      riskLevel: 'L3',
-      title: `/etc 配置回滚 (${parsed.data.commit_hash ?? 'HEAD~1'})`,
-      summary: copy.summary,
-      suggestion: copy.suggestion,
-      payload: {
-        action: 'backup.etckeeper',
-        params,
-        command: `etckeeper rollback ${parsed.data.commit_hash ?? 'HEAD~1'}`,
-        reason: parsed.data.reason ?? 'User requested /etc rollback from Ops console',
-      },
-      paramsSha256: computeParamsSha256(params),
-    });
+    const approval = await createEtckeeperRollbackApproval(deps.approvals, parsed.data);
     return c.json({ ok: true, data: { approval } }, 202);
   });
 

@@ -378,6 +378,57 @@ mod tests {
     }
 
     #[test]
+    fn matches_shared_params_sha256_vectors() {
+        let vectors: Vec<Value> = serde_json::from_str(include_str!(
+            "../../packages/shared/test-fixtures/approval-params.json"
+        ))
+        .unwrap();
+        for vector in vectors {
+            assert_eq!(
+                SecurityGuard::params_sha256(&vector["params"]),
+                vector["sha256"].as_str().unwrap(),
+                "{}",
+                vector["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn etckeeper_requires_a_fresh_token_bound_to_the_rollback_target() {
+        let cfg = HandConfig::default();
+        let guard = SecurityGuard::from_config(&cfg);
+        let action = "backup.etckeeper";
+        let params = json!({ "op": "rollback", "commit_hash": "12ab34cd" });
+        assert!(matches!(
+            guard.check_request(action, &params, None),
+            GuardDecision::RequiresApproval { ref rule, .. } if rule == "etckeeper_rollback"
+        ));
+        let token = sign_token(
+            &cfg.hmac_secret,
+            &HmacTokenPayload {
+                req_id: "req_rollback".to_string(),
+                action: action.to_string(),
+                params_sha256: SecurityGuard::params_sha256(&params),
+                exp: Utc::now().timestamp() + 60,
+                nonce: "rollback_regression".to_string(),
+            },
+        );
+        let different_target = json!({ "op": "rollback", "commit_hash": "34cd56ef" });
+        assert!(matches!(
+            guard.check_request(action, &different_target, Some(&token)),
+            GuardDecision::InvalidToken { .. }
+        ));
+        assert_eq!(
+            guard.check_request(action, &params, Some(&token)),
+            GuardDecision::Allowed
+        );
+        assert!(matches!(
+            guard.check_request(action, &params, Some(&token)),
+            GuardDecision::InvalidToken { .. }
+        ));
+    }
+
+    #[test]
     fn strips_sensitive_env_vars() {
         let guard = SecurityGuard::from_config(&HandConfig::default());
         assert!(guard.is_secret_env("LLM_ANTHROPIC_KEY"));

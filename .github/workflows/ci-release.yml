@@ -20,6 +20,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/my-agent-office"
+          "$RUNNER_TEMP/my-agent-office/bin/python" -m pip install -r apps/brain/requirements-office.txt
+          echo "OFFICE_PYTHON=$RUNNER_TEMP/my-agent-office/bin/python" >> "$GITHUB_ENV"
       - run: pnpm check:boundaries
       - run: pnpm build
       - run: pnpm test
@@ -32,9 +36,11 @@ jobs:
             apps/ui/dist
             apps/brain/dist
             apps/brain/package.json
+            apps/brain/requirements-office.txt
             packages/shared/dist
             packages/shared/package.json
             deploy/scripts/install-brain-shared.sh
+            seeds/skills/ops-l3-etckeeper.md
 
   build-rust-linux:
     name: Rust ops-hand Test & Static Linux Musl Build

@@ -111,15 +111,16 @@ export class ApprovalService {
       throw new Error(`APPROVAL_ALREADY_DECIDED:${existing.status}`);
     }
 
-    const finalPayload: Record<string, unknown> =
+    const proposedPayload: Record<string, unknown> =
       input.decision === 'edit_and_approve' && input.editedPayload
         ? { ...existing.payload, ...input.editedPayload }
         : { ...existing.payload };
 
-    const executor = this.registry.resolve(existing, finalPayload);
-    const finalParamsSha256 = executor?.computeParamsSha256
-      ? (executor.computeParamsSha256(finalPayload, existing) ?? existing.params_sha256)
-      : existing.params_sha256;
+    const executor = this.registry.resolve(existing, proposedPayload);
+    const approvingExecutor = input.decision === 'reject' ? undefined : executor;
+    const finalPayload = approvingExecutor?.preparePayload?.(proposedPayload) ?? proposedPayload;
+    const finalParamsSha256 = approvingExecutor?.computeParamsSha256?.(finalPayload, existing)
+      ?? existing.params_sha256;
 
     const newStatus =
       input.decision === 'reject'

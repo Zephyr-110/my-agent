@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandClientLike } from './adapters/hand-client.js';
+import { computeParamsSha256, verifyApprovalToken } from './approval/hmac.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
 import { DEFAULT_ETCKEEPER_LOG_LIMIT } from './ops/ops-tools.js';
 
@@ -77,6 +78,108 @@ describe('Batch 2 Item 3: Read-only etckeeper_log ops tool', () => {
     while (cleanups.length > 0) {
       cleanups.pop()!();
     }
+  });
+
+  it('matches the same params_sha256 vectors as Rust hand', () => {
+    const vectors = JSON.parse(fs.readFileSync(
+      new URL('../../../packages/shared/test-fixtures/approval-params.json', import.meta.url),
+      'utf8'
+    )) as Array<{ name: string; params: Record<string, unknown>; sha256: string }>;
+    for (const { name, params, sha256 } of vectors) {
+      expect(computeParamsSha256(params), name).toBe(sha256);
+    }
+  });
+
+  it.each(['approve', 'reject'] as const)('waits for owner L3 %s before resuming the rollback task', async (decision) => {
+    const etckeeper = vi.fn<HandClientLike['etckeeper']>().mockResolvedValue({
+      id: 'rollback', ok: true, requires_approval: false, data: { exit_code: 0 }, error: null,
+    });
+    const { ctx, cleanup } = createTempBrainWithMockHand(makeBaseMockHand(etckeeper));
+    cleanups.push(cleanup);
+    const commitHash = '12ab34cd';
+    const params = { op: 'rollback', commit_hash: commitHash };
+    ctx.llm.hasConfiguredRole = () => true;
+    let step = 0;
+    ctx.llm.streamSingleStep = async () => ({
+      text: step === 0 ? '' : 'Done',
+      toolCalls: step++ === 0 ? [{
+        toolCallId: 'tc_rollback', toolName: 'etckeeper_rollback', input: { commit_hash: commitHash },
+      }] : [],
+      providerId: 'mock',
+      modelId: 'mock',
+    });
+    const session = ctx.db.createSession({ kind: 'main', title: 'Rollback' });
+    const { taskId } = ctx.runtime.enqueueUserMessage({
+      sessionId: session.id, content: 'Request /etc rollback', deferExecution: true,
+    });
+    await ctx.runtime.executeTask(taskId);
+
+    const [approval] = ctx.db.listApprovals();
+    expect(approval).toMatchObject({
+      task_id: taskId, risk_level: 'L3', status: 'PENDING', params_sha256: computeParamsSha256(params),
+    });
+    expect(ctx.db.getTask(taskId)?.status).toBe('WAITING_APPROVAL');
+    expect(etckeeper).toHaveBeenCalledTimes(0);
+
+    const decided = await ctx.app.request(`/api/approvals/${approval!.id}/decide`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer etckeeper-test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision }),
+    });
+    expect(decided.status).toBe(200);
+    await vi.waitFor(() => expect(ctx.db.getTask(taskId)?.status).toBe('COMPLETED'));
+    expect(ctx.db.getApproval(approval!.id)?.params_sha256).toBe(approval!.params_sha256);
+    if (decision === 'approve') {
+      expect(etckeeper).toHaveBeenCalledTimes(1);
+      expect(etckeeper).toHaveBeenCalledWith(params, expect.objectContaining({ taskId, approvalId: approval!.id }));
+      const token = etckeeper.mock.calls[0]![1]!.approvalToken!;
+      expect(verifyApprovalToken({
+        secret: 'etckeeper-hmac-secret', token, expectedAction: 'backup.etckeeper', params,
+      })).toMatchObject({ ok: true, payload: { params_sha256: approval!.params_sha256 } });
+    } else {
+      expect(etckeeper).toHaveBeenCalledTimes(0);
+    }
+  });
+
+  it('uses the same L3 flow for console rollback and binds an approved edit to the executed params', async () => {
+    const etckeeper = vi.fn<HandClientLike['etckeeper']>().mockResolvedValue({
+      id: 'rollback', ok: true, requires_approval: false, data: { exit_code: 0 }, error: null,
+    });
+    const { ctx, cleanup } = createTempBrainWithMockHand(makeBaseMockHand(etckeeper));
+    cleanups.push(cleanup);
+    const post = (url: string, body: unknown) => ctx.app.request(url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer etckeeper-test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await post('/api/ops/etckeeper/rollback', { reason: 'Restore the last snapshot' });
+    expect(result.status).toBe(202);
+    const { data: { approval } } = await result.json();
+    expect(approval).toMatchObject({
+      risk_level: 'L3', status: 'PENDING', params_sha256: computeParamsSha256({ op: 'rollback' }),
+    });
+    expect(etckeeper).toHaveBeenCalledTimes(0);
+
+    const url = `/api/approvals/${approval.id}/decide`;
+    const invalid = await post(url, { decision: 'edit_and_approve', edited_payload: { text: 'invalid target' } });
+    expect(invalid.status).toBe(400);
+    expect(ctx.db.getApproval(approval.id)?.status).toBe('PENDING');
+    expect(etckeeper).toHaveBeenCalledTimes(0);
+
+    const edited = await post(url, {
+      decision: 'edit_and_approve', edited_payload: { text: 'etckeeper rollback 1234abcd' },
+    });
+    expect(edited.status).toBe(200);
+    const params = { op: 'rollback', commit_hash: '1234abcd' };
+    const hash = computeParamsSha256(params);
+    expect(ctx.db.getApproval(approval.id)).toMatchObject({
+      status: 'EDITED', payload: { params }, params_sha256: hash,
+    });
+    expect(etckeeper).toHaveBeenCalledExactlyOnceWith(params, expect.objectContaining({ approvalId: approval.id }));
+    expect(verifyApprovalToken({
+      secret: 'etckeeper-hmac-secret', token: etckeeper.mock.calls[0]![1]!.approvalToken!,
+      expectedAction: 'backup.etckeeper', params,
+    })).toMatchObject({ ok: true, payload: { params_sha256: hash } });
   });
 
   it('calls hand.etckeeper with op="log" and default/custom limit, shapes commit list, and requires no L3 approval', async () => {
@@ -186,7 +289,7 @@ describe('Batch 2 Item 3: Read-only etckeeper_log ops tool', () => {
     });
   });
 
-  it('scopes etckeeper_log strictly to ops sessions, omits rollback tool, and surfaces hand errors cleanly', async () => {
+  it('scopes all etckeeper tools to ops sessions and surfaces log errors cleanly', async () => {
     const hand = makeBaseMockHand(async () => ({
       req_id: 'req_err',
       ok: false,
@@ -247,7 +350,7 @@ describe('Batch 2 Item 3: Read-only etckeeper_log ops tool', () => {
 
     expect(seenToolNames.main_ops).toContain('etckeeper_log');
     expect(seenToolNames.main_ops).toContain('etckeeper_commit');
-    expect(seenToolNames.main_ops).not.toContain('etckeeper_rollback');
+    expect(seenToolNames.main_ops).toContain('etckeeper_rollback');
     expect(seenToolNames.pet_social).not.toContain('etckeeper_log');
     expect(seenToolNames.pet_social).not.toContain('etckeeper_commit');
     expect(seenToolNames.pet_social).not.toContain('etckeeper_rollback');

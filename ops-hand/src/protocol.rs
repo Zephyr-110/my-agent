@@ -90,7 +90,10 @@ pub fn canonical_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_string(),
         Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-        Value::Number(n) => n.to_string(),
+        // The sender uses JSON.stringify on double-precision numbers.
+        Value::Number(n) => ryu_js::Buffer::new()
+            .format_finite(n.as_f64().unwrap())
+            .to_string(),
         Value::String(s) => serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string()),
         Value::Array(arr) => {
             let items: Vec<String> = arr.iter().map(canonical_json).collect();
@@ -98,7 +101,7 @@ pub fn canonical_json(value: &Value) -> String {
         }
         Value::Object(map) => {
             let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            entries.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
             let body: Vec<String> = entries
                 .into_iter()
                 .map(|(k, v)| {

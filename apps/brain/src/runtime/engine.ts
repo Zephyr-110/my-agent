@@ -765,7 +765,7 @@ export class RuntimeEngine {
             hasCurrentText: true,
             hasCurrentAttachments: false,
           }
-        : this.loadSessionModelMessages(task.session_id);
+        : await this.loadSessionModelMessages(task.session_id);
 
       const resolvedTargets = this.llm.resolveRoleTargets(role);
       const primaryTarget = resolvedTargets[0];
@@ -1484,13 +1484,13 @@ export class RuntimeEngine {
     });
   }
 
-  private loadSessionModelMessages(sessionId: string): {
+  private async loadSessionModelMessages(sessionId: string): Promise<{
     multimodalMessages: ModelMessage[];
     textOnlyMessages: ModelMessage[];
     currentTurnImageCount: number;
     hasCurrentText: boolean;
     hasCurrentAttachments: boolean;
-  } {
+  }> {
     const uncompacted = this.db
       .getUncompactedMessages(sessionId)
       .slice(-20)
@@ -1563,8 +1563,13 @@ export class RuntimeEngine {
               ? `${(att.size_bytes / (1024 * 1024)).toFixed(1)}MB`
               : `${Math.max(1, Math.round(att.size_bytes / 1024))}KB`;
           const desc = `[附件(${att.kind === 'video' ? '视频' : '文件'}): ${att.name}, ${att.mime_type}, ${sizeLabel}]`;
-          nonImageLines.push(desc);
-          textOnlyLines.push(desc);
+          const preview = await this.uploads?.readDocumentPreview(att.id);
+          const attachmentText = preview
+            ? `${desc}\n[附件内容预览]\n${preview}\n[附件内容预览结束]`
+            : preview === '' ? `${desc}\n[附件暂无可读取的文本]` : desc;
+          if (preview) hasCurrentText = true;
+          nonImageLines.push(attachmentText);
+          textOnlyLines.push(attachmentText);
         }
       }
 

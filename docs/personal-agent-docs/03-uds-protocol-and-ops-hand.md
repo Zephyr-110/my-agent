@@ -79,9 +79,11 @@
 ```
 - **输出截断保护**：单次 `stdout + stderr` 超过预设阈值（默认 32KB）时保留头尾并置 `truncated: true`，防止日志撑爆 LLM 上下文。
 
-### 2.3 `backup.etckeeper`（配置快照提交与回滚）
-- **Params**: `{ "op": "commit" | "rollback", "message": "ai: update caddy rate limit", "commit_hash": "optional" }`
-- `rollback` 强制要求 L3 `approval_token`。
+### 2.3 `backup.etckeeper`（配置快照提交、查史与回滚）
+
+- `commit` 接受可选的 `message`，`log` 接受可选的 `limit`。
+- `rollback` 接受可选的 `commit_hash`，省略时由 hand 使用 `HEAD~1`。Ops 工具与主人 API 均创建 L3 审批，hand 在执行前验证一次性 `approval_token`。
+- 回滚的 `params_sha256` 覆盖发送给 hand 的 `params` 对象，即 `op` 与指定时的 `commit_hash`。审批单的展示命令和理由独立保存。
 
 ---
 
