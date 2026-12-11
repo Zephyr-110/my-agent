@@ -46,15 +46,6 @@ interface PetViewProps {
   onNavigateSettingsAppearance: () => void;
 }
 
-function mergeDraftQueues(
-  allDrafts: PetDraftReviewDto[],
-  pendingDrafts: PetDraftReviewDto[]
-): PetDraftReviewDto[] {
-  const seen = new Set(allDrafts.map((d) => d.id));
-  const missingPending = pendingDrafts.filter((d) => !seen.has(d.id));
-  return missingPending.length > 0 ? [...missingPending, ...allDrafts] : allDrafts;
-}
-
 export function PetView({
   isActive = true,
   activeSubTab,
@@ -97,7 +88,9 @@ export function PetView({
   const [triggeringDream, setTriggeringDream] = useState(false);
 
   // Group 4 Ops <-> Pet Governance Channel state (migrated verbatim from OpsView)
-  const [petDrafts, setPetDrafts] = useState<PetDraftReviewDto[]>([]);
+  const [{ drafts: petDrafts, totalCount, pendingDraftCount }, setDraftQueue] = useState({
+    drafts: [] as PetDraftReviewDto[], totalCount: 0, pendingDraftCount: 0,
+  });
   const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const [reviewNotice, setReviewNotice] = useState('');
@@ -107,26 +100,21 @@ export function PetView({
   const [lastGateResult, setLastGateResult] = useState<OpsDailyNoteResultDto | null>(null);
 
   const refreshDrafts = useCallback(async () => {
-    const [allDrafts, pendingDrafts] = await Promise.all([
-      api.listOpsPetDrafts().catch(() => []),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
-    ]);
-    setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
+    const queue = await api.getOpsPetDraftPage().catch(() => null);
+    if (queue) setDraftQueue(queue);
   }, []);
 
   const refreshPet = useCallback(async () => {
-    const [snips, psts, socialSt, allDrafts, pendingDrafts] = await Promise.all([
+    const [snips, psts, socialSt] = await Promise.all([
       api.listPetSnippets(),
       api.listPetPosts(),
       api.getPetStatus(),
-      api.listOpsPetDrafts().catch(() => []),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
+      refreshDrafts(),
     ]);
     setSnippets(snips);
     setPosts(psts);
     setAdapterStatus(socialSt);
-    setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
-  }, []);
+  }, [refreshDrafts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,15 +122,12 @@ export function PetView({
       api.listPetSnippets(),
       api.listPetPosts(),
       api.getPetStatus(),
-      api.listOpsPetDrafts().catch(() => []),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
     ])
-      .then(([snips, psts, socialSt, allDrafts, pendingDrafts]) => {
+      .then(([snips, psts, socialSt]) => {
         if (cancelled) return;
         setSnippets(snips);
         setPosts(psts);
         setAdapterStatus(socialSt);
-        setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
       })
       .catch(() => {})
       .finally(() => {
@@ -157,14 +142,9 @@ export function PetView({
   useEffect(() => {
     if (!isActive) return;
     let cancelled = false;
-    Promise.all([
-      api.listOpsPetDrafts().catch(() => []),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
-    ])
-      .then(([allDrafts, pendingDrafts]) => {
-        if (!cancelled) {
-          setPetDrafts(mergeDraftQueues(allDrafts, pendingDrafts));
-        }
+    api.getOpsPetDraftPage()
+      .then((queue) => {
+        if (!cancelled) setDraftQueue(queue);
       })
       .catch(() => {});
     return () => {
@@ -302,8 +282,8 @@ export function PetView({
     setReviewBusyId(postId);
     setReviewNotice('');
     try {
-      const updated = await api.reviewPetDraft(postId, { status, comment });
-      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      await api.reviewPetDraft(postId, { status, comment });
+      await refreshDrafts();
       setReviewNotice(`已完成对草稿 ${postId} 的运维点评（状态：${status}，不自动发布）`);
       onDraftReviewsChanged?.();
       if (status === 'OPS_APPROVED') onPetDraftApproved?.();
@@ -317,17 +297,13 @@ export function PetView({
     setReviewNotice('');
     try {
       const updated = await api.aiReviewPetDraft(postId);
-      setPetDrafts((prev) => prev.map((d) => (d.post_id === postId ? updated : d)));
+      await refreshDrafts();
       setReviewNotice(`运维冷静人格已完成点评（${updated.review_status}，不自动发布）`);
       onDraftReviewsChanged?.();
     } finally {
       setReviewBusyId(null);
     }
   };
-
-  const pendingDraftCount = petDrafts.filter(
-    (d) => d.review_status === 'PENDING_OPS_REVIEW'
-  ).length;
 
   const activeCustomBg = customUploadId
     ? customBgs.find((b) => b.id === customUploadId) ?? null
@@ -574,7 +550,7 @@ export function PetView({
                   </p>
                 </div>
                 <span className="text-xs font-mono tabular-nums px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
-                  待运维点评 {pendingDraftCount} / {petDrafts.length}
+                  待运维点评 {pendingDraftCount} / {totalCount}
                 </span>
               </div>
 
@@ -653,7 +629,7 @@ export function PetView({
                   </div>
                 ) : (
                   petDrafts.map((draft) => {
-                    const isPending = draft.review_status === 'PENDING_OPS_REVIEW';
+                    const isPending = draft.review_status === 'PENDING_OPS_REVIEW' && draft.post_status === 'DRAFT';
                     const isFocused = focusDraftId === draft.post_id;
                     const probeClean = draft.boundary_flags.length === 0;
                     const statusBadge =

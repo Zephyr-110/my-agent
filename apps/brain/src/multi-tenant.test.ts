@@ -173,7 +173,7 @@ describe('multi-tenant backend', () => {
     expect(await ctx.findTenant(bob.userId)!.heartbeat.runJobById('runtime.scheduled_tasks', afterDue)).toBe(false);
     expect(aliceRuntime.db.getScheduledTask(task.id)?.last_status).toBe('failed');
 
-    for (const ownerPath of ['/api/ops/metrics', '/api/approvals', '/api/settings/models',
+    for (const ownerPath of ['/api/ops/metrics', '/api/ops/pet-drafts', '/api/approvals', '/api/settings/models',
       '/api/pet/posts', '/api/pet/reviews', '/api/pet/status', '/api/auth/passkey/credentials']) {
       // Even if the client still has an owner cookie, the valid bearer session is authoritative.
       const forbidden = await ctx.app.request(ownerPath, {

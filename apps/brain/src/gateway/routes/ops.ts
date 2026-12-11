@@ -128,8 +128,8 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   app.get('/api/ops/pet-drafts', (c) => {
     const status = c.req.query('status') as PetDraftReviewStatus | undefined;
     const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 50)));
-    const drafts = deps.opsPetBridge.listPetDraftsForOps(status || undefined, limit);
-    return c.json({ ok: true, data: drafts });
+    const { drafts, total, pending_total } = deps.opsPetBridge.listPetDraftsForOps(status || undefined, limit);
+    return c.json({ ok: true, data: drafts, total, pending_total });
   });
 
   app.post('/api/ops/pet-drafts/:postId/review', async (c) => {

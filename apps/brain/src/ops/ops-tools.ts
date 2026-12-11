@@ -1,3 +1,4 @@
+import type { PetDraftReviewStatus } from '@my-agent/shared';
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { HandClientLike } from '../adapters/hand-client.js';
@@ -185,7 +186,7 @@ export function createOpsTools(deps: {
       buildDefinition: () =>
         tool({
           description:
-            'List Pet social drafts awaiting Ops calm-persona review (includes objective boundary probe flags).',
+            'List Pet social drafts and the total matching count before limiting the list. Defaults to drafts awaiting Ops review and includes boundary probe flags.',
           inputSchema: z.object({
             status: z
               .enum(['PENDING_OPS_REVIEW', 'OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED'])
@@ -195,12 +196,7 @@ export function createOpsTools(deps: {
         }),
       execute: async (input) =>
         deps.opsPetBridge!.listPetDraftsForOps(
-          input.status as
-            | 'PENDING_OPS_REVIEW'
-            | 'OPS_APPROVED'
-            | 'OPS_NEEDS_REVISION'
-            | 'OPS_REJECTED'
-            | undefined,
+          (input.status ?? 'PENDING_OPS_REVIEW') as PetDraftReviewStatus,
           Number(input.limit ?? 20)
         ),
     },

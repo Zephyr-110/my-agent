@@ -124,15 +124,15 @@ export function OpsLivingPanel({
     const seq = ++loadSeqRef.current;
     void Promise.all([
       isPet ? Promise.resolve(null) : api.getMetrics().catch(() => null),
-      api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => null),
-    ]).then(([m, drafts]) => {
+      api.getPendingPetDraftCount().catch(() => null),
+    ]).then(([m, draftCount]) => {
       if (!activeRef.current || loadSeqRef.current !== seq) return;
       if (m) {
         metricsRef.current = m;
         lastLoadedAtRef.current = Date.now();
         setMetrics(m);
       }
-      if (drafts) setPendingDraftCount(drafts.length);
+      if (draftCount !== null) setPendingDraftCount(draftCount);
     });
   }, [isPet]);
 
@@ -216,9 +216,9 @@ export function OpsLivingPanel({
     if (window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
     let cancelled = false;
     api
-      .listOpsPetDrafts('PENDING_OPS_REVIEW')
-      .then((list) => {
-        if (!cancelled) setPendingDraftCount(list.length);
+      .getPendingPetDraftCount()
+      .then((count) => {
+        if (!cancelled) setPendingDraftCount(count);
       })
       .catch(() => {});
     return () => {
@@ -247,8 +247,8 @@ export function OpsLivingPanel({
       } else if (event.type === 'pet.draft_submitted') {
         if (window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
         void api
-          .listOpsPetDrafts('PENDING_OPS_REVIEW')
-          .then((list) => setPendingDraftCount(list.length))
+          .getPendingPetDraftCount()
+          .then(setPendingDraftCount)
           .catch(() => {});
       }
     });

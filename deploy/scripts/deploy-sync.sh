@@ -26,6 +26,7 @@ rsync -az deploy/scripts/backup-cold.sh deploy/scripts/restore-backup.sh "${VPS_
 rsync -az deploy/systemd/agent-backup.service deploy/systemd/agent-backup.timer "${VPS_HOST}:/etc/systemd/system/"
 
 echo "[4/4] Atomic swap & restart services..."
-ssh "${VPS_HOST}" "if [ -d /opt/my-agent/brain/node_modules/@my-agent/shared ] && [ ! -L /opt/my-agent/brain/node_modules/@my-agent/shared ]; then rm -rf /opt/my-agent/brain/node_modules/@my-agent/shared/dist && cp -r /opt/my-agent/packages/shared/dist /opt/my-agent/brain/node_modules/@my-agent/shared/dist && cp /opt/my-agent/packages/shared/package.json /opt/my-agent/brain/node_modules/@my-agent/shared/package.json; fi && mv /opt/my-agent/bin/ops-hand.new /opt/my-agent/bin/ops-hand && chmod 0755 /opt/my-agent/bin/ops-hand /opt/my-agent/scripts/backup-cold.sh /opt/my-agent/scripts/restore-backup.sh && systemctl daemon-reload && systemctl enable --now agent-backup.timer && systemctl restart ops-hand agent-brain"
+ssh "${VPS_HOST}" 'bash -s -- /opt/my-agent/packages/shared /opt/my-agent/brain' < deploy/scripts/install-brain-shared.sh
+ssh "${VPS_HOST}" "mv /opt/my-agent/bin/ops-hand.new /opt/my-agent/bin/ops-hand && chmod 0755 /opt/my-agent/bin/ops-hand /opt/my-agent/scripts/backup-cold.sh /opt/my-agent/scripts/restore-backup.sh && systemctl daemon-reload && systemctl enable --now agent-backup.timer && systemctl restart ops-hand agent-brain"
 
 echo "Deploy complete."

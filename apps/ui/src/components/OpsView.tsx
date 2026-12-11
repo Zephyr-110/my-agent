@@ -183,18 +183,18 @@ export function OpsView({
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, audit, commits, backup, pendingDrafts] = await Promise.all([
+      const [m, audit, commits, backup, draftCount] = await Promise.all([
         api.getMetrics(),
         api.listAuditLogs(50),
         api.getEtckeeperLog(15),
         api.getBackupStatus().catch(() => null),
-        api.listOpsPetDrafts('PENDING_OPS_REVIEW').catch(() => []),
+        api.getPendingPetDraftCount().catch(() => null),
       ]);
       setMetrics(m);
       setLogs(audit);
       setEtcCommits(commits);
       if (backup) setBackupStatus(backup);
-      setPendingPetDraftCount(pendingDrafts.length);
+      if (draftCount !== null) setPendingPetDraftCount(draftCount);
       if (commits.length > 0) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
@@ -214,9 +214,9 @@ export function OpsView({
     if (draftReviewSignal === 0) return;
     let cancelled = false;
     api
-      .listOpsPetDrafts('PENDING_OPS_REVIEW')
-      .then((pendingDrafts) => {
-        if (!cancelled) setPendingPetDraftCount(pendingDrafts.length);
+      .getPendingPetDraftCount()
+      .then((count) => {
+        if (!cancelled) setPendingPetDraftCount(count);
       })
       .catch(() => {});
     return () => {
@@ -280,8 +280,8 @@ export function OpsView({
         void api.listAuditLogs(50).then(setLogs);
       } else if (event.type === 'pet.draft_submitted') {
         void api
-          .listOpsPetDrafts('PENDING_OPS_REVIEW')
-          .then((list) => setPendingPetDraftCount(list.length))
+          .getPendingPetDraftCount()
+          .then(setPendingPetDraftCount)
           .catch(() => {});
       }
     });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { backfillMissingPetDraftReviews } from './boundary/pet-draft-backfill.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
+import { createOpsTools } from './ops/ops-tools.js';
 
 function createTempBrainAt(dir: string): BrainRuntimeContext {
   return bootstrapBrain({
@@ -34,6 +35,49 @@ describe('Batch 2 Item 2: Pet draft review queue consistency & idempotent backfi
     while (dirs.length > 0) {
       fs.rmSync(dirs.pop()!, { recursive: true, force: true });
     }
+  });
+
+  it('reports the same pending draft total through the ops tool and UI requests despite their different limits', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-pet-draft-count-'));
+    dirs.push(dir);
+    const ctx = createTempBrainAt(dir);
+    contexts.push(ctx);
+
+    for (let i = 0; i < 53; i += 1) {
+      const post = ctx.db.createSocialPost({
+        platform: 'x', postType: 'daily', content: `Draft ${i}`, status: 'DRAFT',
+      });
+      ctx.db.createPetDraftReview({ postId: post.id });
+      if (i === 51) ctx.db.updateSocialPost(post.id, { status: 'PUBLISHED' });
+      if (i === 52) {
+        ctx.db.submitPetDraftReview({ postId: post.id, status: 'OPS_APPROVED', comment: 'Reviewed' });
+      }
+    }
+    ctx.db.createApproval({
+      category: 'ops_shell', riskLevel: 'L3', title: 'Unrelated approval', payload: {},
+    });
+
+    const tool = createOpsTools(ctx).find(({ name }) => name === 'list_pet_drafts')!;
+    const session = ctx.db.createSession({ kind: 'main', title: 'Draft count' });
+    const task = ctx.db.createTask({ sessionId: session.id, mode: 'ops', goal: 'List drafts', maxSteps: 8 });
+    const toolResult = await tool.execute({}, {
+      task, isPetMode: false, toolCallId: 'draft-count',
+      spawnSubagentTask: (input) => ctx.runtime.spawnSubagentTask(input),
+    });
+
+    const headers = { Authorization: 'Bearer pet-backfill-token' };
+    const topBar = await ctx.app.request('/api/ops/pet-drafts', { headers });
+    const rightBar = await ctx.app.request('/api/ops/pet-drafts?status=PENDING_OPS_REVIEW&limit=1', { headers });
+    expect(topBar.status).toBe(200);
+    expect(rightBar.status).toBe(200);
+    const topBarPage = await topBar.json();
+    const rightBarPage = await rightBar.json();
+
+    expect(toolResult).toEqual({ drafts: topBarPage.data.slice(0, 20), total: 51, pending_total: 51 });
+    expect(topBarPage.data).toHaveLength(50);
+    expect(topBarPage.total).toBe(53);
+    expect(topBarPage.pending_total).toBe(51);
+    expect(rightBarPage).toEqual({ ok: true, data: topBarPage.data.slice(0, 1), total: 51, pending_total: 51 });
   });
 
   it('1) creates exactly one review row and one PENDING approval for every live capability draft path', async () => {

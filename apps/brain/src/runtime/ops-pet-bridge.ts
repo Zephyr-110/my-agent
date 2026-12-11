@@ -79,8 +79,8 @@ export class OpsPetBridgeService {
     };
   }
 
-  listPetDraftsForOps(status?: PetDraftReviewStatus, limit = 50): PetDraftReviewDto[] {
-    return this.db.listPetDraftReviews(status, limit);
+  listPetDraftsForOps(status?: PetDraftReviewStatus, limit = 50) {
+    return this.db.getPetDraftReviewPage(status, limit);
   }
 
   reviewPetDraft(input: {

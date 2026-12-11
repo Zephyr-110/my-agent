@@ -123,7 +123,9 @@ export function buildWsUrl(): string {
   return `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestResponse<T, Meta extends object = object>(
+  path: string, init: RequestInit = {}
+) {
   const token = getStoredToken();
   const base = getStoredBaseUrl();
   const headers = new Headers(init.headers);
@@ -140,14 +142,33 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: 'include',
   });
 
-  const json = (await resp.json().catch(() => null)) as ApiResponse<T> | null;
+  const json = (await resp.json().catch(() => null)) as (ApiResponse<T> & Meta) | null;
   if (!resp.ok || !json || !json.ok) {
     if (resp.status === 401 && !publicAuthPaths.has(path)) expireSession(token, base);
     const msg =
       json && !json.ok ? `${json.error.code}: ${json.error.message}` : `HTTP ${resp.status}`;
     throw new ApiError(resp.status, json && !json.ok ? json.error.code : undefined, msg);
   }
-  return json.data;
+  return json;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await requestResponse<T>(path, init)).data;
+}
+
+async function getOpsPetDraftPage(status?: PetDraftReviewStatus, limit?: number) {
+  const query = new URLSearchParams();
+  if (status) query.set('status', status);
+  if (limit !== undefined) query.set('limit', String(limit));
+  const qs = query.size ? `?${query}` : '';
+  const response = await requestResponse<PetDraftReviewDto[], { total: number; pending_total: number }>(
+    `/api/ops/pet-drafts${qs}`
+  );
+  return {
+    drafts: response.data,
+    totalCount: response.total,
+    pendingDraftCount: response.pending_total,
+  };
 }
 
 async function passwordAuth(path: string, credentials: { username: string; password: string; invite_code?: string }) {
@@ -488,9 +509,14 @@ export const api = {
     });
   },
 
-  listOpsPetDrafts(status?: PetDraftReviewStatus): Promise<PetDraftReviewDto[]> {
-    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    return request(`/api/ops/pet-drafts${qs}`);
+  async listOpsPetDrafts(status?: PetDraftReviewStatus): Promise<PetDraftReviewDto[]> {
+    return (await getOpsPetDraftPage(status)).drafts;
+  },
+
+  getOpsPetDraftPage,
+
+  async getPendingPetDraftCount(): Promise<number> {
+    return (await getOpsPetDraftPage('PENDING_OPS_REVIEW', 1)).pendingDraftCount;
   },
 
   reviewPetDraft(

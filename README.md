@@ -68,3 +68,13 @@ pnpm dev:ui
 1. 使用 GitHub Actions [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) 产出 `ops-hand` 静态 Linux musl 二进制及 `brain`/`ui` 预构建产物，或在本地交叉编译后执行 [`deploy/scripts/deploy-sync.sh`](deploy/scripts/deploy-sync.sh)。
 2. 参考 [`deploy/hand.toml.example`](deploy/hand.toml.example)、[`deploy/brain.env.example`](deploy/brain.env.example)、[`deploy/Caddyfile`](deploy/Caddyfile) 与 [`deploy/systemd/`](deploy/systemd/) 配置服务。
 3. 通过 [`deploy/scripts/backup-cold.sh`](deploy/scripts/backup-cold.sh) 定时推送 `memories/` 至私有 Git 仓库并加密冷备 `agent.db`。
+
+手动部署 CI 产物时，从解压后的 `my-agent-ts-bundle.zip` 根目录执行以下命令，再重启 `agent-brain`。脚本将包内的 `packages/shared/package.json` 和 `packages/shared/dist/` 安装为 Brain 的本地运行时包，替换指向 `my-agent-src` 的旧软链接。Brain 的其他生产依赖沿用现有安装。
+
+```bash
+bash deploy/scripts/install-brain-shared.sh packages/shared /opt/my-agent/brain
+cd /opt/my-agent/brain
+node --input-type=module -e 'await import("@my-agent/shared"); console.log(import.meta.resolve("@my-agent/shared"))'
+```
+
+解析路径应为 `/opt/my-agent/brain/node_modules/@my-agent/shared/dist/index.js`。

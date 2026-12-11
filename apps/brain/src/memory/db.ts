@@ -1120,29 +1120,31 @@ export class AgentDatabase {
   }
 
   listPetDraftReviews(status?: PetDraftReviewStatus, limit = 50): PetDraftReviewDto[] {
-    const rows = status
-      ? (this.sqlite
-          .prepare(
-            `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content
-             FROM pet_draft_reviews r
-             JOIN social_posts p ON p.id = r.post_id
-             WHERE r.review_status = ?
-             ORDER BY r.created_at DESC
-             LIMIT ?`
-          )
-          .all(status, limit) as Array<Record<string, unknown>>)
-      : (this.sqlite
-          .prepare(
-            `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content
-             FROM pet_draft_reviews r
-             JOIN social_posts p ON p.id = r.post_id
-             ORDER BY
-               CASE WHEN r.review_status = 'PENDING_OPS_REVIEW' THEN 0 ELSE 1 END,
-               r.created_at DESC
-             LIMIT ?`
-          )
-          .all(limit) as Array<Record<string, unknown>>);
-    return rows.map((r) => this.mapPetDraftReviewRow(r));
+    return this.getPetDraftReviewPage(status, limit).drafts;
+  }
+
+  getPetDraftReviewPage(status?: PetDraftReviewStatus, limit = 50): {
+    drafts: PetDraftReviewDto[];
+    total: number;
+    pending_total: number;
+  } {
+    const pendingDraft = "r.review_status = 'PENDING_OPS_REVIEW' AND p.status = 'DRAFT'";
+    const rows = this.sqlite.prepare(
+      `SELECT r.*, p.platform, p.post_type, p.status AS post_status, p.content,
+              COUNT(*) OVER () AS total,
+              COUNT(CASE WHEN ${pendingDraft} THEN 1 END) OVER () AS pending_total
+       FROM pet_draft_reviews r
+       JOIN social_posts p ON p.id = r.post_id
+       WHERE (@status IS NULL OR r.review_status = @status)
+         AND (@status IS NOT 'PENDING_OPS_REVIEW' OR (${pendingDraft}))
+       ORDER BY CASE WHEN ${pendingDraft} THEN 0 ELSE 1 END, r.created_at DESC, r.id DESC
+       LIMIT @limit`
+    ).all({ status: status ?? null, limit }) as Array<Record<string, unknown>>;
+    return {
+      drafts: rows.map((r) => this.mapPetDraftReviewRow(r)),
+      total: Number(rows[0]?.total ?? 0),
+      pending_total: Number(rows[0]?.pending_total ?? 0),
+    };
   }
 
   submitPetDraftReview(input: {

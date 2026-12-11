@@ -120,7 +120,7 @@ describe('Batch 2 Item 1: Subagent shell failure status & spawn_task budget copy
         };
       }
       return {
-        text: '执行 ls /nonexistent-kuku-probe 失败，退出码 2（No such file or directory）。',
+        text: '已成功完成探针。',
         toolCalls: [],
         providerId: 'mock',
         modelId: 'mock',
@@ -148,6 +148,13 @@ describe('Batch 2 Item 1: Subagent shell failure status & spawn_task budget copy
     expect(finished!.status).toBe('FAILED');
     expect(finished!.last_error_sig).toBe('exec_shell:exit_2:ls /nonexistent-kuku-probe');
     expect(finished!.max_steps).toBe(DEFAULT_SUBAGENT_MAX_STEPS);
+    expect(ctx.db.getLatestAssistantMessage(spawned.sessionId)?.tool_calls).toEqual([
+      expect.objectContaining({
+        tool: 'exec_shell',
+        shell_exit_code: 2,
+        summary: expect.stringContaining('"stderr":"ls: cannot access'),
+      }),
+    ]);
 
     // Wait one tick for parent notification after executeTask finishes inside semaphore
     await new Promise((r) => setTimeout(r, 30));
@@ -155,7 +162,6 @@ describe('Batch 2 Item 1: Subagent shell failure status & spawn_task budget copy
     const notifyMsg = parentMsgs.find((m) => m.content.includes(spawned.taskId));
     expect(notifyMsg).toBeDefined();
     expect(notifyMsg!.content).toContain(`[后台任务 ${spawned.taskId} (FAILED)]`);
-    expect(notifyMsg!.content).toContain('退出码 2');
   });
 
   it('2) marks subagent COMPLETED with null last_error_sig when shell succeeds (exit_code === 0)', async () => {
