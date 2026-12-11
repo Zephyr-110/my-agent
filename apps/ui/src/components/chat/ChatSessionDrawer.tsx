@@ -6,6 +6,7 @@ import { useOnceSeenStagger, useScrollEdgeFade } from '../../lib/scrollMotion';
 import { type ChatPersonaMode, filterSessionsForChatMode } from '../../lib/sessionIsolation';
 
 interface ChatSessionDrawerProps {
+  petName?: string;
   open: boolean;
   loading: boolean;
   chatMode: ChatPersonaMode;
@@ -23,6 +24,7 @@ interface ChatSessionDrawerProps {
  * - Subtle top/bottom scroll edge fade when session list overflows
  */
 export function ChatSessionDrawer({
+  petName,
   open,
   loading,
   chatMode,
@@ -44,14 +46,14 @@ export function ChatSessionDrawer({
 
   if (!presence.mounted) return null;
 
-  const drawerTitle = chatMode === 'pet' ? '抠抠会话' : '酷酷会话';
+  const drawerTitle = petName ? '聊天记录' : chatMode === 'pet' ? '抠抠会话' : '酷酷会话';
 
   return (
     <aside
       role="dialog"
       aria-label={`${drawerTitle}列表`}
       data-overlay-stage={presence.stage}
-      className={`drawer-left-${presence.stage} hidden md:flex w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col ${
+      className={`drawer-left-${presence.stage} ${petName ? 'absolute inset-y-0 left-0 z-30 flex max-w-full md:relative' : 'hidden md:flex'} w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col ${
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}
     >
@@ -116,9 +118,9 @@ export function ChatSessionDrawer({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs truncate">{s.title}</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                  {!petName && <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                     {s.kind === 'pet' ? '营业' : s.kind === 'subagent' ? '后台' : '运维'}
-                  </span>
+                  </span>}
                 </div>
               </button>
             );

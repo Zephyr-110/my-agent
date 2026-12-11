@@ -16,9 +16,10 @@ import { MemoryProseView } from './components/memory/MemoryProseView';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { PetAvatar } from './components/PetAvatar';
 import { PetView } from './components/PetView';
+import { TenantHome } from './components/pet/TenantHome';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
-import { api, getStoredToken } from './lib/api';
+import { api } from './lib/api';
 import { summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import {
@@ -73,16 +74,22 @@ import {
   setStoredChatPersonaMode,
 } from './lib/submissionQueue';
 import type { AppTheme } from './lib/theme';
+import { useAccountSession } from './lib/useAccountSession';
 import { useAgentWebSocket } from './lib/ws';
 
 export type { AppTheme, TabKey };
 
 export function App() {
+  const { role, checking, notice, ownerHandover, login, logout } = useAccountSession();
+  if (checking) return <div className="login-cinema-root" aria-busy="true" />;
+  if (!role) return <LoginGate targetPersona={resolveLoginTargetPersona()} onAuthenticated={login} sessionNotice={notice} />;
+  if (role === 'user') return <TenantHome onLogout={logout} />;
+  return <OwnerApp animateLogin={ownerHandover} onLogout={logout} />;
+}
+
+function OwnerApp({ animateLogin, onLogout }: { animateLogin: boolean; onLogout: () => void }) {
   const initialRoute = parseDeepLink();
-  const [authed, setAuthed] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(() => Boolean(getStoredToken()));
-  const [loginHandover, setLoginHandover] = useState(false);
-  const loginHandoverTimerRef = useRef<number | null>(null);
+  const [loginHandover, setLoginHandover] = useState(animateLogin);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
   const [consoleSection, setConsoleSection] = useState<ConsoleSection>(
     initialRoute.consoleSection ?? 'ops'
@@ -189,18 +196,17 @@ export function App() {
 
   // Sync theme attribute on <html>, browser tab document.title, and mobile status-bar theme-color
   useEffect(() => {
-    const resolved: AppTheme = authed ? activeTheme : 'pet';
+    const resolved = activeTheme;
     document.documentElement.dataset.theme = resolved;
     document.title = getPersonaIdentity(resolved).pageTitle;
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.content = resolved === 'ops' ? '#0C0B0A' : '#FAF6F0';
     }
-  }, [authed, activeTheme]);
+  }, [activeTheme]);
 
   // Ctrl/Cmd+K shortcut to open Command Palette (instant jump to Console & foreground views)
   useEffect(() => {
-    if (!authed) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -209,7 +215,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authed]);
+  }, []);
 
   const showGlobalNotice = useCallback((message: string) => {
     setGlobalToast(message);
@@ -234,7 +240,6 @@ export function App() {
 
   // Keep shared sessions list synced for MobileSidebarDrawer & ChatView
   useEffect(() => {
-    if (!authed) return;
     let cancelled = false;
     Promise.resolve()
       .then(() => {
@@ -266,11 +271,11 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [authed, mobileSidebarOpen]);
+  }, [mobileSidebarOpen]);
 
   // Mobile (<768px) left-edge right-swipe gesture to open sidebar drawer
   useEffect(() => {
-    if (!authed || paletteOpen || mobileSidebarOpen) return;
+    if (paletteOpen || mobileSidebarOpen) return;
     let tracker: SwipeTrackerState | null = null;
 
     const onTouchStart = (e: TouchEvent) => {
@@ -310,7 +315,7 @@ export function App() {
       window.removeEventListener('touchend', clear);
       window.removeEventListener('touchcancel', clear);
     };
-  }, [authed, paletteOpen, mobileSidebarOpen]);
+  }, [paletteOpen, mobileSidebarOpen]);
 
   // Auto-close mobile drawer if viewport expands into desktop breakpoint
   useEffect(() => {
@@ -360,7 +365,6 @@ export function App() {
 
   // Cross-device pet background sync (server is single source of truth; localStorage is fast cache)
   useEffect(() => {
-    if (!authed) return;
     let cancelled = false;
     const syncFromServer = () => {
       void api
@@ -386,7 +390,7 @@ export function App() {
       cancelled = true;
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [authed]);
+  }, []);
 
   const handleChatModeChange = useCallback((nextMode: 'main' | 'pet') => {
     setStoredChatPersonaMode(nextMode);
@@ -420,43 +424,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const token = getStoredToken();
-    if (!token) {
-      return () => {
-        cancelled = true;
-      };
-    }
-    api
-      .me()
-      .then(() => {
-        if (!cancelled) {
-          setAuthed(true);
-          setLastActivityAt(Date.now());
-          setIsSleeping(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setAuthed(false);
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingAuth(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!loginHandover) return;
+    const timer = window.setTimeout(() => setLoginHandover(false), 360);
+    return () => window.clearTimeout(timer);
+  }, [loginHandover]);
 
   useEffect(() => {
-    return () => {
-      if (loginHandoverTimerRef.current !== null) {
-        window.clearTimeout(loginHandoverTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!authed) return;
     let cancelled = false;
     api
       .listApprovals('PENDING')
@@ -470,11 +443,10 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [authed]);
+  }, []);
 
   // Real idle clock -> transitions into `sleeping` after SLEEP_IDLE_THRESHOLD_MS with zero activity/tasks/approvals
   const canEnterSleep =
-    authed &&
     turnState.phase === 'idle' &&
     turnState.activeTaskId === null &&
     !sessionHasRunningTask &&
@@ -520,9 +492,9 @@ export function App() {
     [markRealActivity, refreshPendingCount]
   );
 
-  const { connected, send, subscribe } = useAgentWebSocket(authed, handleWsEvent);
+  const { connected, send, subscribe } = useAgentWebSocket(true, handleWsEvent);
   const petBgSignals = usePetBackgroundSignals({
-    authed, turnState, isSleeping, chatMode, sessions,
+    authed: true, turnState, isSleeping, chatMode, sessions,
     pendingPetApprovalCount: approvalSummary.petCount, petDraftingActive,
     petHappyTriggerCount: petHappySeq, subscribeWs: subscribe,
   });
@@ -575,10 +547,9 @@ export function App() {
               ? 'bg-[var(--success)] status-dot-breathe'
               : 'bg-[var(--text-muted)]';
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     setStoredChatPersonaMode(chatMode);
-    await api.logout();
-    setAuthed(false);
+    onLogout();
   };
 
   const navigateTab = useCallback(
@@ -791,36 +762,6 @@ export function App() {
   const { direction: pageDirection, enteringTab } = usePageNavigationMotion(tab);
   const personaSwitch = usePersonaSwitchMotion(activeTheme, 300);
 
-  if (checkingAuth) {
-    return <div className="login-cinema-root" aria-busy="true" />;
-  }
-
-  if (!authed) {
-    const loginTargetPersona = resolveLoginTargetPersona();
-    return (
-      <LoginGate
-        targetPersona={loginTargetPersona}
-        onAuthenticated={() => {
-          const preferred = resolveLoginTargetPersona();
-          setStoredChatPersonaMode(preferred);
-          setChatMode(preferred);
-          setLastPersonaTheme(preferred === 'pet' ? 'pet' : 'ops');
-          if (!initialRoute.sessionId) setActiveChatSessionId('');
-          setAuthed(true);
-          setLoginHandover(true);
-          setLastActivityAt(Date.now());
-          setIsSleeping(false);
-          if (loginHandoverTimerRef.current !== null) {
-            window.clearTimeout(loginHandoverTimerRef.current);
-          }
-          loginHandoverTimerRef.current = window.setTimeout(() => {
-            setLoginHandover(false);
-          }, 360);
-        }}
-      />
-    );
-  }
-
   // Strictly 3 top-level entries: 家 + 抠抠 (primary nav) + 后台 (corner icon entry)
   const navItems: Array<{
     key: TabKey;
@@ -852,7 +793,7 @@ export function App() {
         activeTheme={activeTheme}
         outgoingTheme={personaSwitch.outgoingTheme}
         switchSeq={personaSwitch.switchSeq}
-        authed={authed}
+        authed
         petBgId={petBgId}
         onMissingPetBackground={handleMissingPetBackground}
         petStateBgMode={petBgSignals.petStateBgMode}

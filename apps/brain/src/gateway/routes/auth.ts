@@ -171,12 +171,13 @@ export function registerPublicAuthRoutes(
 
 export function registerProtectedAuthRoutes(app: Hono<AuthEnv>, deps: BrainAppDeps): void {
   app.get('/api/auth/me', (c) => {
-    const { sessionId } = c.get('principal');
+    const { sessionId, userId } = c.get('principal');
     return c.json({
       ok: true,
       data: {
         authenticated: true,
         session_id: sessionId,
+        role: userId === OWNER_ID ? 'owner' : 'user',
       },
     });
   });

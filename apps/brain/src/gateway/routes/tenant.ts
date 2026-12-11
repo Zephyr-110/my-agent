@@ -40,11 +40,16 @@ export function registerTenantRoutes(app: Hono, deps: TenantAppDeps): void {
     ok: true,
     data: Object.entries(PET_PERSONALITY_TEMPLATES).map(([id, template]) => ({ id, ...template })),
   }));
-  app.get('/api/pet/profile', (c) => c.json({
-    ok: true,
-    data: deps.db.getAppSetting<PetProfile>('pet_profile')?.value ??
-      defaultPetProfile(deps.userId === OWNER_ID),
-  }));
+  app.get('/api/pet/profile', (c) => {
+    const saved = deps.db.getAppSetting<PetProfile>('pet_profile');
+    return c.json({
+      ok: true,
+      data: {
+        ...(saved?.value ?? defaultPetProfile(deps.userId === OWNER_ID)),
+        configured: Boolean(saved),
+      },
+    });
+  });
   app.put('/api/pet/profile', async (c) => {
     const parsed = PetProfileSchema.safeParse(await readRequestJson(c, null));
     if (!parsed.success) return badRequest(c, parsed.error.message);
@@ -97,7 +102,10 @@ export function registerAccountAdminRoutes(
   });
   app.get('/api/admin/users', (c) => c.json({
     ok: true,
-    data: accounts.list().filter(({ id }) => findTenant(id) !== undefined),
+    data: accounts.list().flatMap((account) => {
+      const tenant = findTenant(account.id);
+      return tenant ? [{ ...account, quota: tenant.quota.status() }] : [];
+    }),
   }));
   app.put('/api/admin/users/:username/quota', async (c) => {
     const username = UsernameSchema.safeParse(c.req.param('username'));

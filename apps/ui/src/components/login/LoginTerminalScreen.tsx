@@ -1,8 +1,14 @@
 import type { FormEvent, RefObject } from 'react';
 import { Fingerprint, Loader2 } from 'lucide-react';
 import { LOGIN_BRAND_URLS, type LoginScenePhase } from '../../lib/loginScene';
+import { LoginAccountFields } from './LoginAccountFields';
+
+export type LoginMode = 'owner' | 'user' | 'register';
 
 interface LoginTerminalScreenProps {
+  mode: LoginMode;
+  sessionNotice?: string;
+  onModeChange: (mode: LoginMode) => void;
   phase: LoginScenePhase;
   instant: boolean;
   isStaticMode: boolean;
@@ -37,6 +43,9 @@ const BOOT_LINES = [
  * - Clicking outside `.login-crt-card` bubbles to the root return handler (Esc / outer click -> room).
  */
 export function LoginTerminalScreen({
+  mode,
+  sessionNotice,
+  onModeChange,
   phase,
   instant,
   isStaticMode,
@@ -60,6 +69,8 @@ export function LoginTerminalScreen({
   const interactive = phase === 'boot' || phase === 'ready' || phase === 'success';
   const promptReady = phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
   const isSuccess = phase === 'success';
+  const ownerMode = mode === 'owner';
+  const title = ownerMode ? 'OPS · 身份验证' : mode === 'register' ? '邀请码注册' : '用户登录';
 
   return (
     <div
@@ -100,12 +111,12 @@ export function LoginTerminalScreen({
               <span aria-hidden="true" className="login-terminal-sep">
                 /
               </span>
-              <span className="login-terminal-title">OPS · 身份验证</span>
+              <span className="login-terminal-title">{title}</span>
             </div>
             <span aria-hidden="true" className="login-terminal-dot" />
           </div>
 
-          <div className="space-y-0.5">
+          {ownerMode && <div className="space-y-0.5">
             {BOOT_LINES.map((line, idx) => (
               <div
                 key={line}
@@ -116,7 +127,7 @@ export function LoginTerminalScreen({
                 {line}
               </div>
             ))}
-          </div>
+          </div>}
 
           <form
             onSubmit={onSubmit}
@@ -124,7 +135,8 @@ export function LoginTerminalScreen({
             data-instant={instant ? 'true' : undefined}
             className="login-prompt-wrap"
           >
-            <label htmlFor="coco-master-token" className="sr-only">
+            {sessionNotice && !isSuccess && <p role="alert" className="login-error-line mb-3">{sessionNotice}</p>}
+            {ownerMode ? <><label htmlFor="coco-master-token" className="sr-only">
               主口令
             </label>
             <div className="login-prompt-row" data-invalid={error ? 'true' : undefined}>
@@ -157,7 +169,9 @@ export function LoginTerminalScreen({
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>{loading ? '校验中' : '进入'}</span>
               </button>
-            </div>
+            </div></> : (
+              <LoginAccountFields key={mode} registering={mode === 'register'} loading={loading} succeeded={isSuccess} />
+            )}
 
             {error && (
               <p role="alert" data-login-error="true" className="login-error-line">
@@ -184,7 +198,7 @@ export function LoginTerminalScreen({
                 <span className="login-terminal-dim">{showAdvanced ? '[收起]' : '[节点]'}</span>
               </button>
 
-              {passkeyEnabled && (
+              {ownerMode && passkeyEnabled && (
                 <button
                   type="button"
                   data-login-passkey="true"
@@ -197,6 +211,12 @@ export function LoginTerminalScreen({
                 </button>
               )}
             </div>
+
+            <nav aria-label="登录方式" className="login-action-row justify-start gap-x-4">
+              {!ownerMode && <button type="button" className="login-flag-btn" disabled={loading || isSuccess} onClick={() => onModeChange('owner')}>主口令登录</button>}
+              {mode !== 'user' && <button type="button" className="login-flag-btn" disabled={loading || isSuccess} onClick={() => onModeChange('user')}>用户登录</button>}
+              {mode !== 'register' && <button type="button" className="login-flag-btn" disabled={loading || isSuccess} onClick={() => onModeChange('register')}>邀请码注册</button>}
+            </nav>
 
             {showAdvanced && (
               <div data-login-options-panel="true" className="login-options-panel">
@@ -221,7 +241,7 @@ export function LoginTerminalScreen({
         </div>
 
         <div className="login-footer-hint">
-          {isLocalDev ? (
+          {isLocalDev && ownerMode ? (
             <span>
               本地默认口令：<code>dev-master-token</code>
             </span>

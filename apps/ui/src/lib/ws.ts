@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WsClientMessage, WsServerEvent } from '@my-agent/shared';
-import { buildWsUrl } from './api';
+import { api, buildWsUrl } from './api';
 
 export type WsEventListener = (event: WsServerEvent) => void;
 export type WsSubscribeFn = (listener: WsEventListener) => () => void;
@@ -54,12 +54,12 @@ export function useAgentWebSocket(enabled: boolean, onEvent?: WsEventListener) {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
+        if (disposed) return;
         setConnected(false);
         if (pingTimer) window.clearInterval(pingTimer);
-        if (!disposed) {
-          reconnectTimer = window.setTimeout(connect, 2500);
-        }
+        if (event.code === 1008 || event.code === 1006) void api.me().catch(() => {});
+        reconnectTimer = window.setTimeout(connect, 2500);
       };
 
       ws.onerror = () => {

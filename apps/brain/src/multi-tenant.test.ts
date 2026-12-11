@@ -99,7 +99,10 @@ describe('multi-tenant backend', () => {
     expect(login.headers.get('set-cookie')).toContain('HttpOnly');
     const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
     const me = await ctx.app.request('/api/auth/me', { headers: { Cookie: cookie } });
-    expect((await me.json()).data.session_id).toBe((await login.json()).data.session_id);
+    expect((await me.json()).data).toEqual({
+      authenticated: true, session_id: (await login.json()).data.session_id, role: 'user',
+    });
+    expect((await (await request(ctx, '/api/auth/me', master)).json()).data.role).toBe('owner');
     const mySessions = await request(ctx, '/api/auth/sessions', alice.token);
     expect((await mySessions.json()).data).toEqual([
       expect.objectContaining({ auth_method: 'password' }),
@@ -191,6 +194,8 @@ describe('multi-tenant backend', () => {
     const aliceRuntime = ctx.findTenant(alice.userId)!;
     const limit = await request(ctx, '/api/admin/users/alice/quota', master, 'PUT', { monthly_token_limit: 12 });
     expect(limit.status).toBe(200);
+    expect((await (await request(ctx, '/api/admin/users', master)).json()).data)
+      .toContainEqual({ id: alice.userId, username: 'alice', quota: expect.objectContaining({ limit: 12, used_tokens: 0 }) });
     expect((await request(ctx, '/api/admin/users/alice/quota', bob.token, 'PUT',
       { monthly_token_limit: 1000 })).status).toBe(404);
 
@@ -220,9 +225,14 @@ describe('multi-tenant backend', () => {
         'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
     }));
 
+    expect((await (await request(ctx, '/api/pet/profile', alice.token)).json()).data)
+      .toEqual({ name: '猫猫', template_id: 'gentle', configured: false });
     expect((await request(ctx, '/api/pet/profile', alice.token, 'PUT', {
       name: 'Mooncat', custom_personality: 'Makes quiet jokes',
     })).status).toBe(200);
+    expect((await (await request(ctx, '/api/pet/profile', alice.token)).json()).data)
+      .toEqual({ name: 'Mooncat', custom_personality: 'Makes quiet jokes', configured: true });
+    expect((await (await request(ctx, '/api/pet/profile', bob.token)).json()).data.configured).toBe(false);
     expect((await (await request(ctx, '/api/pet/templates', alice.token)).json()).data).toHaveLength(4);
     const talk = await request(ctx, '/api/chat/sessions/sess_pet/messages', alice.token, 'POST',
       { content: 'A story for the diary' });

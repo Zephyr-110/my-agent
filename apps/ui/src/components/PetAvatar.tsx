@@ -6,6 +6,7 @@ import type { AppTheme } from '../lib/theme';
 export type { PetAvatarState };
 
 interface PetAvatarProps {
+  name?: string;
   persona?: AppTheme;
   state?: PetAvatarState;
   /**
@@ -93,6 +94,7 @@ function getBadgeRingStyle(state: PetAvatarState): {
 const OPS_HERO_MASK = 'radial-gradient(circle at 50% 50%, #000 62%, transparent 96%)';
 
 export function PetAvatar({
+  name,
   persona = 'pet',
   state = 'idle',
   variant,
@@ -105,7 +107,7 @@ export function PetAvatar({
   const px = resolvedVariant === 'hero' ? HERO_SIZE_MAP[size] : BADGE_SIZE_MAP[size];
   const identity = getPersonaIdentity(persona);
   const spriteSrc = PERSONA_SPRITES[persona][state] ?? PERSONA_SPRITES[persona].idle;
-  const label = `${identity.fullLabel}（${PET_STATE_LABELS[state]}）`;
+  const label = `${name ?? identity.fullLabel}（${PET_STATE_LABELS[state]}）`;
 
   const [jellyKey, setJellyKey] = useState(0);
   const [jellyActive, setJellyActive] = useState(false);

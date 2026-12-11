@@ -56,6 +56,7 @@ import type { SettingsSection } from '../lib/routes';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import type { DefaultPersonaMode, PetStateBackgroundMode } from '../lib/petStateBackground';
 import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
+import { UserManagement } from './settings/UserManagement';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
@@ -704,6 +705,7 @@ export function SettingsView({
                   badge: loading ? '…' : authSessions.length,
                   icon: <Fingerprint className="h-3.5 w-3.5" />,
                 },
+                { key: 'users', label: '用户管理' },
               ]}
             />
           }
@@ -740,6 +742,8 @@ export function SettingsView({
             {msg.text}
           </div>
         )}
+
+        {section === 'users' && isActive && <UserManagement />}
 
         {/* Section 1: Provider Pool + 0-Config 3-Step Wizard */}
         {section === 'providers' && (

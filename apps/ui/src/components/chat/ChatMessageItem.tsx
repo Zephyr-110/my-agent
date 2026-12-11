@@ -10,6 +10,7 @@ import { OpsReplySurface } from './OpsReplySurface';
 import { ToolCallCard, type ToolCallRecord } from './ToolCallCard';
 
 interface ChatMessageItemProps {
+  petName?: string;
   message: MessageDto;
   persona: AppTheme;
   sessionKind?: SessionDto['kind'];
@@ -30,6 +31,7 @@ interface ChatMessageItemProps {
  * - Pet mode: warm Koukou avatar + playful grouped `SegmentedBubbles`
  */
 export function ChatMessageItem({
+  petName,
   message: m,
   persona,
   sessionKind,
@@ -77,7 +79,7 @@ export function ChatMessageItem({
     }
     return (
       <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
-        <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
+        <PetAvatar persona="pet" name={petName} variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
         <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
           <div
             className={`w-full max-w-[92%] md:max-w-[88%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2 ${
@@ -181,7 +183,7 @@ export function ChatMessageItem({
   if (!isGroupedAssistantReply) {
     return (
       <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
-        <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
+        <PetAvatar persona="pet" name={petName} variant="badge" size="xs" state={msgAvatarState} className="mt-1" />
         <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
           {persistedTools.length > 0 && (
             <>
@@ -207,7 +209,7 @@ export function ChatMessageItem({
                   ? '系统消息'
                   : sessionKind === 'subagent'
                     ? '后台子代理'
-                    : identity.name}
+                    : petName ?? identity.name}
               </span>
               <span>·</span>
               <span>营业模式</span>
@@ -226,10 +228,10 @@ export function ChatMessageItem({
 
   return (
     <div data-msg-id={m.id} data-msg-persona={persona} data-session-kind={sessionKind ?? ''} className="flex items-start gap-2.5">
-      <PetAvatar persona="pet" variant="badge" size="xs" state={msgAvatarState} className="mt-0.5" />
+      <PetAvatar persona="pet" name={petName} variant="badge" size="xs" state={msgAvatarState} className="mt-0.5" />
       <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
         <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-          <span className="font-semibold text-[var(--text-secondary)]">{identity.name}</span>
+          <span className="font-semibold text-[var(--text-secondary)]">{petName ?? identity.name}</span>
           <span>·</span>
           <span>营业模式</span>
         </div>

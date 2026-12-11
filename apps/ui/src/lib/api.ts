@@ -31,6 +31,14 @@ import type {
   VaultFileEntry,
   VisionMode,
 } from '@my-agent/shared';
+import {
+  type AccountQuota,
+  type AccountRole,
+  ApiError,
+  type ManagedUser,
+  type PetProfile,
+  type PetTemplate,
+} from './tenant.ts';
 
 export interface PasskeyCredentialMeta {
   credential_id: string;
@@ -58,6 +66,27 @@ export interface SocialAdapterStatusDto {
 
 const TOKEN_STORAGE_KEY = 'my_agent_session_token';
 const BASE_URL_STORAGE_KEY = 'my_agent_base_url';
+const sessionEvents = new EventTarget();
+const publicAuthPaths = new Set([
+  '/api/auth/login', '/api/auth/register', '/api/auth/user/login', '/api/auth/logout',
+  '/api/auth/passkey/status', '/api/auth/passkey/login/options', '/api/auth/passkey/login/verify',
+]);
+
+export function subscribeSessionExpiry(listener: () => void): () => void {
+  sessionEvents.addEventListener('expired', listener);
+  return () => sessionEvents.removeEventListener('expired', listener);
+}
+
+export function isConnectionStorageKey(key: string | null): boolean {
+  return key === null || key === TOKEN_STORAGE_KEY || key === BASE_URL_STORAGE_KEY;
+}
+
+function expireSession(token: string, base: string): void {
+  if (token && token === getStoredToken() && base === getStoredBaseUrl()) {
+    setStoredToken('');
+    sessionEvents.dispatchEvent(new Event('expired'));
+  }
+}
 
 export function getStoredToken(): string {
   return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
@@ -96,6 +125,7 @@ export function buildWsUrl(): string {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
+  const base = getStoredBaseUrl();
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
@@ -112,11 +142,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const json = (await resp.json().catch(() => null)) as ApiResponse<T> | null;
   if (!resp.ok || !json || !json.ok) {
+    if (resp.status === 401 && !publicAuthPaths.has(path)) expireSession(token, base);
     const msg =
       json && !json.ok ? `${json.error.code}: ${json.error.message}` : `HTTP ${resp.status}`;
-    throw new Error(msg);
+    throw new ApiError(resp.status, json && !json.ok ? json.error.code : undefined, msg);
   }
   return json.data;
+}
+
+async function passwordAuth(path: string, credentials: { username: string; password: string; invite_code?: string }) {
+  const data = await request<{ session_token: string; session_id: string }>(path, {
+    method: 'POST',
+    body: JSON.stringify(credentials),
+  });
+  setStoredToken(data.session_token);
+  return data;
 }
 
 export const api = {
@@ -130,12 +170,52 @@ export const api = {
   },
 
   async logout(): Promise<void> {
+    const token = getStoredToken();
+    const base = getStoredBaseUrl();
     await request('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setStoredToken('');
+    if (token === getStoredToken() && base === getStoredBaseUrl()) setStoredToken('');
   },
 
-  me(): Promise<{ authenticated: boolean; session_id: string | null }> {
+  me(): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
     return request('/api/auth/me');
+  },
+
+  register(credentials: { username: string; password: string; invite_code: string }) {
+    return passwordAuth('/api/auth/register', credentials);
+  },
+
+  loginUser(credentials: { username: string; password: string }) {
+    return passwordAuth('/api/auth/user/login', credentials);
+  },
+
+  getPetTemplates(): Promise<PetTemplate[]> {
+    return request('/api/pet/templates');
+  },
+
+  getPetProfile(): Promise<PetProfile & { configured: boolean }> {
+    return request('/api/pet/profile');
+  },
+
+  savePetProfile(profile: PetProfile): Promise<PetProfile> {
+    return request('/api/pet/profile', { method: 'PUT', body: JSON.stringify(profile) });
+  },
+
+  getAccountQuota(): Promise<AccountQuota> {
+    return request('/api/account/quota');
+  },
+
+  createInvite(): Promise<{ code: string; expires_at: number | null }> {
+    return request('/api/admin/invites', { method: 'POST' });
+  },
+
+  listUsers(): Promise<ManagedUser[]> {
+    return request('/api/admin/users');
+  },
+
+  updateUserQuota(username: string, limit: number): Promise<AccountQuota> {
+    return request(`/api/admin/users/${encodeURIComponent(username)}/quota`, {
+      method: 'PUT', body: JSON.stringify({ monthly_token_limit: limit }),
+    });
   },
 
   listAuthSessions(): Promise<AuthSessionMeta[]> {
@@ -267,6 +347,7 @@ export const api = {
       xhr.withCredentials = true;
 
       const token = getStoredToken();
+      const base = getStoredBaseUrl();
       if (token) {
         xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       }
@@ -289,6 +370,7 @@ export const api = {
       };
 
       xhr.onload = () => {
+        if (xhr.status === 401) expireSession(token, base);
         let json: ApiResponse<UploadDto> | null = null;
         try {
           json = JSON.parse(xhr.responseText) as ApiResponse<UploadDto>;

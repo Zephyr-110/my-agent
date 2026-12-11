@@ -16,12 +16,13 @@
 | --- | --- | --- |
 | `POST /api/auth/register` | 持邀请码 | `{username, password, invite_code}` |
 | `POST /api/auth/user/login` | 普通账号 | `{username, password}` |
+| `GET /api/auth/me` | 已登录 | 返回 `authenticated`、`session_id` 和 `role`（`owner` 或 `user`） |
 | `POST /api/admin/invites` | owner | 可选 `{expires_at}`，时间戳单位为毫秒。返回一次性 `code` 和过期时间 |
-| `GET /api/admin/users` | owner | 返回账号 `id` 和 `username` |
+| `GET /api/admin/users` | owner | 返回账号 `id`、`username` 和 `quota`（与账号额度接口字段相同） |
 | `PUT /api/admin/users/:username/quota` | owner | `{monthly_token_limit}`，设为 0 可暂停模型调用 |
 | `GET /api/account/quota` | 已登录 | 返回当前 UTC 月份、`limit`、`used_tokens` |
 | `GET /api/pet/templates` | 已登录 | 返回性格模板 ID、名称和描述 |
-| `GET /api/pet/profile` | 已登录 | 返回当前猫的名字和性格 |
+| `GET /api/pet/profile` | 已登录 | 返回当前猫的名字、性格和 `configured`（是否保存过档案） |
 | `PUT /api/pet/profile` | 已登录 | `{name, template_id}` 或 `{name, custom_personality}` |
 | `GET /api/pet/scheduled-tasks` | 已登录 | 列出本账号的宠物定时任务 |
 | `POST /api/pet/scheduled-tasks` | 已登录 | 新建宠物定时任务 |

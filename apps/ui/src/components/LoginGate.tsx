@@ -18,15 +18,17 @@ import {
   parseLoginCloseupPreviewParam,
 } from '../lib/loginHandover';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
+import { accountLoginError, type AccountRole } from '../lib/tenant';
 import { isPasskeySupported, loginWithPasskey } from '../lib/webauthn';
 import { LoginStageLayers } from './login/LoginStageLayers';
-import { LoginTerminalScreen } from './login/LoginTerminalScreen';
+import { LoginTerminalScreen, type LoginMode } from './login/LoginTerminalScreen';
 import { useLoginCameraRig } from './login/useLoginCameraRig';
 import { useLoginChoreography } from './login/useLoginChoreography';
 import { useLoginVisualViewport } from './login/useLoginVisualViewport';
 
 interface LoginGateProps {
-  onAuthenticated: () => void;
+  onAuthenticated: (role: AccountRole) => void;
+  sessionNotice?: string;
   exiting?: boolean;
   targetPersona?: LoginTargetPersona;
 }
@@ -43,6 +45,7 @@ interface LoginGateProps {
  */
 export function LoginGate({
   onAuthenticated,
+  sessionNotice,
   exiting = false,
   targetPersona = 'main',
 }: LoginGateProps) {
@@ -59,6 +62,7 @@ export function LoginGate({
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
   const [authSucceeded, setAuthSucceeded] = useState(isCloseupEndpointMode);
+  const [mode, setMode] = useState<LoginMode>('owner');
 
   // Preserved auth form state (100% identical semantics to previous LoginGate)
   const [token, setToken] = useState('');
@@ -110,6 +114,7 @@ export function LoginGate({
     clearTimers,
     triggerEnterLogin,
     triggerReturnToRoom,
+    skipToTerminalReady,
     notifyTurnPushReady,
   } = useLoginChoreography({
     exiting: isCloseupEndpointMode,
@@ -118,6 +123,7 @@ export function LoginGate({
     seenInSession,
     variant,
     loading,
+    captureTokenKeys: mode === 'owner',
     token,
     error,
     onAppendTokenChar: handleAppendTokenChar,
@@ -133,6 +139,10 @@ export function LoginGate({
   // Unified 16:9 poster matches ambient_loop.webm & turn_segment.webm pixel-for-pixel across landscape & portrait
   const posterUrl = LOGIN_ASSET_URLS.poster16x9;
   const posterFailed = failedPosterUrl === posterUrl;
+
+  useEffect(() => {
+    if (sessionNotice && !isStaticMode && !exiting) skipToTerminalReady();
+  }, [exiting, isStaticMode, sessionNotice, skipToTerminalReady]);
 
   useEffect(() => {
     markLoginIntroSeenInSession();
@@ -172,16 +182,16 @@ export function LoginGate({
     };
   }, [isStaticMode]);
 
-  const finishAuthSuccess = useCallback(() => {
+  const finishAuthSuccess = useCallback((role: AccountRole) => {
     clearTimers();
     setAuthSucceeded(true);
     if (prefersReducedMotion || isStaticMode) {
-      onAuthenticated();
+      onAuthenticated(role);
       return;
     }
-    rig.animateHandover(resolvedPersona, LOGIN_HANDOVER_TIMINGS.dollyDurationMs, () => {
+    rig.animateHandover(role === 'user' ? 'pet' : resolvedPersona, LOGIN_HANDOVER_TIMINGS.dollyDurationMs, () => {
       successTimerRef.current = window.setTimeout(
-        () => onAuthenticated(),
+        () => onAuthenticated(role),
         LOGIN_HANDOVER_TIMINGS.settleHoldMs
       );
     });
@@ -189,19 +199,30 @@ export function LoginGate({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (effectivePhase !== 'ready' || !token.trim() || loading || authSucceeded || exiting) return;
+    if (effectivePhase !== 'ready' || loading || authSucceeded || exiting) return;
+    if (mode === 'owner' && !token.trim()) return;
+    const form = new FormData(e.currentTarget as HTMLFormElement);
     bumpIdleActivity();
     setError('');
     setLoading(true);
     try {
       setStoredBaseUrl(baseUrl);
-      await api.login(token.trim());
-      finishAuthSuccess();
+      if (mode === 'owner') {
+        await api.login(token.trim());
+        finishAuthSuccess('owner');
+      } else {
+        const credentials = { username: String(form.get('username')).trim(), password: String(form.get('password')) };
+        if (mode === 'register') await api.register({ ...credentials, invite_code: String(form.get('invite_code')).trim() });
+        else await api.loginUser(credentials);
+        finishAuthSuccess('user');
+      }
     } catch (err) {
-      setError(toHumanLoginError(err));
-      setErrorSeq((n) => n + 1);
-      setToken('');
-      focusTokenInput();
+      setError(mode === 'owner' ? toHumanLoginError(err) : accountLoginError(err, mode === 'register'));
+      if (mode === 'owner') {
+        setErrorSeq((n) => n + 1);
+        setToken('');
+        focusTokenInput();
+      }
     } finally {
       setLoading(false);
     }
@@ -215,7 +236,7 @@ export function LoginGate({
     try {
       setStoredBaseUrl(baseUrl);
       await loginWithPasskey();
-      finishAuthSuccess();
+      finishAuthSuccess('owner');
     } catch (err) {
       setError(toHumanLoginError(err));
       setErrorSeq((n) => n + 1);
@@ -319,6 +340,13 @@ export function LoginGate({
         className="login-terminal-plane"
       >
         <LoginTerminalScreen
+          mode={mode}
+          sessionNotice={sessionNotice}
+          onModeChange={(next) => {
+            setMode(next);
+            setError('');
+            if (next === 'owner') focusTokenInput();
+          }}
           phase={effectivePhase}
           instant={terminalInstant}
           isStaticMode={isStaticMode}

@@ -16,6 +16,7 @@ interface UseLoginChoreographyOptions {
   variant: LoginSceneVariant;
   loading: boolean;
   token: string;
+  captureTokenKeys: boolean;
   error: string;
   onAppendTokenChar: (ch: string) => void;
   onBackspaceToken: () => void;
@@ -48,6 +49,7 @@ export function useLoginChoreography({
   variant,
   loading,
   token,
+  captureTokenKeys,
   error,
   onAppendTokenChar,
   onBackspaceToken,
@@ -254,6 +256,8 @@ export function useLoginChoreography({
         triggerEnterLogin();
       }
 
+      if (!captureTokenKeys) return;
+
       const active = document.activeElement;
       const inKnownInput = active === tokenInputRef.current || active === nodeUrlInputRef.current;
       if (!inKnownInput) {
@@ -272,6 +276,7 @@ export function useLoginChoreography({
   }, [
     authSucceeded,
     bumpIdleActivity,
+    captureTokenKeys,
     error,
     exiting,
     isStaticMode,

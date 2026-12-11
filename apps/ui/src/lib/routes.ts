@@ -1,6 +1,6 @@
 export type TabKey = 'home' | 'pet' | 'console' | 'memory';
 export type ConsoleSection = 'ops' | 'approvals' | 'vault' | 'skills' | 'backup' | 'settings';
-export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security';
+export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security' | 'users';
 export type PetSubTab = 'social' | 'reviews' | 'appearance';
 export type OpsAnchor = 'health' | 'snapshots' | 'audit';
 export type ParsedVaultSubTab = 'vault' | 'skills' | 'backup';
@@ -27,6 +27,7 @@ const VALID_SETTINGS_SECTIONS = new Set<SettingsSection>([
   'routes',
   'appearance',
   'security',
+  'users',
 ]);
 
 const VALID_CONSOLE_SECTIONS = new Set<ConsoleSection>([
