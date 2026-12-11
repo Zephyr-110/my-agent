@@ -515,10 +515,6 @@ export const api = {
 
   getOpsPetDraftPage,
 
-  async getPendingPetDraftCount(): Promise<number> {
-    return (await getOpsPetDraftPage('PENDING_OPS_REVIEW', 1)).pendingDraftCount;
-  },
-
   reviewPetDraft(
     postId: string,
     body: { status: 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED'; comment: string }

@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isLeadInBlock, splitMarkdownSegments } from '../src/lib/markdownSegments.ts';
+
+test('keeps the long reply sample’s loose numbering, nested screenshot, table and log in their own sections', () => {
+  const sample = readFileSync(new URL('./fixtures/long-chat-reply.md', import.meta.url), 'utf8');
+  const segments = splitMarkdownSegments(sample);
+  assert.equal(segments.length, 5);
+  const [, steps, table, log] = segments;
+  assert.match(steps, /10\. .+\n\n11\. .+\n\n {4}!\[.+\]\(.+\)\n\n12\. /);
+  assert.match(table, /^## 多列巡检明细\n\n\|[^]*\| 18 \|/);
+  assert.match(log, /^## 记录片段\n\n```text\n[^]*\n```$/);
+
+  let locked = [];
+  for (let length = 1; length <= sample.length; length += 1) {
+    const current = splitMarkdownSegments(sample.slice(0, length));
+    assert.deepEqual(current.slice(0, locked.length), locked, `completed segments at character ${length}`);
+    locked = current.slice(0, -1);
+  }
+});
 
 test('keeps Markdown # heading attached to its following paragraph and starts new segment on next heading', () => {
   const md = [

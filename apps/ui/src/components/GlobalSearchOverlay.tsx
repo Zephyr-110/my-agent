@@ -177,7 +177,7 @@ export function GlobalSearchOverlay({
     key: SearchGroupKey;
     title: string;
     desc: string;
-    meta: string;
+    meta?: string;
     path: string;
   }> = [
     {
@@ -198,7 +198,6 @@ export function GlobalSearchOverlay({
       key: 'drafts',
       title: '宠物草稿',
       desc: '查看待审宠物草稿与脱敏关口',
-      meta: loading ? '加载中…' : `${pendingDrafts.length} 条待审`,
       path: '/pet?tab=reviews',
     },
     {
@@ -315,9 +314,9 @@ export function GlobalSearchOverlay({
                             <div className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
                               {entry.desc}
                             </div>
-                            <div className="text-[11px] font-mono text-[var(--text-muted)] mt-1">
-                              {entry.meta}
-                            </div>
+                            {entry.meta && (
+                              <div className="text-[11px] font-mono text-[var(--text-muted)] mt-1">{entry.meta}</div>
+                            )}
                           </div>
                         </div>
                         <ArrowRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" />

@@ -30,7 +30,6 @@ interface OpsLivingPanelProps {
   collapsed: boolean;
   onCollapse: () => void;
   approvalSummary: PendingApprovalSummary;
-  draftReviewSignal: number;
   subscribeWs: WsSubscribeFn;
   onJumpApprovals: () => void;
   onJumpOpsHealth: () => void;
@@ -82,7 +81,6 @@ export function OpsLivingPanel({
   collapsed,
   onCollapse,
   approvalSummary,
-  draftReviewSignal,
   subscribeWs,
   onJumpApprovals,
   onJumpOpsHealth,
@@ -103,7 +101,6 @@ export function OpsLivingPanel({
 
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const metricsRef = useRef<SysMetricsData | null>(null);
-  const [pendingDraftCount, setPendingDraftCount] = useState<number | null>(null);
 
   useEffect(() => {
     activeRef.current = isActive;
@@ -118,21 +115,15 @@ export function OpsLivingPanel({
   }, [metrics]);
 
   const loadSummaries = useCallback(() => {
-    if (!activeRef.current || collapsedRef.current || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) {
-      return;
-    }
+    if (isPet || !activeRef.current || collapsedRef.current || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
     const seq = ++loadSeqRef.current;
-    void Promise.all([
-      isPet ? Promise.resolve(null) : api.getMetrics().catch(() => null),
-      api.getPendingPetDraftCount().catch(() => null),
-    ]).then(([m, draftCount]) => {
+    void api.getMetrics().catch(() => null).then((m) => {
       if (!activeRef.current || loadSeqRef.current !== seq) return;
       if (m) {
         metricsRef.current = m;
         lastLoadedAtRef.current = Date.now();
         setMetrics(m);
       }
-      if (draftCount !== null) setPendingDraftCount(draftCount);
     });
   }, [isPet]);
 
@@ -194,7 +185,7 @@ export function OpsLivingPanel({
     };
   }, [collapsed, emitBounds, isActive, loadSummaries]);
 
-  // Fetch existing host health & pending pet draft summaries on desktop wide screen (zero new endpoints)
+  // Fetch host health on desktop wide screen.
   // Expanding from collapsed reuses cached state with zero loading flicker and skips redundant fetches within 30s.
   useEffect(() => {
     if (!isActive || collapsed) return;
@@ -209,22 +200,6 @@ export function OpsLivingPanel({
       window.clearInterval(timer);
     };
   }, [collapsed, isActive, loadSummaries]);
-
-  // Keep pending pet drafts count synced when reviews happen on PetView (same signal as OpsView)
-  useEffect(() => {
-    if (!isActive || draftReviewSignal === 0) return;
-    if (window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
-    let cancelled = false;
-    api
-      .getPendingPetDraftCount()
-      .then((count) => {
-        if (!cancelled) setPendingDraftCount(count);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [draftReviewSignal, isActive]);
 
   // Consume passive WS updates without interfering with OpsView's subscribe_ops lifecycle
   useEffect(() => {
@@ -244,12 +219,6 @@ export function OpsLivingPanel({
           load_avg: event.payload.load_avg ?? prev?.load_avg ?? [0, 0, 0],
           uptime_sec: event.payload.uptime_sec ?? prev?.uptime_sec ?? 0,
         }));
-      } else if (event.type === 'pet.draft_submitted') {
-        if (window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH) return;
-        void api
-          .getPendingPetDraftCount()
-          .then(setPendingDraftCount)
-          .catch(() => {});
       }
     });
   }, [isActive, subscribeWs]);
@@ -316,7 +285,6 @@ export function OpsLivingPanel({
         {isPet ? (
           <PetLivingBriefCards
             approvalSummary={approvalSummary}
-            pendingDraftCount={pendingDraftCount}
             onJumpApprovals={onJumpApprovals}
             onJumpPetReviews={onJumpPetReviews}
             onJumpPetSocial={onJumpPetSocial ?? onJumpPetReviews}
@@ -456,7 +424,7 @@ export function OpsLivingPanel({
           <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
         </button>
 
-        {/* 3. Pending Pet Drafts Summary */}
+        {/* 3. Pet Draft Reviews */}
         <button
           type="button"
           onClick={onJumpPetReviews}
@@ -469,32 +437,8 @@ export function OpsLivingPanel({
           }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <MessageSquare
-              className={`h-4 w-4 shrink-0 ${
-                (pendingDraftCount ?? 0) > 0
-                  ? 'text-[var(--warning)]'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">待审草稿</span>
-                <span
-                  className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
-                    (pendingDraftCount ?? 0) > 0
-                      ? 'bg-[var(--warning-soft)] text-[var(--warning)] font-bold'
-                      : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {pendingDraftCount === null ? '…' : pendingDraftCount}
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-                {(pendingDraftCount ?? 0) > 0
-                  ? `${pendingDraftCount} 条宠物草稿待运维初审`
-                  : '暂无待审宠物草稿'}
-              </div>
-            </div>
+            <MessageSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <span className="text-xs font-semibold text-[var(--text-primary)]">宠物草稿审核</span>
           </div>
           <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
         </button>

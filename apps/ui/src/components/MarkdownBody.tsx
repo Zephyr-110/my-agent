@@ -1,10 +1,11 @@
-import { isValidElement, memo, type ReactNode, useMemo } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { isValidElement, memo, type ReactNode, useContext, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { highlightCodeToHtml } from '../lib/codeHighlight';
 import { RAW_SYSTEM_ID_EXACT_RE } from '../lib/formatDisplay';
 import { splitMarkdownSegments } from '../lib/markdownSegments';
+import { MarkdownImage } from './ChatAttachments';
+import { ChatImagePreviewContext, MarkdownImageLinkContext } from './chat/imagePreviewContext';
 import { CopyButton } from './CopyButton';
 import { CopyIdNodes, CopyIdTag } from './CopyIdTag';
 
@@ -22,12 +23,6 @@ interface SegmentedMarkdownProps {
   seamless?: boolean;
   animateEntrance?: boolean;
   staggerMs?: number;
-}
-
-const CODE_FENCE_LINE_RE = /^\s{0,3}(`{3,}|~{3,})/m;
-
-function hasFencedCodeBlock(segment: string): boolean {
-  return CODE_FENCE_LINE_RE.test(segment);
 }
 
 function extractText(node: ReactNode): string {
@@ -73,7 +68,7 @@ const CodeBlock = memo(function CodeBlock({
   const highlighted = useMemo(() => highlightCodeToHtml(code, language), [code, language]);
 
   return (
-    <div className="ops-chat-codeblock my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+    <div className="ops-chat-codeblock my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-clip">
       <div className="pl-3.5 pr-1.5 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span data-code-dots="true" className="inline-flex items-center gap-1.5 mr-1 shrink-0">
@@ -95,7 +90,7 @@ const CodeBlock = memo(function CodeBlock({
         />
       </div>
 
-      <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-x-auto max-w-full leading-[1.65] whitespace-pre">
+      <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-auto max-w-full leading-5 whitespace-pre [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
         <code
           data-hl-lang={highlighted.resolvedLanguage ?? 'plain'}
           className="code-hl block w-max min-w-full"
@@ -107,6 +102,7 @@ const CodeBlock = memo(function CodeBlock({
 });
 
 export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBodyProps) {
+  const openPreview = useContext(ChatImagePreviewContext);
   const renderedContent = onNavigate ? normalizeLegacyGuidanceLinks(content) : content;
 
   return (
@@ -150,8 +146,8 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
               {children}
             </ul>
           ),
-          ol: ({ children }) => (
-            <ol className="my-2 first:mt-0 last:mb-0 pl-5 list-decimal space-y-1 marker:text-[var(--primary)] marker:font-mono marker:text-xs">
+          ol: ({ children, start }) => (
+            <ol start={start} className="my-2 first:mt-0 last:mb-0 pl-[3ch] list-decimal space-y-1 marker:text-[var(--primary)] marker:font-mono marker:text-xs">
               {children}
             </ol>
           ),
@@ -166,32 +162,38 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             </blockquote>
           ),
           hr: () => <hr className="my-3 border-[var(--border)]" />,
-          a: ({ href, children }) => {
-            if (href && href.startsWith('/') && onNavigate) {
-              return (
-                <button
-                  type="button"
-                  onClick={() => onNavigate(href)}
-                  className="btn-tactile inline-flex items-center gap-0.5 mx-0.5 px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary)] hover:text-[var(--primary-fg)] border border-[var(--primary-border)] text-[13px] font-semibold cursor-pointer align-baseline"
-                >
-                  <span>{children}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </button>
-              );
-            }
+          img: ({ src, alt, title }) => <MarkdownImage src={src} alt={alt} title={title} />,
+          a: ({ href, children, node }) => {
+            const internal = href?.startsWith('/') && !href.startsWith('//') && onNavigate;
+            const linkedImage = node?.children.length === 1 && node.children[0]?.type === 'element' && node.children[0].tagName === 'img';
             return (
               <a
                 href={href}
-                target="_blank"
+                target={internal ? undefined : '_blank'}
                 rel="noreferrer noopener"
-                className="text-[var(--primary)] underline decoration-[var(--primary-border)] underline-offset-2 hover:text-[var(--primary-hover)]"
+                className={`text-[var(--primary)] underline decoration-[var(--primary-border)] underline-offset-2 hover:text-[var(--primary-hover)] ${linkedImage && openPreview ? 'cursor-zoom-in' : ''}`}
+                onClick={(event) => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  if (linkedImage && openPreview) {
+                    const image = event.currentTarget.querySelector('img');
+                    if (image?.currentSrc) {
+                      event.preventDefault();
+                      openPreview(image.currentSrc, image.alt || image.title || '图片');
+                      return;
+                    }
+                  }
+                  if (internal && href) {
+                    event.preventDefault();
+                    internal(href);
+                  }
+                }}
               >
-                {children}
+                <MarkdownImageLinkContext.Provider value>{children}</MarkdownImageLinkContext.Provider>
               </a>
             );
           },
           table: ({ children }) => (
-            <div className="my-2.5 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)]">
+            <div className="my-2.5 max-w-full overflow-auto rounded-[var(--radius-control)] border border-[var(--border)] [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
               <table className="w-full text-left text-xs border-collapse">{children}</table>
             </div>
           ),
@@ -201,7 +203,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             </thead>
           ),
           th: ({ children }) => (
-            <th className="px-3 py-2 font-semibold border-b border-[var(--border)]">{children}</th>
+            <th className="min-w-24 px-3 py-2 font-semibold border-b border-[var(--border)]">{children}</th>
           ),
           td: ({ children }) => (
             <td className="px-3 py-2 border-b border-[var(--border)] last:border-b-0">
@@ -336,13 +338,12 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
   animateEntrance?: boolean;
   enterDelayMs?: number;
 }) {
-  const wideSegment = hasFencedCodeBlock(segment);
   return (
     <div
       data-assistant-bubble="true"
-      className={`assistant-bubble min-w-0 max-w-[92%] md:max-w-[88%] px-4 py-3 ${
-        wideSegment ? 'w-full' : ''
-      } ${isFirst ? 'assistant-bubble-first' : ''} ${
+      className={`assistant-bubble min-w-0 max-w-[92%] md:max-w-[88%] has-[table]:w-full has-[pre]:w-full px-4 py-3 ${
+        isFirst ? 'assistant-bubble-first' : ''
+      } ${
         isStreamingTail ? 'assistant-bubble-streaming' : ''
       } ${animateEntrance ? 'msg-assistant-enter' : ''}`}
       style={

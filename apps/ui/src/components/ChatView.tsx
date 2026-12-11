@@ -16,7 +16,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import type { ApprovalDto, Attachment, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
+import type { ApprovalDto, MessageDto, SessionDto, TaskDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import {
   EMPTY_APPROVAL_SUMMARY,
@@ -47,10 +47,11 @@ import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
   UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE,
-  validateClientChatFile,
 } from '../lib/uploadValidation';
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
+import { ChatImagePreviewContext } from './chat/imagePreviewContext';
+import { useComposerAttachments } from './chat/useComposerAttachments';
 import { ChatEmptyState } from './chat/ChatEmptyState';
 import { ChatMessageItem } from './chat/ChatMessageItem';
 import { ChatSessionDrawer } from './chat/ChatSessionDrawer';
@@ -69,17 +70,6 @@ interface ScrollAnchorSnapshot {
   offsetTopFromViewport: number;
   prevScrollHeight: number;
   prevScrollTop: number;
-}
-
-interface PendingComposerAttachment {
-  localId: string;
-  fileName: string;
-  sizeBytes: number;
-  previewUrl: string | null;
-  progress: number;
-  status: 'uploading' | 'ready' | 'error';
-  error?: string;
-  uploaded?: Attachment;
 }
 
 const LOAD_OLDER_THRESHOLD_PX = 96;
@@ -109,7 +99,6 @@ interface ChatViewProps {
   instantApprovalFocus?: boolean;
   onClearApprovalFocus?: () => void;
   onFallbackApprovalHistory?: (approvalId: string) => void;
-  draftReviewSignal?: number;
   onOpsStageBoundsChange?: (bounds: StateBackgroundStageBounds | null) => void;
   onUserMessageSent?: () => void;
   onActiveTaskDetected?: (task: TaskDto | null, sessionId: string) => void;
@@ -173,7 +162,6 @@ export function ChatView({
   instantApprovalFocus = false,
   onClearApprovalFocus,
   onFallbackApprovalHistory,
-  draftReviewSignal = 0,
   onOpsStageBoundsChange,
   onUserMessageSent,
   onActiveTaskDetected,
@@ -225,9 +213,9 @@ export function ChatView({
   const [sending, setSending] = useState(false);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
-  const [pendingAttachments, setPendingAttachments] = useState<PendingComposerAttachment[]>([]);
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
+  const openLightbox = useCallback((src: string, name: string) => setLightboxImage({ src, name }), []);
+  const closeLightbox = useCallback(() => setLightboxImage(null), []);
   // Tracks IDs of non-streamed brand-new assistant messages eligible for bubble entrance animation (never set for history)
   const [animatedMsgIds, setAnimatedMsgIds] = useState<Set<string>>(() => new Set());
   const [sendBurstId, setSendBurstId] = useState(0);
@@ -280,7 +268,6 @@ export function ChatView({
   const reducedMotion = usePrefersReducedMotion();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const previewUrlsRef = useRef<Set<string>>(new Set());
 
   // Instant-anchoring & history-preservation refs (zero smooth animation)
   const pendingInitialAnchorRef = useRef(true);
@@ -349,7 +336,6 @@ export function ChatView({
   }, []);
 
   useEffect(() => {
-    const urls = previewUrlsRef.current;
     const follower = smoothFollowerRef.current;
     return () => {
       follower.cancel();
@@ -358,10 +344,6 @@ export function ChatView({
         window.cancelAnimationFrame(deltaRafRef.current);
         deltaRafRef.current = null;
       }
-      for (const u of urls) {
-        URL.revokeObjectURL(u);
-      }
-      urls.clear();
     };
   }, []);
 
@@ -517,6 +499,16 @@ export function ChatView({
   const { activeSession, currentMode, sessionPersona, isOpsSession, isSessionPending } =
     resolveChatSessionPresentation({ activeId, sessions, loadedSession, failedSessionId, chatMode });
   const sessionIdentity = getPersonaIdentity(sessionPersona);
+  const {
+    pendingAttachments, uploadNotice, setUploadNotice, handleFilesSelected,
+    handleRemovePendingAttachment, clearPendingAttachments, isUploadingAttachments, readyAttachments,
+  } = useComposerAttachments(activeId, sessionPersona);
+  const previewScope = isActive ? `${sessionPersona}:${activeId}` : null;
+  const [previousPreviewScope, setPreviousPreviewScope] = useState(previewScope);
+  if (previewScope !== previousPreviewScope) {
+    setPreviousPreviewScope(previewScope);
+    setLightboxImage(null);
+  }
   const modeFilteredSessions = useMemo(
     () => filterSessionsForChatMode(sessions, currentMode),
     [sessions, currentMode]
@@ -800,111 +792,6 @@ export function ChatView({
     scrollToBottomInstant();
   };
 
-  const handleFilesSelected = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-    setUploadNotice(null);
-
-    const activeCount = pendingAttachments.filter((p) => p.status !== 'error').length;
-    const remainingSlots = UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE - activeCount;
-    if (remainingSlots <= 0) {
-      setUploadNotice(`单条消息最多附带 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个附件。`);
-      return;
-    }
-
-    const accepted = files.slice(0, remainingSlots);
-    if (files.length > remainingSlots) {
-      setUploadNotice(
-        `单条消息最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个附件，已自动选取前 ${remainingSlots} 个。`
-      );
-    }
-
-    for (const file of accepted) {
-      const check = validateClientChatFile(file);
-      if (!check.ok) {
-        setUploadNotice(check.error);
-        continue;
-      }
-
-      const localId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const isImg =
-        file.type.startsWith('image/') &&
-        !file.name.toLowerCase().endsWith('.svg') &&
-        !file.type.includes('svg');
-      const previewUrl = isImg ? URL.createObjectURL(file) : null;
-      if (previewUrl) previewUrlsRef.current.add(previewUrl);
-
-      setPendingAttachments((prev) => [
-        ...prev,
-        {
-          localId,
-          fileName: file.name,
-          sizeBytes: file.size,
-          previewUrl,
-          progress: 2,
-          status: 'uploading',
-        },
-      ]);
-
-      void api
-        .uploadFile(file, {
-          purpose: 'chat',
-          sessionId: activeId || undefined,
-          onProgress: (pct) => {
-            setPendingAttachments((prev) =>
-              prev.map((item) =>
-                item.localId === localId ? { ...item, progress: pct } : item
-              )
-            );
-          },
-        })
-        .then((uploaded) => {
-          const att: Attachment = {
-            id: uploaded.id,
-            kind: uploaded.kind,
-            name: uploaded.name,
-            mime_type: uploaded.mime_type,
-            size_bytes: uploaded.size_bytes,
-            path: uploaded.path,
-            url: uploaded.url,
-            created_at: uploaded.created_at,
-          };
-          setPendingAttachments((prev) =>
-            prev.map((item) =>
-              item.localId === localId
-                ? { ...item, progress: 100, status: 'ready', uploaded: att }
-                : item
-            )
-          );
-        })
-        .catch((err) => {
-          const message = err instanceof Error ? err.message : '上传失败';
-          setUploadNotice(message);
-          setPendingAttachments((prev) =>
-            prev.map((item) =>
-              item.localId === localId ? { ...item, status: 'error', error: message } : item
-            )
-          );
-        });
-    }
-  };
-
-  const handleRemovePendingAttachment = (localId: string) => {
-    setPendingAttachments((prev) => {
-      const target = prev.find((p) => p.localId === localId);
-      if (target?.previewUrl) {
-        URL.revokeObjectURL(target.previewUrl);
-        previewUrlsRef.current.delete(target.previewUrl);
-      }
-      return prev.filter((p) => p.localId !== localId);
-    });
-  };
-
-  const isUploadingAttachments = pendingAttachments.some((p) => p.status === 'uploading');
-  const readyAttachments = pendingAttachments
-    .filter((p): p is PendingComposerAttachment & { uploaded: Attachment } => p.status === 'ready' && Boolean(p.uploaded))
-    .map((p) => p.uploaded);
-
   const dispatchOptimisticMessage = async (opt: OptimisticUserMessage) => {
     try {
       const sent = await api.sendMessage(opt.sessionId, opt.content, opt.attachments);
@@ -964,13 +851,7 @@ export function ChatView({
     sendFeedbackTimerRef.current = window.setTimeout(() => setSendFeedbackActive(false), 340);
     if (textOverride === undefined) {
       setInput('');
-      for (const item of pendingAttachments) {
-        if (item.previewUrl) {
-          URL.revokeObjectURL(item.previewUrl);
-          previewUrlsRef.current.delete(item.previewUrl);
-        }
-      }
-      setPendingAttachments([]);
+      clearPendingAttachments();
     }
     resetPendingDelta();
     hadLiveStreamRef.current = false;
@@ -1214,6 +1095,7 @@ export function ChatView({
           </div>
         </div>
 
+        <ChatImagePreviewContext.Provider value={openLightbox}>
         {/* Content Pane: Unified Desktop horizontal split (left chat column + right living zone) for both personas */}
         <div className="relative flex-1 min-h-0 flex flex-row overflow-hidden">
           <div
@@ -1334,7 +1216,7 @@ export function ChatView({
                         retryPrompt={retryPrompt}
                         retryDisabled={sending || Boolean(runningTask)}
                         onNavigatePath={onNavigatePath}
-                        onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
+                        onOpenLightbox={openLightbox}
                         onQuoteReply={handleQuoteReply}
                         onRetryPrompt={(prompt) => void handleSend(prompt)}
                       />
@@ -1356,7 +1238,7 @@ export function ChatView({
                           <MessageAttachmentsList
                             attachments={opt.attachments}
                             align="end"
-                            onOpenLightbox={(src, name) => setLightboxImage({ src, name })}
+                            onOpenLightbox={openLightbox}
                           />
                         )}
                         {opt.content.trim().length > 0 && (
@@ -1754,7 +1636,6 @@ export function ChatView({
             collapsed={opsLivingCollapsed}
             onCollapse={() => toggleOpsLivingPanel(true)}
             approvalSummary={approvalSummary}
-            draftReviewSignal={draftReviewSignal}
             subscribeWs={subscribeWs}
             onJumpApprovals={() => onJumpApprovals?.()}
             onJumpOpsHealth={() => onNavigatePath('/ops#health')}
@@ -1763,9 +1644,10 @@ export function ChatView({
             onStageBoundsChange={onOpsStageBoundsChange}
           />}
         </div>
+        </ChatImagePreviewContext.Provider>
       </div>
 
-      <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
+      <ImageLightbox image={lightboxImage} onClose={closeLightbox} />
     </div>
   );
 }

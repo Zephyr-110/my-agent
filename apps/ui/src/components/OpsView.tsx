@@ -42,7 +42,6 @@ interface OpsViewProps {
   focusAnchorNonce?: number;
   subscribeWs: WsSubscribeFn;
   sendWs: (msg: WsClientMessage) => void;
-  draftReviewSignal?: number;
   backupSignal?: number;
   onJumpApprovals: () => void;
   onJumpPetReviews: () => void;
@@ -154,7 +153,6 @@ export function OpsView({
   focusAnchorNonce = 0,
   subscribeWs,
   sendWs,
-  draftReviewSignal = 0,
   backupSignal = 0,
   onJumpApprovals,
   onJumpPetReviews,
@@ -170,7 +168,6 @@ export function OpsView({
   const [logs, setLogs] = useState<OpsAuditLogDto[]>([]);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
   const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
-  const [pendingPetDraftCount, setPendingPetDraftCount] = useState(0);
   const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
   const [submittingRollback, setSubmittingRollback] = useState(false);
@@ -183,18 +180,16 @@ export function OpsView({
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, audit, commits, backup, draftCount] = await Promise.all([
+      const [m, audit, commits, backup] = await Promise.all([
         api.getMetrics(),
         api.listAuditLogs(50),
         api.getEtckeeperLog(15),
         api.getBackupStatus().catch(() => null),
-        api.getPendingPetDraftCount().catch(() => null),
       ]);
       setMetrics(m);
       setLogs(audit);
       setEtcCommits(commits);
       if (backup) setBackupStatus(backup);
-      if (draftCount !== null) setPendingPetDraftCount(draftCount);
       if (commits.length > 0) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
@@ -208,21 +203,6 @@ export function OpsView({
       setRefreshing(false);
     }
   }, []);
-
-  // Re-sync pending pet draft summary immediately after reviews happen on PetView
-  useEffect(() => {
-    if (draftReviewSignal === 0) return;
-    let cancelled = false;
-    api
-      .getPendingPetDraftCount()
-      .then((count) => {
-        if (!cancelled) setPendingPetDraftCount(count);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [draftReviewSignal]);
 
   // Re-sync backup summary immediately after a manual backup runs on 记忆 → 备份与恢复
   useEffect(() => {
@@ -278,11 +258,6 @@ export function OpsView({
         setLastUpdated(Date.now());
       } else if (event.type === 'ops.shell_output') {
         void api.listAuditLogs(50).then(setLogs);
-      } else if (event.type === 'pet.draft_submitted') {
-        void api
-          .getPendingPetDraftCount()
-          .then(setPendingPetDraftCount)
-          .catch(() => {});
       }
     });
     return () => {
@@ -648,40 +623,10 @@ export function OpsView({
           </button>
         </div>
 
-        {/* Pet Draft Review Summary Card (full governance channel lives in 宠物 → 草稿审核) */}
-        <div
-          className={`muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
-            pendingPetDraftCount === 0 ? 'opacity-80' : ''
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <MessageSquare
-              className={`h-4 w-4 shrink-0 ${
-                pendingPetDraftCount > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'
-              }`}
-            />
-            <span
-              className={`text-xs font-semibold ${
-                pendingPetDraftCount > 0
-                  ? 'text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              宠物草稿待审{' '}
-              <span
-                className={`font-mono tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
-                  pendingPetDraftCount > 0
-                    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                    : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'
-                }`}
-              >
-                {pendingPetDraftCount}
-              </span>{' '}
-              条
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">
-              治理通道与脱敏关口已归位至宠物页
-            </span>
+        <div className="muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MessageSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <span className="text-xs font-semibold text-[var(--text-primary)]">宠物草稿审核</span>
           </div>
           <button
             type="button"

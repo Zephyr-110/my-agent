@@ -180,7 +180,6 @@ function OwnerApp({
   );
   const pendingCount = approvalSummary.total;
   const [approvalSignal, setApprovalSignal] = useState(0);
-  const [draftReviewSignal, setDraftReviewSignal] = useState(0);
   const [backupSignal, setBackupSignal] = useState(0);
   const [sessionHasRunningTask, setSessionHasRunningTask] = useState(false);
   const [turnState, dispatchTurn] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
@@ -949,7 +948,6 @@ function OwnerApp({
                     syncBrowserPath('/', 'replace');
                   }}
                   onFallbackApprovalHistory={handleFallbackApprovalHistory}
-                  draftReviewSignal={draftReviewSignal}
                   onOpsStageBoundsChange={setOpsStageBounds}
                   onUserMessageSent={handleUserMessageSent}
                   onActiveTaskDetected={handleActiveTaskDetected}
@@ -994,7 +992,6 @@ function OwnerApp({
                       setApprovalSignal((n) => n + 1);
                       void refreshPendingCount();
                     }}
-                    onDraftReviewsChanged={() => setDraftReviewSignal((n) => n + 1)}
                     onDraftingChange={setPetDraftingActive}
                     onPetDraftApproved={() => setPetHappySeq((n) => n + 1)}
                     onNavigateSettingsAppearance={() =>
@@ -1038,7 +1035,6 @@ function OwnerApp({
                   sendWs={send}
                   opsFocusAnchor={opsAnchorReq.anchor}
                   opsFocusAnchorNonce={opsAnchorReq.nonce}
-                  draftReviewSignal={draftReviewSignal}
                   backupSignal={backupSignal}
                   onJumpPetReviews={() => handleInternalPath('/pet?tab=reviews')}
                   approvalSignal={approvalSignal}

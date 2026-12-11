@@ -40,7 +40,6 @@ interface PetViewProps {
   onMissingPetBg?: (missingBgId: PetBackgroundId) => void;
   subscribeWs: WsSubscribeFn;
   onApprovalCreated: () => void;
-  onDraftReviewsChanged?: () => void;
   onDraftingChange?: (drafting: boolean) => void;
   onPetDraftApproved?: () => void;
   onNavigateSettingsAppearance: () => void;
@@ -55,7 +54,6 @@ export function PetView({
   onMissingPetBg,
   subscribeWs,
   onApprovalCreated,
-  onDraftReviewsChanged,
   onDraftingChange,
   onPetDraftApproved,
   onNavigateSettingsAppearance,
@@ -207,7 +205,6 @@ export function PetView({
       setStatusMsg(`抠抠已起草 ${platform.toUpperCase()} 动态并送审（${res.approval?.id ?? res.post.id}）`);
       await refreshPet();
       onApprovalCreated();
-      onDraftReviewsChanged?.();
     } finally {
       setTriggeringDaily(false);
     }
@@ -228,7 +225,6 @@ export function PetView({
       setStatusMsg(`已生成安全回复草稿并送审（${res.approval.id}）`);
       await refreshPet();
       onApprovalCreated();
-      onDraftReviewsChanged?.();
     } finally {
       setDraftingReply(false);
     }
@@ -285,7 +281,6 @@ export function PetView({
       await api.reviewPetDraft(postId, { status, comment });
       await refreshDrafts();
       setReviewNotice(`已完成对草稿 ${postId} 的运维点评（状态：${status}，不自动发布）`);
-      onDraftReviewsChanged?.();
       if (status === 'OPS_APPROVED') onPetDraftApproved?.();
     } finally {
       setReviewBusyId(null);
@@ -299,7 +294,6 @@ export function PetView({
       const updated = await api.aiReviewPetDraft(postId);
       await refreshDrafts();
       setReviewNotice(`运维冷静人格已完成点评（${updated.review_status}，不自动发布）`);
-      onDraftReviewsChanged?.();
     } finally {
       setReviewBusyId(null);
     }
@@ -342,7 +336,6 @@ export function PetView({
                   {
                     key: 'reviews',
                     label: '草稿审核',
-                    badge: pendingDraftCount > 0 ? pendingDraftCount : undefined,
                     icon: <MessageSquare className="h-3.5 w-3.5" />,
                   },
                   {
@@ -549,7 +542,7 @@ export function PetView({
                     遵循 <code className="font-mono">public-memory.md</code> 边界，不开直连；运维侧先过审点评，公开发布仍需主人终审（不自动发布）
                   </p>
                 </div>
-                <span className="text-xs font-mono tabular-nums px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+                <span className="text-xs font-mono tabular-nums text-[var(--text-secondary)]">
                   待运维点评 {pendingDraftCount} / {totalCount}
                 </span>
               </div>

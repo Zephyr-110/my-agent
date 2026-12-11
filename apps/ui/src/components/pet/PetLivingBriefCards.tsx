@@ -3,7 +3,6 @@ import type { PendingApprovalSummary } from '../../lib/approvalSummary';
 
 interface PetLivingBriefCardsProps {
   approvalSummary: PendingApprovalSummary;
-  pendingDraftCount: number | null;
   onJumpApprovals: () => void;
   onJumpPetReviews: () => void;
   onJumpPetSocial: () => void;
@@ -22,7 +21,6 @@ const GLASS_CARD_STYLE: React.CSSProperties = {
  */
 export function PetLivingBriefCards({
   approvalSummary,
-  pendingDraftCount,
   onJumpApprovals,
   onJumpPetReviews,
   onJumpPetSocial,
@@ -81,7 +79,7 @@ export function PetLivingBriefCards({
         <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
       </button>
 
-      {/* 2. Pending Pet Drafts */}
+      {/* 2. Pet Draft Reviews */}
       <button
         type="button"
         onClick={onJumpPetReviews}
@@ -90,30 +88,8 @@ export function PetLivingBriefCards({
         style={GLASS_CARD_STYLE}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <MessageSquare
-            className={`h-4 w-4 shrink-0 ${
-              (pendingDraftCount ?? 0) > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'
-            }`}
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[var(--text-primary)]">待审草稿</span>
-              <span
-                className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
-                  (pendingDraftCount ?? 0) > 0
-                    ? 'bg-[var(--warning-soft)] text-[var(--warning)] font-bold'
-                    : 'bg-[var(--neutral-bg)] text-[var(--text-muted)]'
-                }`}
-              >
-                {pendingDraftCount === null ? '…' : pendingDraftCount}
-              </span>
-            </div>
-            <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-              {(pendingDraftCount ?? 0) > 0
-                ? `${pendingDraftCount} 条营业草稿等待初审`
-                : '暂无待审营业草稿'}
-            </div>
-          </div>
+          <MessageSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <span className="text-xs font-semibold text-[var(--text-primary)]">营业草稿审核</span>
         </div>
         <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
       </button>

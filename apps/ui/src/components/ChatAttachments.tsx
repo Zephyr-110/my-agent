@@ -1,9 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Download, FileText, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Attachment } from '@my-agent/shared';
 import { downloadAuthenticatedFile, useAuthenticatedMediaUrl } from '../lib/authMedia';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { formatFileSize } from '../lib/uploadValidation';
+import { ChatImagePreviewContext, MarkdownImageLinkContext } from './chat/imagePreviewContext';
+
+export function MarkdownImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const openPreview = useContext(ChatImagePreviewContext);
+  const inLink = useContext(MarkdownImageLinkContext);
+  const uploadPath = openPreview && src?.startsWith('/api/uploads/') ? src : null;
+  const media = useAuthenticatedMediaUrl(uploadPath);
+  const imageSrc = uploadPath ? media.url : src;
+  const name = alt || title || '图片';
+
+  if (!imageSrc) return <span>{name}{media.loading ? '…' : ''}</span>;
+  const image = <img src={imageSrc} alt={alt ?? ''} title={title} loading="lazy" className={`max-w-full h-auto ${openPreview ? 'max-h-80 object-contain' : ''}`} />;
+  if (!openPreview || inLink) return image;
+
+  return (
+    <button
+      type="button"
+      className="inline-block max-w-full cursor-zoom-in align-middle"
+      aria-label={`查看大图 ${name}`}
+      onClick={() => openPreview(imageSrc, name)}
+    >
+      {image}
+    </button>
+  );
+}
 
 function ImageAttachmentTile({
   att,
@@ -176,19 +201,21 @@ export function ImageLightbox({
   image: { src: string; name: string } | null;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    if (!image) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
+  const presence = useAnimatedPresence(Boolean(image), 220);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previousFocus = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [image, onClose]);
+  }, [presence.mounted]);
 
-  const presence = useAnimatedPresence(Boolean(image), 220);
   const [renderedImage, setRenderedImage] = useState(image);
   if (image && renderedImage !== image) {
     setRenderedImage(image);
@@ -197,21 +224,23 @@ export function ImageLightbox({
 
   if (!presence.mounted || !activeImage) return null;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label={`预览图片 ${activeImage.name}`}
       data-overlay-stage={presence.stage}
-      className={`overlay-backdrop-${presence.stage} fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 ${
+      className={`overlay-backdrop-${presence.stage} fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-black/80 backdrop-blur-[2px] backdrop:bg-transparent flex flex-col items-center justify-center p-4 ${
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}
       onClick={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
     >
       <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3">
         <span className="text-xs font-mono text-white/85 truncate">{activeImage.name}</span>
         <button
           type="button"
-          onClick={onClose}
           aria-label="关闭大图预览"
           className="btn-icon h-10 w-10 md:h-9 md:w-9 bg-white/15 hover:bg-white/25 text-white cursor-pointer shrink-0"
         >
@@ -224,6 +253,6 @@ export function ImageLightbox({
         onClick={(e) => e.stopPropagation()}
         className={`modal-panel-${presence.stage} max-h-[82vh] max-w-full object-contain rounded-[var(--radius-control)] shadow-2xl`}
       />
-    </div>
+    </dialog>
   );
 }
