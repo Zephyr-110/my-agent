@@ -153,6 +153,22 @@ export function evaluateSubagentShellFailure(
   return { failed: true, errorSig: buildShellFailureSig(lastShell) };
 }
 
+function directSubagentShellErrorSig(
+  task: TaskRecord,
+  input: Record<string, unknown>,
+  response: { ok: boolean; data?: unknown }
+): string | null {
+  if (!task.parent_task_id) return null;
+  const call: RecordedToolCall = {
+    tool: 'exec_shell',
+    input,
+    status: response.ok ? 'completed' : 'error',
+    summary: '',
+    shell_exit_code: extractShellExitCode(response.data),
+  };
+  return isShellCallFailed(call) ? buildShellFailureSig(call) : null;
+}
+
 interface ToolResultPartItem {
   type: 'tool-result';
   toolCallId: string;
@@ -482,7 +498,11 @@ export class RuntimeEngine {
     }
 
     const pending = checkpoint.pendingTool;
-    let toolOutput: unknown;
+    const finalParams =
+      (input.finalPayload.params as Record<string, unknown> | undefined) ?? pending.input;
+    let toolOutput:
+      | Awaited<ReturnType<HandClientLike['execShell']>>
+      | { ok: false; rejected_by_user: true; reason: string };
 
     if (!input.approved) {
       toolOutput = {
@@ -491,8 +511,6 @@ export class RuntimeEngine {
         reason: input.reason ?? 'User rejected L3 operation',
       };
     } else {
-      const finalParams =
-        (input.finalPayload.params as Record<string, unknown> | undefined) ?? pending.input;
       this.wsHub.broadcast({
         type: 'chat.tool_call',
         payload: {
@@ -538,11 +556,16 @@ export class RuntimeEngine {
 
     // If this was a direct `/shell` command without an LLM, finish cleanly with output
     if (checkpoint.messages.length === 0) {
+      const errorSig = input.approved && pending.toolName === 'exec_shell'
+        ? directSubagentShellErrorSig(task, finalParams, toolOutput)
+        : null;
+      const execution = errorSig ? '执行失败' : '执行完毕';
       const reply = input.approved
-        ? `已通过审批 (${input.approvalId}) 并执行完毕：\n\`\`\`json\n${JSON.stringify(toolOutput, null, 2)}\n\`\`\``
+        ? `已通过审批 (${input.approvalId}) 并${execution}：\n\`\`\`json\n${JSON.stringify(toolOutput, null, 2)}\n\`\`\``
         : `已拒绝 L3 操作 (${input.approvalId})：${input.reason ?? '用户取消'}`;
       const done = this.db.updateTask(task.id, {
-        status: 'COMPLETED',
+        status: errorSig ? 'FAILED' : 'COMPLETED',
+        ...(errorSig ? { last_error_sig: errorSig } : {}),
         result_summary: reply.slice(0, 500),
         checkpoint_json: null,
       })!;
@@ -555,7 +578,7 @@ export class RuntimeEngine {
         type: 'chat.delta',
         payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
       });
-      this.broadcastTaskStatus(done, 'Completed after approval');
+      this.broadcastTaskStatus(done, errorSig ? `Failed (${errorSig})` : 'Completed after approval');
       return;
     }
 
@@ -719,9 +742,11 @@ export class RuntimeEngine {
           type: 'chat.delta',
           payload: { session_id: task.session_id, task_id: task.id, delta_text: guidance },
         });
+        const isSubagent = session.kind === 'subagent';
         const done = this.db.updateTask(task.id, {
-          status: 'COMPLETED',
-          result_summary: 'Returned model configuration guidance',
+          status: isSubagent ? 'FAILED' : 'COMPLETED',
+          ...(isSubagent ? { last_error_sig: 'llm:unavailable' } : {}),
+          result_summary: isSubagent ? 'Awaiting LLM configuration' : 'Returned model configuration guidance',
         })!;
         this.broadcastTaskStatus(done, 'Awaiting LLM configuration');
         return;
@@ -1390,6 +1415,7 @@ export class RuntimeEngine {
     const data = resp.data as
       | { exit_code: number; stdout: string; stderr: string; duration_ms: number; truncated: boolean }
       | undefined;
+    const errorSig = directSubagentShellErrorSig(task, params, resp);
 
     const reply = resp.ok && data
       ? `命令退出码 \`${data.exit_code}\`（耗时 ${data.duration_ms}ms${data.truncated ? '，已截断' : ''}）：\n\`\`\`\n${data.stdout || '(empty stdout)'}${data.stderr ? `\n--- stderr ---\n${data.stderr}` : ''}\n\`\`\``
@@ -1401,11 +1427,12 @@ export class RuntimeEngine {
       payload: { session_id: task.session_id, task_id: task.id, delta_text: reply },
     });
     const done = this.db.updateTask(task.id, {
-      status: resp.ok ? 'COMPLETED' : 'FAILED',
+      status: resp.ok && !errorSig ? 'COMPLETED' : 'FAILED',
+      ...(errorSig ? { last_error_sig: errorSig } : {}),
       step_count: 1,
       result_summary: reply.slice(0, 500),
     })!;
-    this.broadcastTaskStatus(done, resp.ok ? 'Shell command completed' : 'Shell command failed');
+    this.broadcastTaskStatus(done, done.status === 'FAILED' ? 'Shell command failed' : 'Shell command completed');
   }
 
   private buildOpsSystemPrompt(sessionSummary: string | null, task?: TaskRecord): string {

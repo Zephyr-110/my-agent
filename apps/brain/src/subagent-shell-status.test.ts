@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandClientLike } from './adapters/hand-client.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
 import { DEFAULT_SUBAGENT_MAX_STEPS } from './runtime/engine.js';
@@ -84,6 +84,56 @@ describe('Batch 2 Item 1: Subagent shell failure status & spawn_task budget copy
     while (cleanups.length > 0) {
       cleanups.pop()!();
     }
+  });
+
+  it.each([false, true])('records a failed /shell subagent with approval required = %s', async (requiresApproval) => {
+    const { ctx, cleanup } = createTempBrainWithShellMock(async (_params, options) => {
+      if (requiresApproval && !options?.approvalToken) {
+        return { req_id: 'req_approval', ok: false, requires_approval: true };
+      }
+      return {
+        req_id: 'req_direct', ok: true, requires_approval: false,
+        data: { exit_code: 3, stdout: '', stderr: 'direct command failed', duration_ms: 2, truncated: false },
+      };
+    });
+    cleanups.push(cleanup);
+
+    const parent = ctx.db.createSession({ kind: 'main', title: 'Direct shell parent' });
+    const parentTask = ctx.db.createTask({ sessionId: parent.id, mode: 'ops', goal: 'Spawn', maxSteps: 8 });
+    const child = ctx.runtime.spawnSubagentTask({
+      parentTaskId: parentTask.id, parentSessionId: parent.id, goal: '/shell echo probe',
+    });
+
+    if (requiresApproval) {
+      await vi.waitFor(() => expect(ctx.db.getTask(child.taskId)?.status).toBe('WAITING_APPROVAL'));
+      const approval = ctx.db.listApprovals('PENDING').find((item) => item.task_id === child.taskId)!;
+      await ctx.runtime.resumeTaskAfterApproval({
+        taskId: child.taskId, approvalId: approval.id, approved: true,
+        approvalToken: 'mock-approved-token', finalPayload: {},
+      });
+    }
+
+    expect(await waitForTaskTerminal(ctx, child.taskId)).toMatchObject({
+      status: 'FAILED', last_error_sig: 'exec_shell:exit_3:echo probe',
+    });
+    expect(ctx.db.getLatestAssistantMessage(child.sessionId)?.content).toContain('direct command failed');
+  });
+
+  it('marks a spawned task FAILED when its LLM is unavailable', async () => {
+    const { ctx, cleanup } = createTempBrainWithShellMock(async () => {
+      throw new Error('Unexpected shell execution');
+    });
+    cleanups.push(cleanup);
+    ctx.llm.hasConfiguredRole = () => false;
+    const parent = ctx.db.createSession({ kind: 'main', title: 'Unconfigured model parent' });
+    const parentTask = ctx.db.createTask({ sessionId: parent.id, mode: 'ops', goal: 'Spawn', maxSteps: 8 });
+    const child = ctx.runtime.spawnSubagentTask({
+      parentTaskId: parentTask.id, parentSessionId: parent.id, goal: 'Summarize status',
+    });
+
+    expect(await waitForTaskTerminal(ctx, child.taskId)).toMatchObject({
+      status: 'FAILED', last_error_sig: 'llm:unavailable',
+    });
   });
 
   it('1) marks subagent FAILED with non-null last_error_sig and FAILED parent notification when shell calls fail', async () => {
