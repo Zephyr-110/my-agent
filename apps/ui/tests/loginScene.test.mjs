@@ -21,6 +21,7 @@ import {
   FRAMED_PHOTO_CLIP_QUAD,
   getLoginVideoDeckMode,
   isPortraitMobileViewport,
+  LANDSCAPE_CROP_ANCHOR_X,
   LANDSCAPE_MEDIA_OBJECT_POSITION,
   LOGIN_ASSET_URLS,
   LOGIN_BRAND_URLS,
@@ -103,6 +104,21 @@ test('16:9 and 9:16 screen quad coordinates and cover layouts center cleanly acr
     assert.ok(Math.abs(portrait.stageTop + portrait.stageHeight - vh) < 0.5);
   }
   assert.equal(computeLandscapeStageLayout(1440, 900).mediaObjectPosition, LANDSCAPE_MEDIA_OBJECT_POSITION);
+
+  // Desktop rightward crop anchor preserves Koukou (73.01%..92.62%) intact on narrow desktop viewports
+  assert.ok(LANDSCAPE_CROP_ANCHOR_X >= 0.68 && LANDSCAPE_CROP_ANCHOR_X <= 0.75);
+  for (const [vw, vh] of [
+    [1024, 768],
+    [1440, 900],
+  ]) {
+    const narrow = computeLandscapeStageLayout(vw, vh);
+    assert.ok(narrow.stageWidth > vw);
+    const visRightPct = ((vw - narrow.stageLeft) / narrow.stageWidth) * 100;
+    assert.ok(
+      visRightPct >= 92.62,
+      `${vw}x${vh} desktop right crop ${visRightPct.toFixed(2)}% must keep Koukou complete`
+    );
+  }
 });
 
 test('projective matrix3d homography maps all 4 corners onto slanted CRT quad with sub-micropixel accuracy', () => {
@@ -218,11 +234,16 @@ test('toHumanLoginError preserves human auth semantics', () => {
   assert.match(toHumanLoginError(new Error('HTTP 503')), /服务正在启动/);
 });
 
-test('brand assets exist and left-wall logo + framed photo gallery stay clear of sofa, lamp, and characters', () => {
+test('brand assets exist under 300KB and split wall gallery keeps logo, framed photo, entry CTA, and characters clear', () => {
   for (const [key, url] of Object.entries(LOGIN_BRAND_URLS)) {
     assert.ok(url.startsWith('/brand/'), `${key} must reference /brand/: ${url}`);
     const diskPath = path.join(PUBLIC_DIR, url.replace(/^\//, ''));
     assert.ok(fs.existsSync(diskPath), `missing brand asset on disk for ${key}: ${diskPath}`);
+    const stat = fs.statSync(diskPath);
+    assert.ok(
+      stat.size < 300 * 1024,
+      `brand asset ${key} (${stat.size} bytes) must stay under 300 KiB`
+    );
   }
   for (const extra of ['favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png']) {
     assert.ok(
@@ -232,7 +253,8 @@ test('brand assets exist and left-wall logo + framed photo gallery stay clear of
   }
   assert.match(computeQuadClipPath(FRAMED_PHOTO_CLIP_QUAD), /^polygon\(/);
 
-  // Standard desktop landscape viewports: stacked gallery on the left wall above sofa & left of lamp
+  // Standard/wide desktop landscape: Coco logo alone top-left with breathing room;
+  // framed photo on upper-right dark wall below top-right ghost button & above Koukou
   for (const [vw, vh] of [
     [1920, 1080],
     [1440, 900],
@@ -242,36 +264,39 @@ test('brand assets exist and left-wall logo + framed photo gallery stay clear of
     const layout = computeLandscapeStageLayout(vw, vh);
     const gallery = computeWallGalleryLayout(layout);
     const logo = computeBrandLogoLayout(layout);
+    const visLeft = Math.max(0, -layout.stageLeft);
+    const visRight = Math.min(layout.stageWidth, vw - layout.stageLeft);
+    const visTop = Math.max(0, -layout.stageTop);
+
     assert.deepEqual(logo, gallery.logo);
-    assert.equal(gallery.arrangement, 'left-wall-stack');
+    assert.equal(gallery.arrangement, 'split-wall');
     assert.equal(gallery.photo.visible, true);
 
-    // Strictly on the left wall (NOT centered in viewport), clear of desk lamp (25.9%) & sofa top (53.2%)
-    assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.35, `${vw}x${vh} logo must stay on left wall`);
-    assert.ok(gallery.logo.left >= Math.max(0, -layout.stageLeft));
-    assert.ok(gallery.logo.left + gallery.logo.width <= layout.stageWidth * 0.255);
-    assert.ok(gallery.logo.top >= Math.max(0, -layout.stageTop));
+    // Logo sits cleanly top-left with generous breathing room
+    assert.ok(gallery.logo.left - visLeft >= 28, `${vw}x${vh} logo needs generous left breathing margin`);
+    assert.ok(gallery.logo.top - visTop >= 24, `${vw}x${vh} logo needs generous top breathing margin`);
+    assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.35, `${vw}x${vh} logo must stay on left side`);
+    assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.365 + 0.5);
 
-    // Framed photo hangs below logo, above sofa top, and left of lamp
-    assert.ok(gallery.photo.top > gallery.logo.top + gallery.logo.height);
-    assert.ok(gallery.photo.left + gallery.photo.width <= layout.stageWidth * 0.255);
-    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.52);
+    // Framed photo sits on upper-right dark wall, clear of logo, top-right ghost CTA (>= 84px), and Koukou (<= 53%)
+    assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width + 32);
+    assert.ok(gallery.photo.left >= layout.stageWidth * 0.62);
+    assert.ok(gallery.photo.left + gallery.photo.width <= visRight - 28 + 0.5);
+    assert.ok(gallery.photo.top - visTop >= 84, `${vw}x${vh} photo must clear top-right ghost button`);
+    assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.53 + 0.5);
   }
 
-  // Narrow/short landscape fallbacks: upper-left row above lamp & CRT
+  // Narrow or short landscape: logo-only (framed photo hides so nothing crowds)
   for (const [vw, vh] of [
     [1024, 768],
     [844, 390],
   ]) {
     const layout = computeLandscapeStageLayout(vw, vh);
     const gallery = computeWallGalleryLayout(layout);
-    assert.equal(gallery.arrangement, 'upper-left-row');
+    assert.equal(gallery.arrangement, 'logo-only');
+    assert.equal(gallery.photo.visible, false);
     assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.35);
     assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.365 + 0.5);
-    if (gallery.photo.visible) {
-      assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width);
-      assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.365 + 0.5);
-    }
   }
 
   // Portrait mobile (375x667 / 390x844 / 430x932): top-left lockup + paired framed photo in upper wall above lamp/CRT/characters
@@ -283,16 +308,14 @@ test('brand assets exist and left-wall logo + framed photo gallery stay clear of
     const layout = computePortraitStageLayout(vw, vh);
     const gallery = computeWallGalleryLayout(layout);
     assert.equal(gallery.arrangement, 'portrait-pair');
-    // Logo anchored to upper-left empty wall (not centered), strictly inside viewport top & clear of lamp (38%)
     assert.ok(gallery.logo.centerX + layout.stageLeft < vw * 0.42);
-    assert.ok(gallery.logo.left + layout.stageLeft >= 14);
+    assert.ok(gallery.logo.left + layout.stageLeft >= 18);
     assert.ok(gallery.logo.top + layout.stageTop >= 30);
     assert.ok(gallery.logo.top + gallery.logo.height <= layout.stageHeight * 0.35);
 
-    // Framed photo visible and strictly inside upper empty wall, well clear of lamp & characters
     assert.equal(gallery.photo.visible, true);
     assert.ok(gallery.photo.left > gallery.logo.left + gallery.logo.width);
-    assert.ok(gallery.photo.left + gallery.photo.width + layout.stageLeft <= vw - 14);
+    assert.ok(gallery.photo.left + gallery.photo.width + layout.stageLeft <= vw - 18);
     assert.ok(gallery.photo.top + layout.stageTop >= 8);
     assert.ok(gallery.photo.top + gallery.photo.height <= layout.stageHeight * 0.35);
   }

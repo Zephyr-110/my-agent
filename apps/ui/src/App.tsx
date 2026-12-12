@@ -1,22 +1,32 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Command,
   Home,
   Menu,
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
-import { ChatView } from './components/ChatView';
 import { CommandPalette } from './components/console/CommandPalette';
-import { ConsoleScreenView } from './components/console/ConsoleScreenView';
 import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
-import { MemoryProseView } from './components/memory/MemoryProseView';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { PetAvatar } from './components/PetAvatar';
-import { TenantHome } from './components/pet/TenantHome';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
+
+const ChatView = lazy(() =>
+  import('./components/ChatView').then((m) => ({ default: m.ChatView }))
+);
+const ConsoleScreenView = lazy(() =>
+  import('./components/console/ConsoleScreenView').then((m) => ({ default: m.ConsoleScreenView }))
+);
+const MemoryProseView = lazy(() =>
+  import('./components/memory/MemoryProseView').then((m) => ({ default: m.MemoryProseView }))
+);
+const TenantHome = lazy(() =>
+  import('./components/pet/TenantHome').then((m) => ({ default: m.TenantHome }))
+);
 import { api } from './lib/api';
 import { isPetSocialApproval, summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
@@ -27,6 +37,12 @@ import {
   type SwipeTrackerState,
 } from './lib/mobileSwipe';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
+import {
+  decideBackNavigation,
+  INITIAL_HISTORY_DEPTH,
+  recordHistoryPop,
+  recordHistoryPush,
+} from './lib/navigationHistory';
 import {
   getStoredOpsBgMode,
   OPS_STATE_BG_MANIFEST_URL,
@@ -81,7 +97,13 @@ export function App() {
   const connection = useAgentWebSocket(checking || role !== null, role !== null);
   if (checking) return <div className="login-cinema-root" aria-busy="true" />;
   if (!role) return <LoginGate targetPersona={resolveLoginTargetPersona()} onAuthenticated={login} sessionNotice={notice} />;
-  if (role === 'user') return <TenantHome connection={connection} onLogout={logout} />;
+  if (role === 'user') {
+    return (
+      <Suspense fallback={<div className="app-shell-viewport bg-[var(--bg-canvas)]" aria-busy="true" />}>
+        <TenantHome connection={connection} onLogout={logout} />
+      </Suspense>
+    );
+  }
   return <OwnerApp connection={connection} animateLogin={ownerHandover} onLogout={logout} />;
 }
 
@@ -145,6 +167,7 @@ function OwnerApp({
   const activeChatSessionIdRef = useRef(activeChatSessionId);
   const chatModeRef = useRef(chatMode);
   const tabRef = useRef(tab);
+  const historyDepthRef = useRef(INITIAL_HISTORY_DEPTH);
   useEffect(() => {
     activeChatSessionIdRef.current = activeChatSessionId;
     chatModeRef.current = chatMode;
@@ -545,15 +568,24 @@ function OwnerApp({
     onLogout();
   };
 
+  const syncUrlWithDepth = useCallback((nextPath: string, mode: 'replace' | 'push') => {
+    const changed = syncBrowserPath(nextPath, mode);
+    if (changed && mode === 'push') {
+      historyDepthRef.current = recordHistoryPush(historyDepthRef.current);
+    }
+  }, []);
+
   const navigateTab = useCallback(
     (
       next: TabKey,
       options: {
         syncUrl?: boolean;
+        historyMode?: 'replace' | 'push';
         overrideTheme?: AppTheme;
         consoleSection?: ConsoleSection;
       } = {}
     ) => {
+      const prevTab = tabRef.current;
       const nextConsoleSec = options.consoleSection ?? consoleSection;
       if (options.consoleSection) setConsoleSection(options.consoleSection);
       setFocusApprovalId(null);
@@ -568,19 +600,28 @@ function OwnerApp({
         setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
       }
       if (options.syncUrl !== false) {
-        syncBrowserPath(
+        const mode = options.historyMode ?? (prevTab !== next ? 'push' : 'replace');
+        syncUrlWithDepth(
           buildCanonicalPath({
             tab: next,
             consoleSection: next === 'console' ? nextConsoleSec : undefined,
             settingsSection:
               next === 'console' && nextConsoleSec === 'settings' ? settingsSection : undefined,
           }),
-          'replace'
+          mode
         );
       }
     },
-    [chatMode, consoleSection, settingsSection]
+    [chatMode, consoleSection, settingsSection, syncUrlWithDepth]
   );
+
+  const handleBackNavigation = useCallback(() => {
+    if (decideBackNavigation(historyDepthRef.current) === 'history-back') {
+      window.history.back();
+      return;
+    }
+    navigateTab('home', { historyMode: 'replace' });
+  }, [navigateTab]);
 
   const navigateConsole = useCallback(
     (section: ConsoleSection, nextHistoryApprovalId?: string | null) => {
@@ -711,21 +752,20 @@ function OwnerApp({
         setHistoryApprovalId(parsed.approvalId);
       }
       if (syncCanonical) {
-        syncBrowserPath(
+        const targetPath =
           parsed.redirectPath ??
-            buildCanonicalPath({
-              tab: parsed.tab,
-              consoleSection: parsed.consoleSection,
-              approvalId: parsed.approvalId,
-              settingsSection: parsed.settingsSection,
-            }),
-          'replace'
-        );
+          buildCanonicalPath({
+            tab: parsed.tab,
+            consoleSection: parsed.consoleSection,
+            approvalId: parsed.approvalId,
+            settingsSection: parsed.settingsSection,
+          });
+        syncUrlWithDepth(targetPath, parsed.redirectPath ? 'replace' : 'push');
       } else if (parsed.redirectPath) {
         syncBrowserPath(parsed.redirectPath, 'replace');
       }
     },
-    [navigateTab, sessions]
+    [navigateTab, sessions, syncUrlWithDepth]
   );
 
   const handleInternalPath = useCallback(
@@ -737,6 +777,7 @@ function OwnerApp({
 
   useEffect(() => {
     const onPopState = () => {
+      historyDepthRef.current = recordHistoryPop(historyDepthRef.current);
       applyParsedDeepLink(parseDeepLink(), false);
     };
     window.addEventListener('popstate', onPopState);
@@ -821,20 +862,34 @@ function OwnerApp({
         {/* Clean Status Bar: Mobile brand + drawer trigger & status pill on left; Memory Prose + Command Palette on right */}
         <header className="h-14 md:h-13 shrink-0 px-3 md:px-6 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <button
-              type="button"
-              data-persona-handover="true"
-              onClick={() => setMobileSidebarOpen(true)}
-              aria-label="打开导航边栏"
-              title="打开导航与会话边栏"
-              className="md:hidden btn-tactile h-10 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <PetAvatar persona={activeTheme} variant="badge" size="xs" state={headerTurnState} />
-              <span className="pet-display-title text-[13.5px] font-bold text-[var(--text-primary)] leading-none">
-                Coco
-              </span>
-              <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-            </button>
+            {tab === 'home' ? (
+              <button
+                type="button"
+                data-persona-handover="true"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="打开导航边栏"
+                title="打开导航与会话边栏"
+                className="md:hidden btn-tactile h-10 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <PetAvatar persona={activeTheme} variant="badge" size="xs" state={headerTurnState} />
+                <span className="pet-display-title text-[13.5px] font-bold text-[var(--text-primary)] leading-none">
+                  Coco
+                </span>
+                <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-mobile-back="true"
+                onClick={handleBackNavigation}
+                aria-label="返回"
+                title="返回上一页"
+                className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4 text-[var(--text-secondary)]" />
+                <span>返回</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -908,40 +963,42 @@ function OwnerApp({
                 data-skip-motion={tab === 'home' && instantApprovalFocus ? 'true' : undefined}
                 className={`page-pane ${tab === 'home' ? 'page-pane-active' : 'page-pane-inactive'}`}
               >
-                <ChatView
-                  isActive={tab === 'home'}
-                  connected={connected}
-                  subscribeWs={subscribe}
-                  externalSessions={sessions}
-                  onSessionsSync={setSessions}
-                  activeSessionId={activeChatSessionId}
-                  onActiveSessionIdChange={setActiveChatSessionId}
-                  chatMode={chatMode}
-                  onChatModeChange={handleChatModeChange}
-                  petState={petState}
-                  sessionTurnAvatarState={sessionTurnAvatarState}
-                  approvalSummary={approvalSummary}
-                  pendingApprovals={pendingApprovals}
-                  focusApprovalId={focusApprovalId}
-                  instantApprovalFocus={instantApprovalFocus}
-                  onClearApprovalFocus={() => {
-                    setFocusApprovalId(null);
-                    setInstantApprovalFocus(false);
-                    syncBrowserPath('/', 'replace');
-                  }}
-                  onFallbackApprovalHistory={handleFallbackApprovalHistory}
-                  onOpsStageBoundsChange={setOpsStageBounds}
-                  onUserMessageSent={handleUserMessageSent}
-                  onActiveTaskDetected={handleActiveTaskDetected}
-                  onJumpApprovals={(approvalId) => {
-                    navigateConsole('approvals', approvalId ?? null);
-                  }}
-                  onNavigatePath={handleInternalPath}
-                  onApprovalDecided={() => {
-                    setApprovalSignal((n) => n + 1);
-                    void refreshPendingCount();
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <ChatView
+                    isActive={tab === 'home'}
+                    connected={connected}
+                    subscribeWs={subscribe}
+                    externalSessions={sessions}
+                    onSessionsSync={setSessions}
+                    activeSessionId={activeChatSessionId}
+                    onActiveSessionIdChange={setActiveChatSessionId}
+                    chatMode={chatMode}
+                    onChatModeChange={handleChatModeChange}
+                    petState={petState}
+                    sessionTurnAvatarState={sessionTurnAvatarState}
+                    approvalSummary={approvalSummary}
+                    pendingApprovals={pendingApprovals}
+                    focusApprovalId={focusApprovalId}
+                    instantApprovalFocus={instantApprovalFocus}
+                    onClearApprovalFocus={() => {
+                      setFocusApprovalId(null);
+                      setInstantApprovalFocus(false);
+                      syncBrowserPath('/', 'replace');
+                    }}
+                    onFallbackApprovalHistory={handleFallbackApprovalHistory}
+                    onOpsStageBoundsChange={setOpsStageBounds}
+                    onUserMessageSent={handleUserMessageSent}
+                    onActiveTaskDetected={handleActiveTaskDetected}
+                    onJumpApprovals={(approvalId) => {
+                      navigateConsole('approvals', approvalId ?? null);
+                    }}
+                    onNavigatePath={handleInternalPath}
+                    onApprovalDecided={() => {
+                      setApprovalSignal((n) => n + 1);
+                      void refreshPendingCount();
+                    }}
+                  />
+                </Suspense>
               </section>
             )}
 
@@ -953,11 +1010,14 @@ function OwnerApp({
                 data-pane-entering={enteringTab === 'memory' ? 'true' : undefined}
                 className={`page-pane ${tab === 'memory' ? 'page-pane-active' : 'page-pane-inactive'}`}
               >
-                <MemoryProseView
-                  isActive={tab === 'memory'}
-                  onBackHome={() => navigateTab('home')}
-                  onOpenVaultRawFiles={() => navigateConsole('vault')}
-                />
+                <Suspense fallback={null}>
+                  <MemoryProseView
+                    isActive={tab === 'memory'}
+                    onBackHome={handleBackNavigation}
+                    hideBackButtonOnMobile
+                    onOpenVaultRawFiles={() => navigateConsole('vault')}
+                  />
+                </Suspense>
               </section>
             )}
 
@@ -969,34 +1029,37 @@ function OwnerApp({
                 data-pane-entering={enteringTab === 'console' ? 'true' : undefined}
                 className={`page-pane ${tab === 'console' ? 'page-pane-active' : 'page-pane-inactive'}`}
               >
-                <ConsoleScreenView
-                  isActive={tab === 'console'}
-                  section={consoleSection}
-                  onSectionChange={handleConsoleSectionChange}
-                  activeTheme={activeTheme}
-                  subscribeWs={subscribe}
-                  sendWs={send}
-                  opsFocusAnchor={opsAnchorReq.anchor}
-                  opsFocusAnchorNonce={opsAnchorReq.nonce}
-                  backupSignal={backupSignal}
-                  approvalSignal={approvalSignal}
-                  historyApprovalId={historyApprovalId}
-                  onApprovalsChanged={() => void refreshPendingCount()}
-                  vaultFocusFilePath={vaultFileReq.path}
-                  vaultFocusFileNonce={vaultFileReq.nonce}
-                  onBackupChanged={() => setBackupSignal((n) => n + 1)}
-                  settingsSection={settingsSection}
-                  onSettingsSectionChange={handleSettingsSectionChange}
-                  petBgId={petBgId}
-                  onPetBgChange={handlePetBgChange}
-                  onMissingPetBg={handleMissingPetBackground}
-                  opsBgMode={opsBgMode}
-                  onOpsBgModeChange={handleOpsBgModeChange}
-                  defaultPersona={petBgSignals.defaultPersona}
-                  onDefaultPersonaChange={petBgSignals.setDefaultPersona}
-                  petStateBgMode={petBgSignals.petStateBgMode}
-                  onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
-                />
+                <Suspense fallback={null}>
+                  <ConsoleScreenView
+                    isActive={tab === 'console'}
+                    section={consoleSection}
+                    onSectionChange={handleConsoleSectionChange}
+                    onBack={handleBackNavigation}
+                    activeTheme={activeTheme}
+                    subscribeWs={subscribe}
+                    sendWs={send}
+                    opsFocusAnchor={opsAnchorReq.anchor}
+                    opsFocusAnchorNonce={opsAnchorReq.nonce}
+                    backupSignal={backupSignal}
+                    approvalSignal={approvalSignal}
+                    historyApprovalId={historyApprovalId}
+                    onApprovalsChanged={() => void refreshPendingCount()}
+                    vaultFocusFilePath={vaultFileReq.path}
+                    vaultFocusFileNonce={vaultFileReq.nonce}
+                    onBackupChanged={() => setBackupSignal((n) => n + 1)}
+                    settingsSection={settingsSection}
+                    onSettingsSectionChange={handleSettingsSectionChange}
+                    petBgId={petBgId}
+                    onPetBgChange={handlePetBgChange}
+                    onMissingPetBg={handleMissingPetBackground}
+                    opsBgMode={opsBgMode}
+                    onOpsBgModeChange={handleOpsBgModeChange}
+                    defaultPersona={petBgSignals.defaultPersona}
+                    onDefaultPersonaChange={petBgSignals.setDefaultPersona}
+                    petStateBgMode={petBgSignals.petStateBgMode}
+                    onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
+                  />
+                </Suspense>
               </section>
             )}
           </div>

@@ -18,6 +18,21 @@ agent.yourdomain.com {
     # Serve pre-built Vite static bundle (zero Node SSR overhead on 2C4G VPS)
     handle {
         root * /opt/my-agent/www
+
+        # Content-hashed Vite JS/CSS chunks: immutable 1-year cache
+        @hashed_assets path /assets/*
+        header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+
+        # Static brand images, fonts, login scene & ambient media: 30-day cache with SWR
+        @static_media path /brand/* /login-scene-v9/* /backgrounds/* /fonts/* /*.png /*.svg /*.webp
+        header @static_media Cache-Control "public, max-age=2592000, stale-while-revalidate=86400"
+
+        # SPA HTML entry always revalidates so new hashed asset manifests take effect immediately
+        @html_entry {
+            not path /assets/* /brand/* /login-scene-v9/* /backgrounds/* /fonts/* /*.png /*.svg /*.webp
+        }
+        header @html_entry Cache-Control "no-cache"
+
         try_files {path} /index.html
         file_server
     }

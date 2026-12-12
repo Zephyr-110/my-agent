@@ -303,11 +303,12 @@ export function LoginVideoDeck({
         <video
           ref={ambientARef}
           src={LOGIN_ASSET_URLS.ambientLoopVideo}
+          poster={LOGIN_ASSET_URLS.poster16x9}
           muted
           playsInline
           autoPlay
           loop={isSingleLoopMode}
-          preload="auto"
+          preload="metadata"
           data-login-video="ambient-a"
           onPlaying={() => {
             setAutoplayBlocked(false);
@@ -320,9 +321,10 @@ export function LoginVideoDeck({
           <video
             ref={ambientBRef}
             src={LOGIN_ASSET_URLS.ambientLoopVideo}
+            poster={LOGIN_ASSET_URLS.poster16x9}
             muted
             playsInline
-            preload="auto"
+            preload="metadata"
             data-login-video="ambient-b"
             onPlaying={() => {
               setAutoplayBlocked(false);
@@ -336,9 +338,10 @@ export function LoginVideoDeck({
       <video
         ref={turnVideoRef}
         src={LOGIN_ASSET_URLS.turnSegmentVideo}
+        poster={LOGIN_ASSET_URLS.poster16x9}
         muted
         playsInline
-        preload={isSingleLoopMode ? 'metadata' : 'auto'}
+        preload={phase === 'turn' || phase === 'zoom' ? 'auto' : 'none'}
         data-login-video="turn"
         data-turn-visible={turnVisible ? 'true' : 'false'}
         onLoadedData={() => {

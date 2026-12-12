@@ -166,21 +166,31 @@ export function LoginGate({
     };
   }, [exiting]);
 
-  // Preload crisp 2560x1440 layered assets in background for stutter-free video -> static crossfade
+  // Preload crisp 2560x1440 layered assets lazily so initial poster + entry CTA paint uncontested
   useEffect(() => {
-    if (isStaticMode) return;
+    if (isStaticMode || layersReady) return;
     let cancelled = false;
-    Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
-      .then(() => {
-        if (!cancelled) setLayersReady(true);
-      })
-      .catch(() => {
-        // Poster remains underneath even if an optional layer fails
-      });
+    const startPreload = () => {
+      void Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
+        .then(() => {
+          if (!cancelled) setLayersReady(true);
+        })
+        .catch(() => {
+          // Poster remains underneath even if an optional layer fails
+        });
+    };
+    if (effectivePhase !== 'ambient') {
+      startPreload();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(startPreload, 1200);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [isStaticMode]);
+  }, [effectivePhase, isStaticMode, layersReady]);
 
   const finishAuthSuccess = useCallback((role: AccountRole) => {
     clearTimers();
@@ -329,6 +339,60 @@ export function LoginGate({
           />
         </div>
       </div>
+
+      {/* Subtle standby prompt mapped onto the exact slanted CRT screen homography plane */}
+      {!isStaticMode && !isCloseupEndpointMode && (
+        <div
+          ref={rig.crtIdleHintRef}
+          aria-hidden="true"
+          data-login-crt-idle-hint="true"
+          data-visible={canClickScreen ? 'true' : 'false'}
+          className="login-crt-idle-plane"
+        >
+          <div className="login-crt-idle-prompt">
+            <span className="login-crt-idle-line">&gt; CLICK SCREEN</span>
+            <span className="login-crt-idle-sub">
+              PRESS ANY KEY
+              <span className="login-crt-idle-cursor" />
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop/landscape top-right translucent ghost entry button (never overlaps photo/characters) */}
+      {canClickScreen && !isCloseupEndpointMode && !authSucceeded && !isPortraitMobile && (
+        <button
+          type="button"
+          data-login-ghost-enter="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerEnterLogin();
+          }}
+          className="login-ghost-enter-btn"
+        >
+          <span className="login-ghost-enter-primary">进入终端</span>
+          <span aria-hidden="true" className="login-ghost-enter-sep">·</span>
+          <span className="login-ghost-enter-sub">登录 / 邀请注册</span>
+        </button>
+      )}
+
+      {/* Portrait mobile bottom safe-area explicit primary entry CTA */}
+      {canClickScreen && !isCloseupEndpointMode && !authSucceeded && isPortraitMobile && (
+        <div className="login-mobile-enter-dock">
+          <button
+            type="button"
+            data-login-mobile-enter="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerEnterLogin();
+            }}
+            className="login-mobile-enter-btn"
+          >
+            <span>进入登录</span>
+            <span aria-hidden="true" className="login-mobile-enter-arrow">→</span>
+          </button>
+        </div>
+      )}
 
       {/* Perspective-mapped fullscreen terminal plane (matrix3d homography -> identity at p=1) */}
       <div

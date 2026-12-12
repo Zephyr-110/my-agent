@@ -201,18 +201,20 @@ export function buildCanonicalPath(input: {
   }
 }
 
-export function syncBrowserPath(nextPath: string, mode: 'replace' | 'push' = 'replace'): void {
-  if (typeof window === 'undefined') return;
-  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+export function syncBrowserPath(nextPath: string, mode: 'replace' | 'push' = 'replace'): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return false;
   const current = window.location.pathname + window.location.search + window.location.hash;
-  if (current === nextPath) return;
+  if (current === nextPath) return false;
   try {
     if (mode === 'push') {
       window.history.pushState(null, '', nextPath);
     } else {
       window.history.replaceState(null, '', nextPath);
     }
+    return true;
   } catch {
     // Ignore history restrictions in embedded WebViews
+    return false;
   }
 }

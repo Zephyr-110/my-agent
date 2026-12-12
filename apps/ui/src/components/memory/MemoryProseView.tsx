@@ -15,6 +15,8 @@ interface MemoryProseViewProps {
   onBackHome: () => void;
   onOpenVaultRawFiles?: () => void;
   showRawVaultButton?: boolean;
+  showBackButton?: boolean;
+  hideBackButtonOnMobile?: boolean;
 }
 
 /**
@@ -28,6 +30,8 @@ export function MemoryProseView({
   onBackHome,
   onOpenVaultRawFiles,
   showRawVaultButton = true,
+  showBackButton = true,
+  hideBackButtonOnMobile = false,
 }: MemoryProseViewProps) {
   const [snapshot, setSnapshot] = useState<MemoryProseSnapshotDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -97,28 +101,35 @@ export function MemoryProseView({
         className="max-w-2xl mx-auto space-y-5 min-w-0"
       >
         {/* Quiet Top Action Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>回到家</span>
-          </button>
+        {(showBackButton || (showRawVaultButton && onOpenVaultRawFiles)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {showBackButton ? (
+              <button
+                type="button"
+                data-memory-back="true"
+                onClick={onBackHome}
+                className={`${hideBackButtonOnMobile ? 'hidden md:inline-flex' : 'inline-flex'} btn-secondary h-9 px-3 text-xs items-center gap-1.5 cursor-pointer`}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>返回</span>
+              </button>
+            ) : (
+              <span />
+            )}
 
-          {showRawVaultButton && onOpenVaultRawFiles && (
-            <button
-              type="button"
-              data-open-raw-vault="true"
-              onClick={onOpenVaultRawFiles}
-              className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-              <span>查看原始记忆</span>
-            </button>
-          )}
-        </div>
+            {showRawVaultButton && onOpenVaultRawFiles && (
+              <button
+                type="button"
+                data-open-raw-vault="true"
+                onClick={onOpenVaultRawFiles}
+                className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <span>查看原始记忆</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Read-Only Prose Reading Surface */}
         <article className="muse-card p-5 md:p-7 space-y-5 min-w-0">

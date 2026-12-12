@@ -35,6 +35,7 @@ export function useLoginCameraRig({
   const kukuLayerRef = useRef<HTMLImageElement>(null);
   const screenGlowRef = useRef<HTMLDivElement>(null);
   const brandLogoRef = useRef<HTMLDivElement>(null);
+  const crtIdleHintRef = useRef<HTMLDivElement>(null);
   const terminalPlaneRef = useRef<HTMLDivElement>(null);
   const vignetteRef = useRef<HTMLDivElement>(null);
 
@@ -77,6 +78,9 @@ export function useLoginCameraRig({
     if (brandLogoRef.current) {
       brandLogoRef.current.style.opacity = '0';
     }
+    if (crtIdleHintRef.current) {
+      crtIdleHintRef.current.style.opacity = '0';
+    }
     if (terminalPlaneRef.current) {
       terminalPlaneRef.current.style.transform = 'none';
       terminalPlaneRef.current.style.opacity = frame.terminalOpacity.toFixed(3);
@@ -109,6 +113,9 @@ export function useLoginCameraRig({
         if (brandLogoRef.current) {
           brandLogoRef.current.style.opacity = '0';
         }
+        if (crtIdleHintRef.current) {
+          crtIdleHintRef.current.style.opacity = '0';
+        }
         if (terminalPlaneRef.current) {
           terminalPlaneRef.current.style.transform = 'none';
           terminalPlaneRef.current.style.opacity = '1';
@@ -140,6 +147,14 @@ export function useLoginCameraRig({
 
       if (brandLogoRef.current) {
         brandLogoRef.current.style.opacity = frame.brandLogoOpacity.toFixed(3);
+      }
+
+      if (crtIdleHintRef.current) {
+        crtIdleHintRef.current.style.transform = frame.terminalIsIdentity
+          ? 'none'
+          : formatMatrix3d(frame.terminalMatrix3d);
+        const hintOpacity = frame.easedP <= 0.0005 ? 1 : Math.max(0, 1 - frame.easedP / 0.14);
+        crtIdleHintRef.current.style.opacity = hintOpacity.toFixed(3);
       }
 
       if (terminalPlaneRef.current) {
@@ -275,6 +290,7 @@ export function useLoginCameraRig({
     kukuLayerRef,
     screenGlowRef,
     brandLogoRef,
+    crtIdleHintRef,
     terminalPlaneRef,
     vignetteRef,
     progressRef,

@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useReducer, useState } from 'react';
-import { BookOpen, CalendarClock, LogOut, Menu, MessageSquare, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { ArrowLeft, BookOpen, CalendarClock, LogOut, Menu, MessageSquare, Sparkles, X } from 'lucide-react';
 import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { api } from '../../lib/api';
+import {
+  decideBackNavigation,
+  INITIAL_HISTORY_DEPTH,
+  parseTenantViewFromHistoryState,
+  recordHistoryPop,
+  recordHistoryPush,
+  type TenantView,
+} from '../../lib/navigationHistory';
 import { PET_STATE_LABELS, SLEEP_IDLE_THRESHOLD_MS } from '../../lib/petState';
 import type { PetProfile } from '../../lib/tenant';
 import { deriveAvatarState, deriveSessionTurnAvatarState, INITIAL_TURN_MACHINE_STATE, reduceTurnState } from '../../lib/turnStateMachine';
@@ -26,7 +34,9 @@ export function TenantChat({
 }) {
   const { connected, subscribe } = connection;
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'chat' | 'schedules' | 'memory' | 'profile'>('chat');
+  const [activeView, setActiveView] = useState<TenantView>('chat');
+  const activeViewRef = useRef<TenantView>('chat');
+  const historyDepthRef = useRef(INITIAL_HISTORY_DEPTH);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeId, setActiveId] = useState('');
   const [turn, dispatch] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
@@ -82,6 +92,51 @@ export function TenantChat({
     dispatch({ type: 'session_task_synced', task, sessionId });
   }, []);
 
+  useEffect(() => {
+    activeViewRef.current = activeView;
+  }, [activeView]);
+
+  // Intercept browser/hardware Back on tenant subviews so phone Back returns to chat first
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      historyDepthRef.current = recordHistoryPop(historyDepthRef.current);
+      setActiveView(parseTenantViewFromHistoryState(event.state));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateView = useCallback((nextView: TenantView) => {
+    setSidebarOpen(false);
+    const currentView = activeViewRef.current;
+    if (nextView === currentView) return;
+
+    if (nextView === 'chat') {
+      if (decideBackNavigation(historyDepthRef.current) === 'history-back') {
+        window.history.back();
+        return;
+      }
+      setActiveView('chat');
+      return;
+    }
+
+    try {
+      if (currentView === 'chat') {
+        window.history.pushState({ tenantView: nextView }, '', window.location.href);
+        historyDepthRef.current = recordHistoryPush(historyDepthRef.current);
+      } else {
+        window.history.replaceState({ tenantView: nextView }, '', window.location.href);
+      }
+    } catch {
+      // Ignore history restrictions in embedded WebViews
+    }
+    setActiveView(nextView);
+  }, []);
+
+  const handleBackToChat = useCallback(() => {
+    navigateView('chat');
+  }, [navigateView]);
+
   return (
     <div data-theme="pet" className="app-shell-viewport relative flex overflow-hidden muse-canvas-glow text-[var(--text-primary)]">
       <RootSceneStage
@@ -105,10 +160,7 @@ export function TenantChat({
         <nav aria-label="宠物功能" className="mt-6 space-y-1">
           <button
             type="button"
-            onClick={() => {
-              setActiveView('chat');
-              setSidebarOpen(false);
-            }}
+            onClick={() => navigateView('chat')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'chat'
                 ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
@@ -120,10 +172,7 @@ export function TenantChat({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveView('schedules');
-              setSidebarOpen(false);
-            }}
+            onClick={() => navigateView('schedules')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'schedules'
                 ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
@@ -135,10 +184,7 @@ export function TenantChat({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveView('memory');
-              setSidebarOpen(false);
-            }}
+            onClick={() => navigateView('memory')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'memory'
                 ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
@@ -150,10 +196,7 @@ export function TenantChat({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveView('profile');
-              setSidebarOpen(false);
-            }}
+            onClick={() => navigateView('profile')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'profile'
                 ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
@@ -168,7 +211,19 @@ export function TenantChat({
       </aside>
       <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col" data-surface="chat">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-header)] px-3 backdrop-blur-md md:h-13 md:px-6">
-          <button type="button" className="btn-icon h-9 w-9 md:hidden!" onClick={() => setSidebarOpen(true)} aria-label="打开账号侧栏" aria-controls="pet-account-sidebar" aria-expanded={sidebarOpen}><Menu className="h-4 w-4" /></button>
+          {activeView !== 'chat' ? (
+            <button
+              type="button"
+              data-tenant-back="true"
+              onClick={handleBackToChat}
+              className="btn-secondary h-9 md:h-8 px-2.5 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>返回对话</span>
+            </button>
+          ) : (
+            <button type="button" className="btn-icon h-9 w-9 md:hidden!" onClick={() => setSidebarOpen(true)} aria-label="打开账号侧栏" aria-controls="pet-account-sidebar" aria-expanded={sidebarOpen}><Menu className="h-4 w-4" /></button>
+          )}
           <PetAvatar name={profile.name} state={petState} variant="badge" size="xs" />
           <h1 className="pet-display-title min-w-0 truncate font-bold">{profile.name}</h1>
           <span className="ml-auto shrink-0 text-xs text-[var(--text-secondary)]">{connected ? PET_STATE_LABELS[petState] : '正在重连…'}</span>
@@ -194,7 +249,8 @@ export function TenantChat({
           <div className="min-h-0 flex-1 overflow-hidden">
             <MemoryProseView
               isActive
-              onBackHome={() => setActiveView('chat')}
+              onBackHome={handleBackToChat}
+              showBackButton={false}
               showRawVaultButton={false}
             />
           </div>

@@ -1,6 +1,8 @@
+import { lazy, Suspense } from 'react';
 import {
   Activity,
   Archive,
+  ArrowLeft,
   BookOpen,
   History,
   Monitor,
@@ -18,16 +20,24 @@ import type {
 } from '../../lib/routes';
 import type { AppTheme } from '../../lib/theme';
 import type { WsSubscribeFn } from '../../lib/ws';
-import { ApprovalsView } from '../ApprovalsView';
-import { OpsView } from '../OpsView';
 import { SegmentedTabs, type SegmentedTabItem } from '../PageHeader';
-import { SettingsView } from '../SettingsView';
-import { VaultPetView } from '../VaultPetView';
+
+const ApprovalsView = lazy(() =>
+  import('../ApprovalsView').then((m) => ({ default: m.ApprovalsView }))
+);
+const OpsView = lazy(() => import('../OpsView').then((m) => ({ default: m.OpsView })));
+const SettingsView = lazy(() =>
+  import('../SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const VaultPetView = lazy(() =>
+  import('../VaultPetView').then((m) => ({ default: m.VaultPetView }))
+);
 
 interface ConsoleScreenViewProps {
   isActive: boolean;
   section: ConsoleSection;
   onSectionChange: (section: ConsoleSection) => void;
+  onBack: () => void;
   activeTheme: AppTheme;
   subscribeWs: WsSubscribeFn;
   sendWs: (msg: WsClientMessage) => void;
@@ -78,6 +88,7 @@ export function ConsoleScreenView({
   isActive,
   section,
   onSectionChange,
+  onBack,
   activeTheme,
   subscribeWs,
   sendWs,
@@ -113,7 +124,18 @@ export function ConsoleScreenView({
       {/* Compact Console Section Switcher Bar */}
       <div className="shrink-0 px-3 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0">
-          <span className="h-7 w-7 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--primary)] inline-flex items-center justify-center shrink-0">
+          <button
+            type="button"
+            data-console-back="true"
+            onClick={onBack}
+            aria-label="返回"
+            title="返回上一页"
+            className="hidden md:inline-flex btn-secondary h-8 px-2.5 text-xs items-center gap-1 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回</span>
+          </button>
+          <span className="md:hidden h-7 w-7 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--primary)] inline-flex items-center justify-center shrink-0">
             <Monitor className="h-3.5 w-3.5" />
           </span>
           <div className="flex items-baseline gap-1.5 min-w-0">
@@ -138,6 +160,7 @@ export function ConsoleScreenView({
 
       {/* Housed Existing Views (mounted verbatim without modifying internals) */}
       <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+        <Suspense fallback={null}>
         {section === 'ops' && (
           <div data-ops-short-scrim="true" className="h-full min-w-0 overflow-hidden">
             <OpsView
@@ -197,6 +220,7 @@ export function ConsoleScreenView({
             />
           </div>
         )}
+        </Suspense>
       </div>
     </div>
   );

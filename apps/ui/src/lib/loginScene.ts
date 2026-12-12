@@ -63,6 +63,7 @@ export const PORTRAIT_HIT_QUAD_16X9: Quad2D = {
  */
 export const PORTRAIT_VIDEO_SUBJECT_SPAN = 0.62;
 export const PORTRAIT_VIDEO_ANCHOR_X = 0.84;
+export const LANDSCAPE_CROP_ANCHOR_X = 0.72;
 export const PORTRAIT_MEDIA_OBJECT_POSITION = '84% 100%';
 export const LANDSCAPE_MEDIA_OBJECT_POSITION = '50% 50%';
 
@@ -85,10 +86,10 @@ export const FRAMED_PHOTO_CLIP_QUAD: Quad2D = {
 };
 
 export const LOGIN_BRAND_URLS = {
-  lockup: '/brand/coco-logo-lockup.png',
-  icon: '/brand/coco-logo-icon.png',
+  lockup: '/brand/coco-logo-lockup.webp',
+  icon: '/brand/coco-logo-icon.webp',
   favicon64: '/brand/favicon-64.png',
-  framedPhoto: '/brand/framed-photo.png',
+  framedPhoto: '/brand/framed-photo.webp',
 } as const;
 
 export function computeQuadCenter(quad: Quad2D): Point2D {
@@ -194,7 +195,7 @@ export function computeStageLayout(
   const stageHeight = stageWidth / ratio;
   const stageLeft = isPortrait
     ? (vw - stageWidth) * PORTRAIT_VIDEO_ANCHOR_X
-    : (vw - stageWidth) / 2;
+    : (vw - stageWidth) * LANDSCAPE_CROP_ANCHOR_X;
   const stageTop = isPortrait ? vh - stageHeight : (vh - stageHeight) / 2;
   const mediaObjectPosition = isPortrait
     ? PORTRAIT_MEDIA_OBJECT_POSITION
@@ -289,7 +290,7 @@ export interface WallPhotoLayout {
   visible: boolean;
 }
 
-export type WallGalleryArrangement = 'left-wall-stack' | 'upper-left-row' | 'portrait-pair';
+export type WallGalleryArrangement = 'split-wall' | 'logo-only' | 'portrait-pair';
 
 export interface WallGalleryLayout {
   arrangement: WallGalleryArrangement;
@@ -298,14 +299,15 @@ export interface WallGalleryLayout {
 }
 
 /**
- * Places the Coco brand lockup and the framed Kuku+Koukou photo together on the left wall
- * inside `.login-stage-canvas` so both zoom & fade in lockstep with the room scene:
- * - Standard desktop landscape: stacked gallery on the left wall directly above the sofa
- *   and cleanly left of the desk lamp (never centered, never overlapping sofa/lamp/CRT).
- * - Narrow/short landscape (e.g. 4:3 or landscape mobile): upper-left lockup with framed photo
- *   beside it on the upper empty wall above the lamp & monitor.
+ * Places the Coco brand lockup and the framed Kuku+Koukou photo inside `.login-stage-canvas`
+ * so both zoom & fade in lockstep with the room scene without crowding:
+ * - Standard/wide desktop landscape (`aspect >= 1.45` & `vh >= 560`): Coco lockup alone on the
+ *   upper-left wall with generous breathing margins; framed photo moved to the upper-right dark
+ *   wall cleanly below the top-right ghost entry button and well above Koukou.
+ * - Narrow/short landscape (e.g. 4:3 `1024x768` or landscape mobile): left-top Coco lockup only;
+ *   framed photo hides cleanly so nothing competes with the narrow wall or characters.
  * - Portrait mobile (375x667 / 390x844 / 430x932): lockup anchored to upper-left empty wall,
- *   paired with a scaled framed photo to its right/lower-right above the lamp & characters.
+ *   paired with a scaled framed photo on the upper-right wall above lamp & characters.
  */
 export function computeWallGalleryLayout(layout: StageCameraLayout): WallGalleryLayout {
   const vw = layout.viewportWidth;
@@ -321,21 +323,21 @@ export function computeWallGalleryLayout(layout: StageCameraLayout): WallGallery
     const portraitVisTop = -layout.stageTop;
     const upperWallSafeBottom = sh * 0.35;
     const availWallH = Math.max(96, upperWallSafeBottom - portraitVisTop);
-    const padX = Math.max(16, vw * 0.048);
+    const padX = Math.max(20, vw * 0.055);
 
-    const logoW = Math.max(132, Math.min(vw * 0.44, 184));
+    const logoW = Math.max(132, Math.min(vw * 0.42, 180));
     const logoH = logoW / BRAND_LOCKUP_ASPECT;
     const logoLeft = visLeft + padX;
     const logoTop = portraitVisTop + Math.max(36, Math.min(132, availWallH * 0.22));
 
-    const gap = Math.max(14, vw * 0.04);
+    const gap = Math.max(16, vw * 0.045);
     const maxPhotoW = visRight - padX - (logoLeft + logoW + gap);
-    const photoW = Math.max(0, Math.min(maxPhotoW, vw * 0.34, 146));
+    const photoW = Math.max(0, Math.min(maxPhotoW, vw * 0.33, 144));
     const photoH = photoW / FRAMED_PHOTO_ASPECT;
-    const photoTop = Math.min(logoTop + logoH * 0.28, upperWallSafeBottom - photoH - 16);
+    const photoTop = Math.min(logoTop + logoH * 0.24, upperWallSafeBottom - photoH - 16);
     const photoLeft = visRight - padX - photoW;
     const photoVisible =
-      photoW >= 88 && photoTop >= portraitVisTop + 8 && photoTop + photoH <= upperWallSafeBottom;
+      photoW >= 86 && photoTop >= portraitVisTop + 8 && photoTop + photoH <= upperWallSafeBottom;
 
     return {
       arrangement: 'portrait-pair',
@@ -358,81 +360,35 @@ export function computeWallGalleryLayout(layout: StageCameraLayout): WallGallery
     };
   }
 
-  const marginX = Math.max(18, Math.min(48, vw * 0.032));
-  const lampSafeRight = sw * 0.252;
-  const sofaSafeBottom = sh * 0.515;
+  const aspect = vw / Math.max(1, vh);
+  const padX = Math.max(28, Math.min(64, vw * 0.04));
+  const padY = Math.max(24, Math.min(54, vh * 0.052));
   const upperWallSafeBottom = sh * 0.365;
+  const maxLogoH = Math.max(44, (upperWallSafeBottom - visTop - padY) * 0.82);
 
-  const leftWallMinX = visLeft + marginX;
-  const leftWallMaxX = lampSafeRight - Math.max(12, sw * 0.01);
-  const leftWallW = leftWallMaxX - leftWallMinX;
-  const leftWallTopMin = visTop + Math.max(18, Math.min(48, vh * 0.055));
-  const leftWallH = sofaSafeBottom - leftWallTopMin;
-
-  if (leftWallW >= 185 && leftWallH >= 200) {
-    const centerX = leftWallMinX + leftWallW * 0.5;
-    const logoW = Math.max(150, Math.min(leftWallW * 0.96, vw * 0.22, 340));
-    const logoH = logoW / BRAND_LOCKUP_ASPECT;
-    const gap = Math.max(14, Math.min(26, leftWallH * 0.065));
-    const availPhotoH = Math.max(0, leftWallH - logoH - gap);
-
-    const photoW = Math.max(
-      0,
-      Math.min(leftWallW * 0.84, availPhotoH * FRAMED_PHOTO_ASPECT, vw * 0.175, 290)
-    );
-    const photoH = photoW / FRAMED_PHOTO_ASPECT;
-    const groupH = logoH + gap + photoH;
-
-    const logoTop = leftWallTopMin + Math.max(0, (leftWallH - groupH) * 0.42);
-    const logoLeft = centerX - logoW / 2;
-    const photoTop = logoTop + logoH + gap;
-    const photoLeft = centerX - photoW / 2;
-    const photoVisible = photoW >= 100 && photoTop + photoH <= sofaSafeBottom;
-
-    return {
-      arrangement: 'left-wall-stack',
-      logo: {
-        left: logoLeft,
-        centerX,
-        top: logoTop,
-        width: logoW,
-        height: logoH,
-      },
-      photo: {
-        left: photoLeft,
-        centerX,
-        top: photoTop,
-        width: photoW,
-        height: photoH,
-        rotateDeg: 1.2,
-        visible: photoVisible,
-      },
-    };
-  }
-
-  // Narrow or short landscape: keep logo in upper-left wall, pair framed photo to its right above lamp/CRT
-  const availUpperH = Math.max(56, upperWallSafeBottom - visTop);
-  const topPad = Math.max(14, Math.min(28, availUpperH * 0.16));
-  const maxLogoH = Math.max(42, (availUpperH - topPad - 10) * 0.72);
-  const logoW = Math.max(128, Math.min(vw * 0.26, 260, maxLogoH * BRAND_LOCKUP_ASPECT));
+  const logoW = Math.max(136, Math.min(vw * 0.21, 268, maxLogoH * BRAND_LOCKUP_ASPECT));
   const logoH = logoW / BRAND_LOCKUP_ASPECT;
-  const logoLeft = visLeft + marginX;
-  const logoTop = visTop + topPad;
+  const logoLeft = visLeft + padX;
+  const logoTop = visTop + padY;
 
-  const gap = Math.max(16, vw * 0.025);
-  const maxPhotoH = Math.max(0, availUpperH - topPad - 10);
-  const photoW = Math.max(0, Math.min(vw * 0.16, 190, maxPhotoH * FRAMED_PHOTO_ASPECT));
+  // Move framed photo to the upper-right dark wall below the top-right ghost entry button,
+  // hiding it completely when the viewport aspect ratio is narrow or height is short.
+  const entryButtonClearTop = visTop + Math.max(84, vh * 0.115);
+  const rightWallSafeBottom = sh * 0.53;
+  const availRightH = Math.max(0, rightWallSafeBottom - entryButtonClearTop);
+  const photoW = Math.max(0, Math.min(vw * 0.155, 232, availRightH * FRAMED_PHOTO_ASPECT));
   const photoH = photoW / FRAMED_PHOTO_ASPECT;
-  const photoLeft = logoLeft + logoW + gap;
-  const photoTop = Math.min(logoTop + 4, upperWallSafeBottom - photoH - 8);
+  const photoLeft = visRight - padX - photoW;
+  const photoTop = entryButtonClearTop + Math.max(0, (availRightH - photoH) * 0.22);
   const photoVisible =
-    photoW >= 84 &&
-    photoLeft + photoW <= visLeft + vw * 0.62 &&
-    photoTop >= visTop + 6 &&
-    photoTop + photoH <= upperWallSafeBottom;
+    aspect >= 1.45 &&
+    vh >= 560 &&
+    photoW >= 108 &&
+    photoLeft >= Math.max(logoLeft + logoW + 36, sw * 0.62) &&
+    photoTop + photoH <= rightWallSafeBottom;
 
   return {
-    arrangement: 'upper-left-row',
+    arrangement: photoVisible ? 'split-wall' : 'logo-only',
     logo: {
       left: logoLeft,
       centerX: logoLeft + logoW / 2,
@@ -446,7 +402,7 @@ export function computeWallGalleryLayout(layout: StageCameraLayout): WallGallery
       top: photoTop,
       width: photoW,
       height: photoH,
-      rotateDeg: 1.4,
+      rotateDeg: -1.4,
       visible: photoVisible,
     },
   };
