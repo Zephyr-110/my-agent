@@ -31,6 +31,7 @@ import { useScrollEdgeFade } from '../lib/scrollMotion';
 import { ApiError } from '../lib/tenant';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
+import { OpsTasksPanel } from './ops/OpsTasksPanel';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { ScheduledTasksPanel } from './ScheduledTasksPanel';
 
@@ -556,6 +557,9 @@ export function OpsView({
             </div>
           )}
         </div>
+
+        {/* Collapsible Background Tasks Observability Panel */}
+        <OpsTasksPanel isActive={isActive} subscribeWs={subscribeWs} />
 
         </div>
 

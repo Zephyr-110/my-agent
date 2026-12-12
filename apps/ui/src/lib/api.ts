@@ -480,6 +480,16 @@ export const api = {
     return request(`/api/ops/audit-logs?limit=${limit}`);
   },
 
+  listOpsTasks(limit = 30): Promise<TaskDto[]> {
+    return request(`/api/ops/tasks?limit=${limit}`);
+  },
+
+  abortOpsTask(taskId: string): Promise<TaskDto> {
+    return request(`/api/ops/tasks/${encodeURIComponent(taskId)}/abort`, {
+      method: 'POST',
+    });
+  },
+
   getEtckeeperLog(limit = 15): Promise<EtckeeperCommit[]> {
     return request(`/api/ops/etckeeper/log?limit=${limit}`);
   },

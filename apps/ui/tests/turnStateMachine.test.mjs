@@ -110,3 +110,53 @@ test('resets back to idle cleanly after aborting active streaming, tool, or appr
   assert.equal(abortedFromApproval.activeTaskId, null);
   assert.equal(abortedFromApproval.turnHasUnresolvedApproval, false);
 });
+
+test('ignores subagent terminal/pause task.status on same parent session_id while main task is thinking, working, or streaming', () => {
+  const thinking = reduceTurnState(INITIAL_TURN_MACHINE_STATE, {
+    type: 'ws_event',
+    event: {
+      type: 'task.status',
+      payload: {
+        session_id: sessionId,
+        task_id: 'main-task',
+        status: 'RUNNING',
+        step: 0,
+        max_steps: 30,
+        summary: 'Thinking',
+      },
+    },
+  });
+  assert.equal(thinking.phase, 'thinking');
+  assert.equal(thinking.activeTaskId, 'main-task');
+
+  const working = taskStatus(thinking, 'RUNNING', 'main-task');
+  assert.equal(working.phase, 'working');
+  assert.equal(working.activeTaskId, 'main-task');
+
+  const streaming = reduceTurnState(working, {
+    type: 'ws_event',
+    event: {
+      type: 'chat.delta',
+      payload: { session_id: sessionId, task_id: 'main-task', delta_text: '主回复输出中…' },
+    },
+  });
+  assert.equal(streaming.phase, 'streaming');
+
+  for (const activeState of [thinking, working, streaming]) {
+    for (const subStatus of ['COMPLETED', 'FAILED', 'ABORTED', 'WAITING_CONTINUE', 'WAITING_APPROVAL']) {
+      const next = taskStatus(activeState, subStatus, 'subagent-task-99');
+      assert.equal(
+        next,
+        activeState,
+        `subagent ${subStatus} on same session_id must not disturb parent ${activeState.phase} state`
+      );
+      assert.equal(next.activeTaskId, 'main-task');
+    }
+  }
+
+  // Only the main task's own terminal status clears the active turn
+  const mainDone = taskStatus(working, 'COMPLETED', 'main-task');
+  assert.equal(mainDone.phase, 'idle');
+  assert.equal(mainDone.activeTaskId, null);
+  assert.equal(mainDone.lastFinishedTaskId, 'main-task');
+});

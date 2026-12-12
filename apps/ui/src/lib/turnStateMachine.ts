@@ -202,6 +202,10 @@ export function reduceTurnState(
         };
       }
 
+      // Never let another task's pause/terminal broadcast (e.g. subagent writeback on the same
+      // parent session_id) clear or hijack the currently active main task.
+      if (state.activeTaskId && state.activeTaskId !== task_id) return state;
+
       if (status === 'WAITING_APPROVAL') {
         return {
           ...state,
@@ -212,8 +216,6 @@ export function reduceTurnState(
           summaryText: '等待审批确认',
         };
       }
-
-      if (state.activeTaskId && state.activeTaskId !== task_id) return state;
 
       if (status === 'WAITING_CONTINUE') {
         return {
