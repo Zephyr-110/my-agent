@@ -4,25 +4,31 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  ChevronDown,
+  ChevronUp,
   Clock,
   HardDrive,
   Loader2,
   RefreshCw,
   RotateCcw,
+  Terminal,
   X,
 } from 'lucide-react';
 import type {
+  BackupManifest,
   BackupStatusDto,
   EtckeeperCommit,
+  OpsAuditLogDto,
   SysMetricsData,
   WsClientMessage,
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { describeBackupStatus } from '../lib/backupStatus';
-import { formatDateTime24 } from '../lib/formatDisplay';
+import { formatCommandWithTruncatedPaths, formatDateTime24 } from '../lib/formatDisplay';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
 import type { OpsAnchor } from '../lib/routes';
 import { useScrollEdgeFade } from '../lib/scrollMotion';
+import { ApiError } from '../lib/tenant';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -48,6 +54,12 @@ function formatClockTime(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function OpsView({
   isActive = true,
   focusAnchor = null,
@@ -65,7 +77,14 @@ export function OpsView({
   const [activeAnchor, setActiveAnchor] = useState<OpsViewTab>(focusAnchor ?? 'health');
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
+  const [auditLogs, setAuditLogs] = useState<OpsAuditLogDto[]>([]);
+  const [auditRefreshing, setAuditRefreshing] = useState(false);
   const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
+  const [manifestOpen, setManifestOpen] = useState(false);
+  const [manifestLoading, setManifestLoading] = useState(false);
+  const [manifest, setManifest] = useState<BackupManifest | null>(null);
+  const [manifestEmpty, setManifestEmpty] = useState(false);
+  const [manifestLoaded, setManifestLoaded] = useState(false);
   const [selectedCommit, setSelectedCommit] = useState('HEAD~1');
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
   const [submittingRollback, setSubmittingRollback] = useState(false);
@@ -78,14 +97,16 @@ export function OpsView({
     if (isInitial) setLoading(true);
     else setRefreshing(true);
     try {
-      const [m, commits, backup] = await Promise.all([
+      const [m, commits, backup, audits] = await Promise.all([
         api.getMetrics().catch(() => null),
         api.getEtckeeperLog(15).catch(() => null),
         api.getBackupStatus().catch(() => null),
+        api.listAuditLogs(50).catch(() => null),
       ]);
       setMetrics(m);
       if (commits) setEtcCommits(commits);
       if (backup) setBackupStatus(backup);
+      if (audits) setAuditLogs(audits);
       if (commits?.length) {
         setSelectedCommit((prev) =>
           commits.some((c) => c.hash === prev) ? prev : commits[0]!.hash
@@ -95,6 +116,50 @@ export function OpsView({
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  }, []);
+
+  const loadBackupManifest = useCallback(async () => {
+    setManifestLoading(true);
+    try {
+      const data = await api.getBackupManifest();
+      setManifest(data);
+      setManifestEmpty(!data);
+      setManifestLoaded(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setManifest(null);
+        setManifestEmpty(true);
+        setManifestLoaded(true);
+      } else {
+        setManifest(null);
+        setManifestEmpty(true);
+        setManifestLoaded(true);
+      }
+    } finally {
+      setManifestLoading(false);
+    }
+  }, []);
+
+  const handleToggleManifest = useCallback(() => {
+    setManifestOpen((prev) => {
+      const next = !prev;
+      if (next && !manifestLoaded && !manifestLoading) {
+        void loadBackupManifest();
+      }
+      return next;
+    });
+  }, [loadBackupManifest, manifestLoaded, manifestLoading]);
+
+  const handleRefreshAuditLogs = useCallback(async () => {
+    setAuditRefreshing(true);
+    try {
+      const audits = await api.listAuditLogs(50);
+      setAuditLogs(audits);
+    } catch {
+      // keep existing audit list on transient error
+    } finally {
+      setAuditRefreshing(false);
     }
   }, []);
 
@@ -356,40 +421,140 @@ export function OpsView({
         </section>
 
         <div className="space-y-2.5">
-        {/* Backup Status One-Line Summary (full 9a card lives in 记忆 → 备份与恢复) */}
-        <div className="muse-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <HardDrive
-              className={`h-4 w-4 shrink-0 ${
-                backupBadge.isAlert ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
-              }`}
-            />
-            <span className="text-xs font-semibold text-[var(--text-primary)]">
-              记忆与数据库备份
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
-            >
-              {backupBadge.dotClass && (
-                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
-              )}
-              {backupBadge.text}
-            </span>
-            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
-              最近成功：
-              {backupStatus?.last_success_at
-                ? formatDateTime24(backupStatus.last_success_at)
-                : '暂无成功记录'}
-            </span>
+        {/* Backup Status Summary & On-Demand Backup Manifest */}
+        <div className="muse-card px-4 py-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              <HardDrive
+                className={`h-4 w-4 shrink-0 ${
+                  backupBadge.isAlert ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
+                }`}
+              />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                记忆与数据库备份
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
+              >
+                {backupBadge.dotClass && (
+                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
+                )}
+                {backupBadge.text}
+              </span>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                最近成功：
+                {backupStatus?.last_success_at
+                  ? formatDateTime24(backupStatus.last_success_at)
+                  : '暂无成功记录'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                aria-expanded={manifestOpen}
+                onClick={handleToggleManifest}
+                className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>{manifestOpen ? '收起备份清单' : '查看备份清单'}</span>
+                {manifestOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onJumpVaultBackup}
+                className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <span>前往备份与恢复</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onJumpVaultBackup}
-            className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <span>前往备份与恢复</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+
+          {manifestOpen && (
+            <div className="border-t border-[var(--border)] pt-3 space-y-2.5 text-xs">
+              {manifestLoading ? (
+                <div className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>正在读取备份清单…</span>
+                </div>
+              ) : !manifest || manifestEmpty ? (
+                <p className="text-[var(--text-secondary)]">
+                  尚未生成备份清单，请先执行一次备份。
+                </p>
+              ) : (
+                <div className="space-y-2.5 font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span>备份时间：{formatDateTime24(manifest.created_at_ms)}</span>
+                      <span>数据库：{manifest.db_encrypted ? '已加密 (.enc)' : '未加密'}</span>
+                      <span>文件数：{manifest.files.length}</span>
+                      <span>总大小：{formatBytes(manifest.total_bytes)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={manifestLoading}
+                      onClick={() => void loadBackupManifest()}
+                      className="btn-secondary h-7 px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${manifestLoading ? 'animate-spin' : ''}`} />
+                      <span>刷新清单</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">记忆文件</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.memory_files}</div>
+                    </div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">技能文件</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.skill_files}</div>
+                    </div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">会话</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.sessions}</div>
+                    </div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">消息</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.messages}</div>
+                    </div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">任务</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.tasks}</div>
+                    </div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
+                      <div className="text-[10px] text-[var(--text-muted)]">审批</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.approvals}</div>
+                    </div>
+                  </div>
+
+                  {Array.isArray(manifest.tenants) && manifest.tenants.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        租户加密快照（{manifest.tenants.length} 个）
+                      </div>
+                      <div className="space-y-1">
+                        {manifest.tenants.map((tenant) => (
+                          <div
+                            key={tenant.user_id}
+                            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]"
+                          >
+                            <span className="text-[var(--text-primary)]">{tenant.user_id}</span>
+                            <span>
+                              {tenant.db_encrypted ? '已加密' : '未加密'} · 记忆 {tenant.counts.memory_files} · 会话 {tenant.counts.sessions} · 消息 {tenant.counts.messages}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         </div>
@@ -458,6 +623,70 @@ export function OpsView({
               >
                 去审批页确认
               </button>
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: 近期运维审计流水 */}
+        <section aria-label="近期运维审计流水" className="muse-card p-[var(--density-card-pad)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                <Terminal className="h-4 w-4 text-[var(--primary)]" />
+                <span>近期运维审计流水</span>
+                <span className="text-xs font-mono font-normal text-[var(--text-muted)] tabular-nums">
+                  {auditLogs.length} 条
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                记录通过 ops-hand 执行的 Shell 命令与 /etc 变更历史
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={auditRefreshing}
+              onClick={() => void handleRefreshAuditLogs()}
+              className="btn-secondary h-9 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${auditRefreshing ? 'animate-spin' : ''}`} />
+              <span>刷新流水</span>
+            </button>
+          </div>
+
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-[var(--text-secondary)] py-2">暂无运维审计记录</p>
+          ) : (
+            <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-control)] bg-[var(--bg-soft)] overflow-hidden">
+              {auditLogs.map((log) => {
+                const ok = log.exit_code === 0;
+                return (
+                  <div key={log.id} className="px-3 py-2.5 space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code className="font-mono text-[var(--text-primary)] break-all">
+                        {formatCommandWithTruncatedPaths(log.command, 56)}
+                      </code>
+                      <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[11px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
+                            ok
+                              ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]'
+                              : 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]'
+                          }`}
+                        >
+                          {ok ? '成功' : `退出 ${log.exit_code ?? '异常'}`}
+                        </span>
+                        {log.duration_ms !== null && (
+                          <span className="text-[var(--text-muted)]">{log.duration_ms}ms</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                      <span>{formatDateTime24(log.created_at)}</span>
+                      {log.approval_id && <span>审批：{log.approval_id}</span>}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

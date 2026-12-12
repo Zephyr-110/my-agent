@@ -13,19 +13,21 @@ import { formatDateTime24 } from '../../lib/formatDisplay';
 interface MemoryProseViewProps {
   isActive: boolean;
   onBackHome: () => void;
-  onOpenVaultRawFiles: () => void;
+  onOpenVaultRawFiles?: () => void;
+  showRawVaultButton?: boolean;
 }
 
 /**
  * Foreground Read-Only Memory Prose Page ("我对你的了解"):
  * - Consumes `GET /api/memory/prose` (generated during nightly dreaming or lazily on first visit)
  * - Strictly read-only: ZERO text inputs, ZERO edit/save UI, ZERO write-back to Vault
- * - Provides a direct pass-through button ("查看原始记忆") into Console -> Vault raw files
+ * - Optionally provides a pass-through button ("查看原始记忆") into Console -> Vault raw files
  */
 export function MemoryProseView({
   isActive,
   onBackHome,
   onOpenVaultRawFiles,
+  showRawVaultButton = true,
 }: MemoryProseViewProps) {
   const [snapshot, setSnapshot] = useState<MemoryProseSnapshotDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -105,15 +107,17 @@ export function MemoryProseView({
             <span>回到家</span>
           </button>
 
-          <button
-            type="button"
-            data-open-raw-vault="true"
-            onClick={onOpenVaultRawFiles}
-            className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <span>查看原始记忆</span>
-          </button>
+          {showRawVaultButton && onOpenVaultRawFiles && (
+            <button
+              type="button"
+              data-open-raw-vault="true"
+              onClick={onOpenVaultRawFiles}
+              className="btn-secondary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <span>查看原始记忆</span>
+            </button>
+          )}
         </div>
 
         {/* Read-Only Prose Reading Surface */}
@@ -188,13 +192,15 @@ export function MemoryProseView({
 
           <footer className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
             <span>本页由夜间整理自动生成，仅供阅读，不会反向修改 Vault 原始记忆文件。</span>
-            <button
-              type="button"
-              onClick={onOpenVaultRawFiles}
-              className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0"
-            >
-              前往后台查看原始文件 →
-            </button>
+            {showRawVaultButton && onOpenVaultRawFiles && (
+              <button
+                type="button"
+                onClick={onOpenVaultRawFiles}
+                className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer shrink-0"
+              >
+                前往后台查看原始文件 →
+              </button>
+            )}
           </footer>
         </article>
       </div>

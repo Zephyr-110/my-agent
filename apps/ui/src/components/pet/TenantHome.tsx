@@ -29,7 +29,16 @@ export function TenantHome({ connection, onLogout }: { connection: AgentConnecti
     document.title = profile ? `${profile.name} · Coco` : '领养猫咪 · Coco';
   }, [profile]);
 
-  if (profile) return <TenantChat connection={connection} profile={profile} onLogout={onLogout} />;
+  if (profile) {
+    return (
+      <TenantChat
+        connection={connection}
+        profile={profile}
+        onProfileUpdated={setProfile}
+        onLogout={onLogout}
+      />
+    );
+  }
 
   return (
     <div data-theme="pet" className="app-shell-viewport relative flex flex-col overflow-y-auto muse-canvas-glow text-[var(--text-primary)]">

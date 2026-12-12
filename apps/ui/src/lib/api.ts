@@ -14,21 +14,17 @@ import type {
   MemoryProseSnapshotDto,
   MessageDto,
   OpsAuditLogDto,
-  OpsDailyNoteResultDto,
   OpsScheduledTaskCreate,
   OpsScheduledTaskUpdate,
   PetDraftReviewDto,
   PetDraftReviewStatus,
   PetScheduledTaskCreate,
   PetScheduledTaskUpdate,
-  PetSnippetDto,
   ScheduledTaskDto,
   ScheduledTaskPersona,
   SessionDto,
   SessionKind,
   SkillMeta,
-  SocialPlatform,
-  SocialPostDto,
   SysMetricsData,
   TaskDto,
   UiAppearanceSettingsDto,
@@ -64,11 +60,6 @@ export interface AuthSessionMeta {
   last_used_at: number;
   expires_at: number;
   is_current: boolean;
-}
-
-export interface SocialAdapterStatusDto {
-  x: { mode: 'oauth2' | 'oauth1' | 'simulated'; configured: boolean; can_read_mentions: boolean };
-  douyin: { mode: 'cli' | 'simulated'; configured: boolean; cli_bin: string; busy: boolean };
 }
 
 const TOKEN_STORAGE_KEY = 'my_agent_session_token';
@@ -589,42 +580,11 @@ export const api = {
     });
   },
 
-  recordOpsDailyNote(body: {
-    content: string;
-    sensitivity?: 'auto' | 'public_ok' | 'private';
-    share_to_pet?: boolean;
-  }): Promise<OpsDailyNoteResultDto> {
-    return request('/api/ops/daily-notes', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  },
-
   async listOpsPetDrafts(status?: PetDraftReviewStatus): Promise<PetDraftReviewDto[]> {
     return (await getOpsPetDraftPage(status)).drafts;
   },
 
   getOpsPetDraftPage,
-
-  reviewPetDraft(
-    postId: string,
-    body: { status: 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED'; comment: string }
-  ): Promise<PetDraftReviewDto> {
-    return request(`/api/ops/pet-drafts/${encodeURIComponent(postId)}/review`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  },
-
-  aiReviewPetDraft(postId: string): Promise<PetDraftReviewDto> {
-    return request(`/api/ops/pet-drafts/${encodeURIComponent(postId)}/ai-review`, {
-      method: 'POST',
-    });
-  },
-
-  listPetReviews(): Promise<PetDraftReviewDto[]> {
-    return request('/api/pet/reviews');
-  },
 
   listVaultFiles(): Promise<{ files: VaultFileEntry[]; skills: SkillMeta[] }> {
     return request('/api/vault/files');
@@ -646,51 +606,6 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ enabled }),
     });
-  },
-
-  listPetSnippets(used?: boolean): Promise<PetSnippetDto[]> {
-    const qs = used === undefined ? '' : `?used=${used}`;
-    return request(`/api/pet/snippets${qs}`);
-  },
-
-  listPetPosts(platform?: SocialPlatform): Promise<SocialPostDto[]> {
-    const qs = platform ? `?platform=${platform}` : '';
-    return request(`/api/pet/posts${qs}`);
-  },
-
-  getPetStatus(): Promise<SocialAdapterStatusDto> {
-    return request('/api/pet/status');
-  },
-
-  triggerPetDaily(input: {
-    platform: SocialPlatform;
-    auto_publish: boolean;
-    hint?: string;
-  }): Promise<{ post: SocialPostDto; approval?: ApprovalDto }> {
-    return request('/api/pet/trigger-daily', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-  },
-
-  draftPetReply(input: {
-    platform: SocialPlatform;
-    author: string;
-    text: string;
-  }): Promise<{ post: SocialPostDto; approval: ApprovalDto }> {
-    return request('/api/pet/draft-reply', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-  },
-
-  triggerDream(): Promise<{
-    date: string;
-    snippetsCreated: number;
-    mediaCleaned: number;
-    summary: string;
-  }> {
-    return request('/api/ops/trigger-dream', { method: 'POST' });
   },
 
   getModelSettings(): Promise<{

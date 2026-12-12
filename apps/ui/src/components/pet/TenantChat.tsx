@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
-import { CalendarClock, LogOut, Menu, MessageSquare, X } from 'lucide-react';
+import { BookOpen, CalendarClock, LogOut, Menu, MessageSquare, Sparkles, X } from 'lucide-react';
 import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { api } from '../../lib/api';
 import { PET_STATE_LABELS, SLEEP_IDLE_THRESHOLD_MS } from '../../lib/petState';
@@ -8,18 +8,25 @@ import { deriveAvatarState, deriveSessionTurnAvatarState, INITIAL_TURN_MACHINE_S
 import { usePetBackgroundSignals } from '../../lib/usePetBackgroundSignals';
 import type { AgentConnection } from '../../lib/ws';
 import { ChatView } from '../ChatView';
+import { MemoryProseView } from '../memory/MemoryProseView';
 import { PetAvatar } from '../PetAvatar';
 import { RootSceneStage } from '../RootSceneStage';
 import { ScheduledTasksPanel } from '../ScheduledTasksPanel';
+import { TenantProfilePanel } from './TenantProfilePanel';
 
 const tokenNumber = new Intl.NumberFormat('zh-CN');
 
 export function TenantChat({
-  connection, profile, onLogout,
-}: { connection: AgentConnection; profile: PetProfile; onLogout: () => void }) {
+  connection, profile, onProfileUpdated, onLogout,
+}: {
+  connection: AgentConnection;
+  profile: PetProfile;
+  onProfileUpdated: (profile: PetProfile) => void;
+  onLogout: () => void;
+}) {
   const { connected, subscribe } = connection;
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'chat' | 'schedules'>('chat');
+  const [activeView, setActiveView] = useState<'chat' | 'schedules' | 'memory' | 'profile'>('chat');
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeId, setActiveId] = useState('');
   const [turn, dispatch] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
@@ -129,6 +136,36 @@ export function TenantChat({
             <CalendarClock className="h-4 w-4 shrink-0" />
             <span>定时提醒</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('memory');
+              setSidebarOpen(false);
+            }}
+            className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeView === 'memory'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <BookOpen className="h-4 w-4 shrink-0" />
+            <span>记忆</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('profile');
+              setSidebarOpen(false);
+            }}
+            className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeView === 'profile'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>宠物档案</span>
+          </button>
         </nav>
         <section aria-label="本月聊天用量" className="mt-6 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
           <h2 className="font-medium">本月聊天用量</h2>
@@ -161,6 +198,22 @@ export function TenantChat({
           <div className="min-h-0 flex-1 overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
             <div className="max-w-3xl mx-auto">
               <ScheduledTasksPanel mode="pet" isActive />
+            </div>
+          </div>
+        )}
+        {activeView === 'memory' && (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <MemoryProseView
+              isActive
+              onBackHome={() => setActiveView('chat')}
+              showRawVaultButton={false}
+            />
+          </div>
+        )}
+        {activeView === 'profile' && (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
+            <div className="max-w-2xl mx-auto">
+              <TenantProfilePanel profile={profile} onSaved={onProfileUpdated} />
             </div>
           </div>
         )}
