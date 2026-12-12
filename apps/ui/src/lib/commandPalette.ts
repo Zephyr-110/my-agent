@@ -11,7 +11,6 @@ export type CommandIconKey =
   | 'appearance'
   | 'security'
   | 'home'
-  | 'pet'
   | 'memory'
   | 'session';
 
@@ -115,15 +114,6 @@ export const STATIC_COMMAND_ENTRIES: readonly CommandPaletteEntry[] = [
     path: '/',
     keywords: ['家', '首页', '对话', 'home', 'chat', '酷酷', '递交'],
     iconKey: 'home',
-  },
-  {
-    id: 'front-pet',
-    group: '前台入口',
-    title: '抠抠',
-    subtitle: '前台 · 抠抠与宠物外观',
-    path: '/pet',
-    keywords: ['抠抠', '宠物', '陪伴', '外观', 'pet', 'coco'],
-    iconKey: 'pet',
   },
   {
     id: 'front-memory',

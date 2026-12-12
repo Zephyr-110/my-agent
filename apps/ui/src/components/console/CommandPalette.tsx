@@ -12,7 +12,6 @@ import {
   Search,
   Shield,
   Sliders,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
@@ -41,7 +40,6 @@ const ICON_MAP: Record<CommandIconKey, typeof Activity> = {
   appearance: Palette,
   security: Shield,
   home: Home,
-  pet: Sparkles,
   memory: BookOpen,
   session: MessageCircle,
 };

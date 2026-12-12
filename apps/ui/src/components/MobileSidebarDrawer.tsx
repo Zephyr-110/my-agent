@@ -45,7 +45,7 @@ interface MobileSidebarDrawerProps {
 
 /**
  * Mobile-only (<768px) left navigation drawer containing:
- * 1) Strictly 3 top-level entries: 家 / 抠抠 + corner 后台
+ * 1) Top-level entries: 家 + corner 后台
  * 2) Explicit persona toggle (酷酷 / 抠抠)
  * 3) Kuku's session list (hidden in Koukou mode, which is a single continuous thread)
  * Preserves axis-locked left-swipe close on BOTH panel and backdrop.
@@ -192,9 +192,9 @@ export function MobileSidebarDrawer({
           </button>
         </div>
 
-        {/* Section 1: Two Foreground Entries (家 / 抠抠); 3rd top-level entry (后台) lives in bottom corner */}
+        {/* Section 1: Foreground Entry (家); Console entry (后台) lives in bottom corner */}
         <nav aria-label="主导航" className="px-3 pt-3 pb-2.5 border-b border-[var(--border)] shrink-0">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className={`grid ${navItems.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.key;

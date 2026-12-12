@@ -9,7 +9,6 @@ import type { AppTheme } from './theme';
  */
 export const NAV_TAB_ORDER: readonly TabKey[] = [
   'home',
-  'pet',
   'memory',
   'console',
 ] as const;

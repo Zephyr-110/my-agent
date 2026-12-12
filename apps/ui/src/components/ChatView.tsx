@@ -24,9 +24,10 @@ import {
 } from '../lib/approvalSummary';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
-  getStoredOpsLivingPanelCollapsed,
-  setStoredOpsLivingPanelCollapsed,
+  getStoredLivingPanelCollapsed,
+  setStoredLivingPanelCollapsed,
 } from '../lib/opsLivingPanel';
+import type { AppTheme } from '../lib/theme';
 import {
   type OptimisticUserMessage,
   promoteOptimisticToPersisted,
@@ -91,6 +92,7 @@ interface ChatViewProps {
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
   petName?: string;
+  pausedNotice?: string | null;
   onQuotaRejected?: () => void;
   sessionTurnAvatarState?: PetAvatarState | null;
   approvalSummary?: PendingApprovalSummary;
@@ -154,6 +156,7 @@ export function ChatView({
   onChatModeChange,
   petState,
   petName,
+  pausedNotice = null,
   onQuotaRejected,
   sessionTurnAvatarState = null,
   approvalSummary = EMPTY_APPROVAL_SUMMARY,
@@ -192,12 +195,12 @@ export function ChatView({
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
-  const [opsLivingCollapsed, setOpsLivingCollapsed] = useState(getStoredOpsLivingPanelCollapsed);
-  const isChatExpanded = Boolean(petName) || opsLivingCollapsed;
-  const toggleOpsLivingPanel = useCallback((next: boolean) => {
-    setOpsLivingCollapsed(next);
-    setStoredOpsLivingPanelCollapsed(next);
-  }, []);
+  const [livingCollapsedByPersona, setLivingCollapsedByPersona] = useState<
+    Record<AppTheme, boolean>
+  >(() => ({
+    ops: getStoredLivingPanelCollapsed('ops'),
+    pet: getStoredLivingPanelCollapsed('pet'),
+  }));
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [loadedSession, setLoadedSession] = useState<SessionDto | null>(null);
   const [failedSessionId, setFailedSessionId] = useState<string | null>(null);
@@ -498,6 +501,15 @@ export function ChatView({
 
   const { activeSession, currentMode, sessionPersona, isOpsSession, isSessionPending } =
     resolveChatSessionPresentation({ activeId, sessions, loadedSession, failedSessionId, chatMode });
+  const opsLivingCollapsed = livingCollapsedByPersona[sessionPersona];
+  const isChatExpanded = Boolean(petName) || opsLivingCollapsed;
+  const toggleOpsLivingPanel = useCallback(
+    (next: boolean) => {
+      setLivingCollapsedByPersona((prev) => ({ ...prev, [sessionPersona]: next }));
+      setStoredLivingPanelCollapsed(sessionPersona, next);
+    },
+    [sessionPersona]
+  );
   const sessionIdentity = getPersonaIdentity(sessionPersona);
   const {
     pendingAttachments, uploadNotice, setUploadNotice, handleFilesSelected,
@@ -821,6 +833,7 @@ export function ChatView({
   };
 
   const handleSend = async (textOverride?: string) => {
+    if (pausedNotice) return;
     const text = (textOverride ?? input).trim();
     const attachmentsToSend = textOverride !== undefined ? [] : readyAttachments;
     if ((!text && attachmentsToSend.length === 0) || !activeId || sending || isUploadingAttachments) {
@@ -1545,12 +1558,24 @@ export function ChatView({
                 className="hidden"
               />
 
+              {pausedNotice && (
+                <p
+                  role="status"
+                  data-composer-paused-notice="true"
+                  className="px-3.5 md:px-4 pt-2.5 md:pt-3 pb-0.5 text-xs text-[var(--text-secondary)]"
+                >
+                  {pausedNotice}
+                </p>
+              )}
+
               <textarea
                 ref={textareaRef}
                 rows={1}
                 value={input}
+                disabled={Boolean(pausedNotice)}
                 onChange={(e) => setInput(e.target.value)}
                 onPaste={(e) => {
+                  if (pausedNotice) return;
                   const files = e.clipboardData?.files;
                   if (files && files.length > 0) {
                     e.preventDefault();
@@ -1563,8 +1588,14 @@ export function ChatView({
                     void handleSend();
                   }
                 }}
-                placeholder={petName ? `和${petName}聊聊…` : sessionIdentity.composerPlaceholder}
-                className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto"
+                placeholder={
+                  pausedNotice
+                    ? ''
+                    : petName
+                      ? `和${petName}聊聊…`
+                      : sessionIdentity.composerPlaceholder
+                }
+                className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto disabled:opacity-60 disabled:cursor-not-allowed"
               />
 
               <div className="px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex items-center justify-between gap-2">
@@ -1573,7 +1604,11 @@ export function ChatView({
 
                   <button
                     type="button"
-                    disabled={pendingAttachments.filter((p) => p.status !== 'error').length >= UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE}
+                    disabled={
+                      Boolean(pausedNotice) ||
+                      pendingAttachments.filter((p) => p.status !== 'error').length >=
+                        UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE
+                    }
                     onClick={() => fileInputRef.current?.click()}
                     title={`上传图片/视频/文件（最多 ${UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE} 个）`}
                     aria-label="添加附件"
@@ -1613,7 +1648,12 @@ export function ChatView({
                   )}
                   <button
                     type="submit"
-                    disabled={(!input.trim() && readyAttachments.length === 0) || sending || isUploadingAttachments}
+                    disabled={
+                      Boolean(pausedNotice) ||
+                      (!input.trim() && readyAttachments.length === 0) ||
+                      sending ||
+                      isUploadingAttachments
+                    }
                     data-loading={sending || isUploadingAttachments ? 'true' : undefined}
                     data-send-bounce={sendFeedbackActive ? 'true' : undefined}
                     aria-label="发送"

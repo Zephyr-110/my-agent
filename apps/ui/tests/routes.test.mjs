@@ -21,21 +21,31 @@ test('parses /approvals/:id with instantApproval and /approvals into console app
   });
 });
 
-test('redirects legacy /vault/pet paths and ?tab=pet query to canonical /pet', () => {
-  assert.deepEqual(parseDeepLink('/vault/pet'), {
-    tab: 'pet',
+test('redirects legacy /pet and /vault/pet paths to home /', () => {
+  assert.deepEqual(parseDeepLink('/pet'), {
+    tab: 'home',
     approvalId: null,
-    redirectPath: '/pet',
+    redirectPath: '/',
+  });
+  assert.deepEqual(parseDeepLink('/pet/drafts'), {
+    tab: 'home',
+    approvalId: null,
+    redirectPath: '/',
+  });
+  assert.deepEqual(parseDeepLink('/vault/pet'), {
+    tab: 'home',
+    approvalId: null,
+    redirectPath: '/',
   });
   assert.deepEqual(parseDeepLink('/vault/pet/drafts'), {
-    tab: 'pet',
+    tab: 'home',
     approvalId: null,
-    redirectPath: '/pet',
+    redirectPath: '/',
   });
   assert.deepEqual(parseDeepLink('/vault?tab=pet'), {
-    tab: 'pet',
+    tab: 'home',
     approvalId: null,
-    redirectPath: '/pet',
+    redirectPath: '/',
   });
 });
 
@@ -74,11 +84,6 @@ test('buildCanonicalPath round-trips consistently through parseDeepLink', () => 
       input: { tab: 'home', approvalId: 'apr_9001' },
       expectedPath: '/approvals/apr_9001',
       expected: { tab: 'home', approvalId: 'apr_9001', instantApproval: true },
-    },
-    {
-      input: { tab: 'pet' },
-      expectedPath: '/pet',
-      expected: { tab: 'pet', approvalId: null },
     },
     {
       input: { tab: 'memory' },

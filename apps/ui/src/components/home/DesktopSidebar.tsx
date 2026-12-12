@@ -1,4 +1,4 @@
-import { Home, LogOut, Monitor, Sparkles } from 'lucide-react';
+import { Home, LogOut, Monitor } from 'lucide-react';
 import { getPersonaIdentity } from '../../lib/persona';
 import type { PetAvatarState } from '../../lib/petState';
 import type { TabKey } from '../../lib/routes';
@@ -15,17 +15,16 @@ interface DesktopSidebarProps {
 }
 
 const PRIMARY_ITEMS: Array<{
-  key: 'home' | 'pet';
+  key: 'home';
   label: string;
   icon: typeof Home;
 }> = [
   { key: 'home', label: '家', icon: Home },
-  { key: 'pet', label: '抠抠', icon: Sparkles },
 ];
 
 /**
- * Desktop Sidebar with strictly 3 top-level entries:
- * - Foreground primary nav: 家 (`home`) & 抠抠 (`pet`) with sliding indicator
+ * Desktop Sidebar with primary foreground nav + console corner entry:
+ * - Foreground primary nav: 家 (`home`)
  * - Bottom corner icon entry: 后台 (`console`, Kuku's screen) beside Logout
  */
 export function DesktopSidebar({

@@ -4,7 +4,6 @@ import {
   Command,
   Home,
   Menu,
-  Sparkles,
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { ChatView } from './components/ChatView';
@@ -15,7 +14,6 @@ import { LoginGate } from './components/LoginGate';
 import { MemoryProseView } from './components/memory/MemoryProseView';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import { PetAvatar } from './components/PetAvatar';
-import { PetView } from './components/PetView';
 import { TenantHome } from './components/pet/TenantHome';
 import { RootSceneStage } from './components/RootSceneStage';
 import type { StateBackgroundStageBounds } from './components/StateBackgroundPlayer';
@@ -153,7 +151,7 @@ function OwnerApp({
     tabRef.current = tab;
   }, [activeChatSessionId, chatMode, tab]);
 
-  // Redirect legacy /vault/pet* or /vault?tab=pet URLs to canonical /pet (no 404)
+  // Redirect legacy /pet, /vault/pet* or /vault?tab=pet URLs to canonical / (no 404)
   useEffect(() => {
     if (initialRoute.redirectPath) {
       syncBrowserPath(initialRoute.redirectPath, 'replace');
@@ -748,7 +746,7 @@ function OwnerApp({
   const { direction: pageDirection, enteringTab } = usePageNavigationMotion(tab);
   const personaSwitch = usePersonaSwitchMotion(activeTheme, 300);
 
-  // Strictly 3 top-level entries: 家 + 抠抠 (primary nav) + 后台 (corner icon entry)
+  // Top-level entries: 家 (primary nav) + 后台 (corner icon entry)
   const navItems: Array<{
     key: TabKey;
     label: string;
@@ -756,7 +754,6 @@ function OwnerApp({
     icon: typeof Home;
   }> = [
     { key: 'home', label: '家', shortLabel: '家', icon: Home },
-    { key: 'pet', label: '抠抠', shortLabel: '抠抠', icon: Sparkles },
   ];
 
   const isDesktopOpsChatSplit =
@@ -809,7 +806,7 @@ function OwnerApp({
         </div>
       )}
 
-      {/* Desktop Sidebar (strictly 3 top-level entries: 家 / 抠抠 + corner 后台) */}
+      {/* Desktop Sidebar (家 + corner 后台) */}
       <DesktopSidebar
         activeTheme={activeTheme}
         avatarState={headerTurnState}
@@ -945,32 +942,6 @@ function OwnerApp({
                     void refreshPendingCount();
                   }}
                 />
-              </section>
-            )}
-
-            {visitedTabs.includes('pet') && (
-              <section
-                aria-hidden={tab !== 'pet'}
-                data-theme="ops"
-                data-pet-console-pane="true"
-                data-pane-dir={tab === 'pet' ? pageDirection : undefined}
-                data-pane-entering={enteringTab === 'pet' ? 'true' : undefined}
-                className={`page-pane bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
-                  tab === 'pet' ? 'page-pane-active' : 'page-pane-inactive'
-                }`}
-              >
-                <div aria-hidden="true" className="ops-canvas-grain" />
-                <div data-surface="panel" className="relative h-full">
-                  <PetView
-                    isActive={tab === 'pet'}
-                    petBgId={petBgId}
-                    onMissingPetBg={handleMissingPetBackground}
-                    subscribeWs={subscribe}
-                    onNavigateSettingsAppearance={() =>
-                      handleInternalPath('/settings?section=appearance')
-                    }
-                  />
-                </div>
               </section>
             )}
 

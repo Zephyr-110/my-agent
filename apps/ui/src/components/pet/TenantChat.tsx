@@ -3,7 +3,7 @@ import { BookOpen, CalendarClock, LogOut, Menu, MessageSquare, Sparkles, X } fro
 import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { api } from '../../lib/api';
 import { PET_STATE_LABELS, SLEEP_IDLE_THRESHOLD_MS } from '../../lib/petState';
-import type { AccountQuota, PetProfile } from '../../lib/tenant';
+import type { PetProfile } from '../../lib/tenant';
 import { deriveAvatarState, deriveSessionTurnAvatarState, INITIAL_TURN_MACHINE_STATE, reduceTurnState } from '../../lib/turnStateMachine';
 import { usePetBackgroundSignals } from '../../lib/usePetBackgroundSignals';
 import type { AgentConnection } from '../../lib/ws';
@@ -14,7 +14,7 @@ import { RootSceneStage } from '../RootSceneStage';
 import { ScheduledTasksPanel } from '../ScheduledTasksPanel';
 import { TenantProfilePanel } from './TenantProfilePanel';
 
-const tokenNumber = new Intl.NumberFormat('zh-CN');
+const PAUSED_COMPOSER_NOTICE = '这个月先休息一下，下个月再聊';
 
 export function TenantChat({
   connection, profile, onProfileUpdated, onLogout,
@@ -32,8 +32,7 @@ export function TenantChat({
   const [turn, dispatch] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
   const [lastActivity, setLastActivity] = useState(Date.now);
   const [isSleeping, setIsSleeping] = useState(false);
-  const [quota, setQuota] = useState<AccountQuota | null>(null);
-  const [quotaError, setQuotaError] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [quotaRefresh, refreshQuota] = useReducer((version: number) => version + 1, 0);
 
   const markActivity = useCallback(() => {
@@ -64,10 +63,8 @@ export function TenantChat({
   useEffect(() => {
     let active = true;
     void api.getAccountQuota().then((value) => {
-      if (active) { setQuota(value); setQuotaError(false); }
-    }).catch(() => {
-      if (active) setQuotaError(true);
-    });
+      if (active) setIsPaused(value.limit === 0);
+    }).catch(() => {});
     return () => { active = false; };
   }, [connected, quotaRefresh]);
 
@@ -95,7 +92,7 @@ export function TenantChat({
         opsSurfaceContext="chat-full" opsStageBounds={null}
       />
       <aside
-        id="pet-account-sidebar" aria-label="账号与用量"
+        id="pet-account-sidebar" aria-label="账号导航"
         className={`${sidebarOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-30 w-56 flex-col border-r border-[var(--border)] app-sidebar-surface p-4 md:relative md:z-10 md:flex md:shrink-0`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -167,15 +164,6 @@ export function TenantChat({
             <span>宠物档案</span>
           </button>
         </nav>
-        <section aria-label="本月聊天用量" className="mt-6 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
-          <h2 className="font-medium">本月聊天用量</h2>
-          {quota && <>
-            <p className="tabular-nums text-[var(--text-secondary)]">{tokenNumber.format(quota.used_tokens)} token</p>
-            <p className="text-xs text-[var(--text-muted)]">{quota.month} · UTC 月度 · {quota.limit === 0 ? '已暂停' : '不限额'}</p>
-          </>}
-          {quotaError ? <button type="button" className="btn-secondary px-3 py-1 text-xs" onClick={refreshQuota}>用量加载失败，重试</button>
-            : !quota && <p className="text-xs text-[var(--text-secondary)]">正在读取用量…</p>}
-        </section>
         <button type="button" onClick={onLogout} className="btn-secondary mt-auto inline-flex items-center gap-2 self-start px-3 py-2 text-sm"><LogOut className="h-4 w-4" />退出登录</button>
       </aside>
       <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col" data-surface="chat">
@@ -192,6 +180,7 @@ export function TenantChat({
             externalSessions={sessions} onSessionsSync={setSessions} activeSessionId={activeId} onActiveSessionIdChange={setActiveId}
             onNavigatePath={() => {}} onUserMessageSent={markActivity}
             onActiveTaskDetected={onActiveTaskDetected} onQuotaRejected={refreshQuota}
+            pausedNotice={isPaused ? PAUSED_COMPOSER_NOTICE : null}
           />
         </div>
         {activeView === 'schedules' && (

@@ -33,7 +33,7 @@ export interface KoukouStateMapperInput {
   isSleeping: boolean;
   /** Currently running tool name from `chat.tool_call` (null when idle) */
   activeToolName: string | null;
-  /** True while PetView is triggering daily/reply draft generation */
+  /** True while triggering daily/reply draft generation */
   isDraftingInPetView: boolean;
   /** True when at least one L2 Pet draft approval (`social_promo`/`social_reply`) is pending */
   hasPendingPetApproval: boolean;
@@ -43,7 +43,7 @@ export interface KoukouStateMapperInput {
  * Maps real UI/WebSocket signals into Koukou's continuous background states without modifying
  * Kuku's turnStateMachine or PetAvatarState semantics:
  * - Drafting diary / social copy (`draft_pet_daily` / `draft_pet_promo` / `record_daily_note`
- *   or PetView daily/reply drafting) -> `diary`
+ *   or daily/reply drafting) -> `diary`
  * - Model generating / thinking (`thinking`, `streaming`, or non-diary Pet tool) -> `thinking`
  * - L2 draft awaiting review (`hasPendingPetApproval` or Pet `waiting_approval`) -> `waiting`
  * - Long inactivity (`isSleeping` while no Pet turn is running) -> `sleeping`

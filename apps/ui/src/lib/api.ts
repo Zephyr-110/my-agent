@@ -16,8 +16,6 @@ import type {
   OpsAuditLogDto,
   OpsScheduledTaskCreate,
   OpsScheduledTaskUpdate,
-  PetDraftReviewDto,
-  PetDraftReviewStatus,
   PetScheduledTaskCreate,
   PetScheduledTaskUpdate,
   ScheduledTaskDto,
@@ -166,21 +164,6 @@ async function requestResponse<T, Meta extends object = object>(
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await requestResponse<T>(path, init)).data;
-}
-
-async function getOpsPetDraftPage(status?: PetDraftReviewStatus, limit?: number) {
-  const query = new URLSearchParams();
-  if (status) query.set('status', status);
-  if (limit !== undefined) query.set('limit', String(limit));
-  const qs = query.size ? `?${query}` : '';
-  const response = await requestResponse<PetDraftReviewDto[], { total: number; pending_total: number }>(
-    `/api/ops/pet-drafts${qs}`
-  );
-  return {
-    drafts: response.data,
-    totalCount: response.total,
-    pendingDraftCount: response.pending_total,
-  };
 }
 
 async function passwordAuth(path: string, credentials: { username: string; password: string; invite_code?: string }) {
@@ -579,12 +562,6 @@ export const api = {
       method: 'DELETE',
     });
   },
-
-  async listOpsPetDrafts(status?: PetDraftReviewStatus): Promise<PetDraftReviewDto[]> {
-    return (await getOpsPetDraftPage(status)).drafts;
-  },
-
-  getOpsPetDraftPage,
 
   listVaultFiles(): Promise<{ files: VaultFileEntry[]; skills: SkillMeta[] }> {
     return request('/api/vault/files');

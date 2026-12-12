@@ -44,7 +44,7 @@ const ONE_SHOT_EVENT_STATES = new Set<string>(['happy', 'wake', 'error']);
 
 /**
  * Derives Koukou's 8-state playback inputs (`targetState` + one-shot `eventPulse`) purely from
- * real WebSocket events, pending L2 Pet approvals, PetView drafting actions, and idle sleep state,
+ * real WebSocket events, pending L2 Pet approvals, drafting actions, and idle sleep state,
  * without touching Kuku's `turnStateMachine` or `PetAvatarState` semantics.
  */
 export function usePetBackgroundSignals({

@@ -1,4 +1,4 @@
-export type TabKey = 'home' | 'pet' | 'console' | 'memory';
+export type TabKey = 'home' | 'console' | 'memory';
 export type ConsoleSection = 'ops' | 'approvals' | 'vault' | 'skills' | 'backup' | 'settings';
 export type SettingsSection = 'providers' | 'routes' | 'appearance' | 'security' | 'users';
 export type OpsAnchor = 'health' | 'snapshots';
@@ -15,7 +15,7 @@ export interface ParsedDeepLink {
   vaultFilePath?: string | null;
   opsAnchor?: OpsAnchor;
   sessionId?: string | null;
-  /** When set, caller should replaceState to this canonical URL (e.g. legacy /vault/pet -> /pet) */
+  /** When set, caller should replaceState to this canonical URL (e.g. legacy /pet or /vault/pet -> /) */
   redirectPath?: string;
 }
 
@@ -110,10 +110,10 @@ export function parseDeepLink(
   }
 
   if (pathname === '/pet' || pathname.startsWith('/pet/')) {
-    return { tab: 'pet', approvalId: null, ...(rawPath !== '/pet' ? { redirectPath: '/pet' } : {}) };
+    return { tab: 'home', approvalId: null, redirectPath: '/' };
   }
 
-  // Vault / Skills / Backup routes -> Console Screen (legacy /vault/pet still redirects to /pet)
+  // Vault / Skills / Backup routes -> Console Screen (legacy /vault/pet redirects to /)
   if (pathname === '/vault' || pathname.startsWith('/vault/')) {
     const seg = pathname.slice('/vault'.length).replace(/^\/+/, '').split('/')[0];
     const queryTab =
@@ -121,9 +121,9 @@ export function parseDeepLink(
 
     if (seg === 'pet' || queryTab === 'pet') {
       return {
-        tab: 'pet',
+        tab: 'home',
         approvalId: null,
-        redirectPath: '/pet',
+        redirectPath: '/',
       };
     }
 
@@ -183,8 +183,6 @@ export function buildCanonicalPath(input: {
       return input.approvalId
         ? `/approvals/${encodeURIComponent(input.approvalId)}`
         : '/';
-    case 'pet':
-      return '/pet';
     case 'memory':
       return '/memory';
     case 'console': {

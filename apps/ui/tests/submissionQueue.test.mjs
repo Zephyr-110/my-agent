@@ -83,7 +83,8 @@ test('parseDeepLink maps legacy and Cut 1 IA routes cleanly without 404s', () =>
   assert.equal(parseDeepLink('/settings/appearance').tab, 'console');
   assert.equal(parseDeepLink('/settings/appearance').consoleSection, 'settings');
   assert.equal(parseDeepLink('/settings/appearance').settingsSection, 'appearance');
-  assert.equal(parseDeepLink('/vault/pet').tab, 'pet');
-  assert.equal(parseDeepLink('/vault/pet').redirectPath, '/pet');
-  assert.equal(parseDeepLink('/pet?tab=reviews&draft=old-post').redirectPath, '/pet');
+  assert.equal(parseDeepLink('/vault/pet').tab, 'home');
+  assert.equal(parseDeepLink('/vault/pet').redirectPath, '/');
+  assert.equal(parseDeepLink('/pet?tab=reviews&draft=old-post').tab, 'home');
+  assert.equal(parseDeepLink('/pet?tab=reviews&draft=old-post').redirectPath, '/');
 });
