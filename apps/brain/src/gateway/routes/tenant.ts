@@ -1,4 +1,8 @@
 import type { Context, Hono } from 'hono';
+import {
+  PetScheduledTaskCreateSchema,
+  PetScheduledTaskUpdateSchema,
+} from '@my-agent/shared';
 import { z } from 'zod';
 import {
   defaultPetProfile,
@@ -15,17 +19,6 @@ const InviteSchema = z.strictObject({
   expires_at: z.number().int().max(8_640_000_000_000_000).nullable().optional(),
 });
 const QuotaSchema = z.strictObject({ monthly_token_limit: z.number().int().min(0) });
-const ScheduleSchema = z.strictObject({
-  title: z.string().trim().min(1).max(120),
-  prompt: z.string().trim().min(1).max(4000),
-  schedule_kind: z.enum(['daily_at', 'every_n_hours', 'once']),
-  hour: z.number().int().min(0).max(23).optional(),
-  minute: z.number().int().min(0).max(59).optional(),
-  hours: z.number().int().min(1).max(168).optional(),
-  run_at: z.union([z.string().max(64), z.number().int()]).optional(),
-  delay_minutes: z.number().positive().max(525_600).optional(),
-  enabled: z.boolean().optional(),
-});
 
 function badRequest(c: Context, message: string) {
   return c.json({ ok: false, error: { code: 'BAD_REQUEST', message } }, 400);
@@ -60,7 +53,7 @@ export function registerTenantRoutes(app: Hono, deps: TenantAppDeps): void {
   app.get('/api/pet/scheduled-tasks', (c) =>
     c.json({ ok: true, data: deps.scheduledTasks.listTasks({ persona: 'pet' }) }));
   app.post('/api/pet/scheduled-tasks', async (c) => {
-    const parsed = ScheduleSchema.safeParse(await readRequestJson(c, null));
+    const parsed = PetScheduledTaskCreateSchema.safeParse(await readRequestJson(c, null));
     if (!parsed.success) return badRequest(c, parsed.error.message);
     try {
       const task = deps.scheduledTasks.createTask({ ...parsed.data, persona: 'pet' });
@@ -73,7 +66,7 @@ export function registerTenantRoutes(app: Hono, deps: TenantAppDeps): void {
   app.patch('/api/pet/scheduled-tasks/:id', async (c) => {
     const id = c.req.param('id');
     if (deps.db.getScheduledTask(id)?.persona !== 'pet') return notFound(c, 'Scheduled task not found');
-    const parsed = ScheduleSchema.partial().safeParse(await readRequestJson(c, null));
+    const parsed = PetScheduledTaskUpdateSchema.safeParse(await readRequestJson(c, null));
     if (!parsed.success) return badRequest(c, parsed.error.message);
     try {
       return c.json({ ok: true, data: deps.scheduledTasks.updateTask(id, parsed.data) });

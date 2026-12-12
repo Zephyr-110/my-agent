@@ -7,6 +7,7 @@ import type {
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import type { AgentDatabase } from '../memory/db.js';
+import type { TokenQuota } from '../tenants/quota.js';
 import type { ScheduledJobContext } from './scheduler.js';
 
 export const DEFAULT_SCHEDULED_TASK_MAX_STEPS = 8;
@@ -127,6 +128,7 @@ export interface ScheduledTaskRunnerDeps {
   db: AgentDatabase;
   llm: LlmRouter;
   notify: NotifyAdapter;
+  quota?: TokenQuota;
   scheduledTaskMaxSteps?: number;
 }
 
@@ -227,6 +229,14 @@ export class ScheduledTaskRunner {
     return disabled;
   }
 
+  getTask(id: string): ScheduledTaskDto | null {
+    const existing = this.deps.db.getScheduledTask(id);
+    if (!existing || (this.deps.petOnly && existing.persona !== 'pet')) {
+      return null;
+    }
+    return existing;
+  }
+
   listTasks(opts?: { enabled?: boolean; persona?: ScheduledTaskPersona; limit?: number }): ScheduledTaskDto[] {
     return this.deps.db.listScheduledTasks(this.deps.petOnly ? { ...opts, persona: 'pet' } : opts);
   }
@@ -282,6 +292,16 @@ export class ScheduledTaskRunner {
     // (3) a slow run (>60s) or crash will not cause duplicate triggering.
     const nextRunAt = computeNextRunAfterExecution(scheduled.schedule, nowMs);
     const nextEnabled = scheduled.schedule.kind === 'once' ? false : scheduled.enabled;
+
+    if (this.deps.quota?.isPaused()) {
+      this.deps.db.updateScheduledTask(scheduled.id, {
+        last_run_at: nowMs,
+        last_status: 'skipped',
+        next_run_at: nextRunAt,
+        enabled: nextEnabled,
+      });
+      return;
+    }
 
     this.deps.db.updateScheduledTask(scheduled.id, {
       last_run_at: nowMs,

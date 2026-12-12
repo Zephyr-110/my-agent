@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UPLOAD_MAX_TOTAL_BYTES } from '@my-agent/shared';
 
+export const DEFAULT_READ_FILE_ALLOWED_DIRS = [
+  '/opt/my-agent',
+  '/etc/caddy',
+  '/etc/systemd/system',
+];
+
 export interface BrainConfig {
   port: number;
   host: string;
@@ -46,6 +52,7 @@ export interface BrainConfig {
   webFetchTimeoutMs: number;
   webFetchMaxBytes: number;
   webFetchMaxChars: number;
+  readFileAllowedDirs: string[];
   uiDistDir: string | null;
 }
 
@@ -218,6 +225,11 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     defaultOrigins.add('http://127.0.0.1:8787');
   }
 
+  const envReadFileDirs = (process.env.READ_FILE_ALLOWED_DIRS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   return {
     port: overrides.port ?? Number(process.env.PORT || 8787),
     host: overrides.host ?? (process.env.HOST || '127.0.0.1'),
@@ -324,6 +336,9 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     webFetchMaxChars:
       overrides.webFetchMaxChars ??
       parseBoundedInt(process.env.WEB_FETCH_MAX_CHARS, 16_000, 500, 32_000),
+    readFileAllowedDirs:
+      overrides.readFileAllowedDirs ??
+      (envReadFileDirs.length > 0 ? envReadFileDirs : [...DEFAULT_READ_FILE_ALLOWED_DIRS]),
     uiDistDir: overrides.uiDistDir ?? (process.env.UI_DIST_DIR || null),
   };
 }

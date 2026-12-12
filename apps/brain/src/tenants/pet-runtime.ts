@@ -10,6 +10,7 @@ import { WsHub } from '../gateway/ws-hub.js';
 import { UploadService } from '../media/uploads.js';
 import { AgentDatabase } from '../memory/db.js';
 import { VaultManager } from '../memory/vault.js';
+import { createScheduledTaskTools } from '../ops/scheduled-task-tools.js';
 import { PET_DAILY_MIN_HOUR } from '../persona/pet-daily-job.js';
 import { defaultPetProfile, formatPetProfile, type PetProfile } from '../persona/pet-profile.js';
 import { SkillRegistry } from '../persona/skills.js';
@@ -53,14 +54,17 @@ export function createPetRuntime(
     const approvals = new ApprovalService(db, wsHub, notify);
     const uploads = new UploadService(config, db);
     const scheduledTasks = new ScheduledTaskRunner({
-      db, llm, notify, scheduledTaskMaxSteps: config.scheduledTaskMaxSteps, petOnly: true,
+      db, llm, notify, quota, scheduledTaskMaxSteps: config.scheduledTaskMaxSteps, petOnly: true,
     });
     const runtime = new RuntimeEngine(db, vault, llm, disabledHand, approvals, notify, wsHub, {
       mainMaxSteps: config.mainMaxSteps, uploads, petOnly: true,
     });
-    runtime.registerTools(createBaseTools({ db, vault, llm, privatePet: true }).filter(
-      ({ scope }) => scope !== 'ops'
-    ));
+    runtime.registerTools([
+      ...createBaseTools({ db, vault, llm, privatePet: true }).filter(
+        ({ scope }) => scope !== 'ops'
+      ),
+      ...createScheduledTaskTools({ scheduledTasks, petOnly: true }),
+    ]);
     const systemPrompt = () => {
       const profile = db.getAppSetting<PetProfile>('pet_profile')?.value ?? defaultPetProfile(false);
       const activeSkills = skills.getEnabledSkillsForPersona('pet').filter(({ mode }) => mode === 'pet').map(

@@ -85,6 +85,17 @@ export function createOpsTools(deps: {
       },
     },
     {
+      name: 'get_sys_metrics',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description:
+            'Read current host system metrics (CPU usage/load, memory, disk usage, uptime) via ops-hand (read-only, no approval required).',
+          inputSchema: z.object({}),
+        }),
+      execute: async () => deps.hand.sysMetrics(),
+    },
+    {
       name: 'etckeeper_commit',
       scope: 'ops',
       buildDefinition: () =>

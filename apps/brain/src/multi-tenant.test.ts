@@ -6,12 +6,14 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NotifyAdapter } from './adapters/notify.js';
 import { loadConfig } from './config.js';
 import { hashSessionToken } from './gateway/auth-helpers.js';
 import { attachWebSocketServer, bootstrapBrain, type BrainRuntimeContext } from './index.js';
 import { AgentDatabase } from './memory/db.js';
 import { OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { migrateOwnerLayout } from './tenants/layout.js';
+import { TokenQuota, TokenQuotaError } from './tenants/quota.js';
 
 const master = 'multi-tenant-owner-token';
 const password = 'a-long-test-password';
@@ -171,9 +173,13 @@ describe('multi-tenant backend', () => {
     expect((await request(ctx, `${scheduleUrl}/${task.id}`, bob.token, 'PATCH', { enabled: false })).status).toBe(404);
     const afterDue = new Date(task.next_run_at + 1);
     const aliceRuntime = ctx.findTenant(alice.userId)!;
+    aliceRuntime.quota.setLimit(0);
+    const sessionsBeforePausedRun = aliceRuntime.db.listSessions().length;
     expect(await aliceRuntime.heartbeat.runJobById('runtime.scheduled_tasks', afterDue)).toBe(true);
     expect(await ctx.findTenant(bob.userId)!.heartbeat.runJobById('runtime.scheduled_tasks', afterDue)).toBe(false);
-    expect(aliceRuntime.db.getScheduledTask(task.id)?.last_status).toBe('failed');
+    expect(aliceRuntime.db.getScheduledTask(task.id)?.last_status).toBe('skipped');
+    expect(aliceRuntime.db.getScheduledTask(task.id)?.enabled).toBe(false);
+    expect(aliceRuntime.db.listSessions().length).toBe(sessionsBeforePausedRun);
 
     for (const ownerPath of ['/api/ops/metrics', '/api/ops/pet-drafts', '/api/approvals', '/api/settings/models',
       '/api/pet/posts', '/api/pet/reviews', '/api/pet/status', '/api/auth/passkey/credentials']) {
@@ -251,7 +257,15 @@ describe('multi-tenant backend', () => {
     expect(requests[0]?.messages[0]?.content).toContain('Mooncat');
     expect(requests[0]?.messages[0]?.content).toContain('Makes quiet jokes');
     expect(requests[0]?.tools?.map(({ function: tool }) => tool.name).sort()).toEqual([
-      'read_memory', 'write_memory',
+      'create_scheduled_task',
+      'disable_scheduled_task',
+      'list_scheduled_tasks',
+      'memory_search',
+      'read_memory',
+      'read_session',
+      'search_sessions',
+      'update_scheduled_task',
+      'write_memory',
     ]);
     expect(requests[0]?.stream_options).toEqual({ include_usage: true });
     expect(aliceRuntime.quota.status().used_tokens).toBe(7);
@@ -429,5 +443,231 @@ describe('multi-tenant backend', () => {
     expect((await request(active, '/api/auth/user/login', undefined, 'POST', { username: 'alice', password })).status)
       .toBe(401);
     expect((await addUser(active, 'alice')).userId).not.toBe(alice.userId);
+  });
+
+  it('runs quota calls concurrently without blocking, rejects when paused, and accumulates tokens atomically', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-quota-'));
+    cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const db = new AgentDatabase(path.join(dir, 'agent.db'));
+    cleanup.push(() => db.close());
+    const quota = new TokenQuota(db, 'usr_concurrent');
+
+    // 1. Concurrent calls must not block each other: fast finishes before slow resolves
+    let releaseSlow!: () => void;
+    const slowDeferred = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const order: string[] = [];
+
+    const slowPromise = quota.run(async (record) => {
+      await slowDeferred;
+      record({ inputTokens: 10, outputTokens: 5, totalTokens: 15 } as never);
+      order.push('slow_done');
+      return 'slow';
+    });
+    const fastPromise = quota.run(async (record) => {
+      record({ inputTokens: 2, outputTokens: 3, totalTokens: 5 } as never);
+      order.push('fast_done');
+      return 'fast';
+    });
+
+    await expect(fastPromise).resolves.toBe('fast');
+    expect(order).toEqual(['fast_done']);
+    releaseSlow();
+    await expect(slowPromise).resolves.toBe('slow');
+    expect(order).toEqual(['fast_done', 'slow_done']);
+    expect(quota.status().used_tokens).toBe(20);
+
+    // 2. Paused state rejects immediately without invoking callback, then resumes cleanly
+    quota.setLimit(0);
+    expect(quota.isPaused()).toBe(true);
+    const pausedCallback = vi.fn(async () => 'should-not-run');
+    await expect(quota.run(pausedCallback)).rejects.toBeInstanceOf(TokenQuotaError);
+    expect(pausedCallback).not.toHaveBeenCalled();
+
+    quota.setLimit(100);
+    expect(quota.isPaused()).toBe(false);
+    await expect(quota.run(async () => 'resumed')).resolves.toBe('resumed');
+
+    // 3. 10 concurrent calls recording 100 tokens each accumulate cleanly without loss
+    const db2 = new AgentDatabase(path.join(dir, 'agent2.db'));
+    cleanup.push(() => db2.close());
+    const quota2 = new TokenQuota(db2, 'usr_atomic');
+    await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        quota2.run(async (record) => {
+          await new Promise((resolve) => setTimeout(resolve, (idx % 3) * 5));
+          record({ inputTokens: 60, outputTokens: 40, totalTokens: 100 } as never);
+        })
+      )
+    );
+    expect(quota2.status().used_tokens).toBe(1000);
+  });
+
+  it('skips paused tenant scheduled tasks without creating sessions, calling LLM, or retry-spamming', async () => {
+    const ctx = fixture().boot();
+    cleanup.push(() => ctx.close());
+    const alice = await addUser(ctx, 'alice');
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+
+    const llmSpy = vi.spyOn(aliceRuntime.llm, 'streamSingleStep');
+    const notifySpy = vi.spyOn(NotifyAdapter.prototype, 'send');
+    aliceRuntime.quota.setLimit(0);
+
+    const baseMs = new Date(2026, 11, 12, 10, 0, 0, 0).getTime();
+    const onceTask = aliceRuntime.scheduledTasks.createTask(
+      { title: 'Paused once', prompt: 'Hello once', schedule_kind: 'once', run_at: baseMs + 60_000 },
+      baseMs
+    );
+    const recurringTask = aliceRuntime.scheduledTasks.createTask(
+      { title: 'Paused recurring', prompt: 'Hello recurring', schedule_kind: 'every_n_hours', hours: 2 },
+      baseMs
+    );
+
+    const sessionsBefore = aliceRuntime.db.listSessions().length;
+
+    // Trigger once task while paused -> skipped, disabled, no new session
+    const onceFireMs = baseMs + 60_000;
+    expect(await aliceRuntime.heartbeat.runJobById('runtime.scheduled_tasks', new Date(onceFireMs))).toBe(true);
+    const afterOnce = aliceRuntime.db.getScheduledTask(onceTask.id)!;
+    expect(afterOnce.last_status).toBe('skipped');
+    expect(afterOnce.last_run_at).toBe(onceFireMs);
+    expect(afterOnce.enabled).toBe(false);
+    expect(afterOnce.next_run_at).toBeNull();
+    expect(aliceRuntime.db.listSessions().length).toBe(sessionsBefore);
+
+    // Trigger recurring task while paused -> skipped, stays enabled, next_run_at advanced strictly ahead
+    const recFireMs = baseMs + 2 * 3_600_000;
+    expect(await aliceRuntime.heartbeat.runJobById('runtime.scheduled_tasks', new Date(recFireMs))).toBe(true);
+    const afterRec = aliceRuntime.db.getScheduledTask(recurringTask.id)!;
+    expect(afterRec.last_status).toBe('skipped');
+    expect(afterRec.last_run_at).toBe(recFireMs);
+    expect(afterRec.enabled).toBe(true);
+    expect(afterRec.next_run_at).toBe(recFireMs + 2 * 3_600_000);
+    expect(aliceRuntime.db.listSessions().length).toBe(sessionsBefore);
+
+    // Next minute tick must NOT retry-spam
+    expect(await aliceRuntime.heartbeat.runJobById('runtime.scheduled_tasks', new Date(recFireMs + 60_000))).toBe(false);
+    expect(llmSpy).not.toHaveBeenCalled();
+    expect(notifySpy).not.toHaveBeenCalled();
+  });
+
+  it('grants tenant isolated scheduled-task and self-search tools while blocking spawn_task and owner data', async () => {
+    const ctx = fixture().boot();
+    cleanup.push(() => ctx.close());
+    const alice = await addUser(ctx, 'alice');
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+
+    // Seed owner-only memory and session that tenant must NEVER see
+    ctx.vault.writeMemory('ops/secret-owner-note.md', '# Owner Ops\n\nOWNER_ONLY_SECRET_PHRASE');
+    ctx.db.addMessage({ sessionId: 'sess_main', role: 'user', content: 'OWNER_ONLY_SESSION_PHRASE' });
+
+    // Seed Alice's private pet-daily diary and private session message
+    aliceRuntime.vault.writeMemory('pet-daily/2026-12-12.md', '# 宠物日记\n\n今天在窗台晒了两个小时太阳，梦到草莓小鱼干。');
+    aliceRuntime.db.addMessage({ sessionId: 'sess_pet', role: 'user', content: 'Remember I love matcha latte every morning' });
+
+    const petTaskRec = aliceRuntime.db.createTask({
+      sessionId: 'sess_pet',
+      mode: 'pet_social',
+      goal: 'check tenant tools',
+      maxSteps: 10,
+      status: 'PENDING',
+    });
+    const runtimeAny = aliceRuntime.runtime as unknown as {
+      buildToolsForTask: (
+        task: typeof petTaskRec,
+        isPetMode: boolean
+      ) => {
+        tools: Record<string, { description?: string; inputSchema?: { shape?: Record<string, unknown> } }>;
+        executors: Record<string, (input: Record<string, unknown>, id: string) => Promise<unknown>>;
+      };
+    };
+    const built = runtimeAny.buildToolsForTask(petTaskRec, true);
+
+    // Tenant has scheduled task tools + self-search tools
+    for (const allowed of [
+      'create_scheduled_task',
+      'list_scheduled_tasks',
+      'update_scheduled_task',
+      'disable_scheduled_task',
+      'memory_search',
+      'search_sessions',
+      'read_session',
+      'read_memory',
+      'write_memory',
+    ]) {
+      expect(built.tools).toHaveProperty(allowed);
+    }
+
+    // Tenant physically lacks ops / privileged tools
+    for (const forbidden of [
+      'spawn_task',
+      'exec_shell',
+      'get_sys_metrics',
+      'read_file',
+      'search_files',
+      'etckeeper_log',
+    ]) {
+      expect(built.tools).not.toHaveProperty(forbidden);
+    }
+
+    // Tenant scheduled task tool forces pet persona and omits ops/ntfy metadata
+    expect(built.tools.create_scheduled_task?.description).not.toMatch(/ops|ntfy/i);
+    expect(built.tools.create_scheduled_task?.inputSchema?.shape).not.toHaveProperty('persona');
+    const created = (await built.executors.create_scheduled_task!(
+      {
+        title: '喝水提醒',
+        prompt: '提醒喝水',
+        schedule_kind: 'once',
+        delay_minutes: 10,
+        persona: 'ops',
+      },
+      'tc_tenant_sched'
+    )) as { ok: boolean; task: { id: string; persona: string } };
+    expect(created.ok).toBe(true);
+    expect(created.task.persona).toBe('pet');
+    expect(ctx.db.getScheduledTask(created.task.id)).toBeNull(); // isolated from owner DB
+
+    const listed = (await built.executors.list_scheduled_tasks!({}, 'tc_tenant_list')) as {
+      count: number;
+      tasks: Array<{ id: string }>;
+    };
+    expect(listed.count).toBe(1);
+    expect(listed.tasks[0]?.id).toBe(created.task.id);
+
+    // Tenant memory_search finds own pet-daily/ diary and cannot see owner's memory
+    const diaryHits = (await built.executors.memory_search!(
+      { query: '草莓小鱼干' },
+      'tc_mem_diary'
+    )) as Array<{ path: string; excerpt: string }>;
+    expect(diaryHits.some((h) => h.path === 'pet-daily/2026-12-12.md')).toBe(true);
+
+    const ownerMemHits = (await built.executors.memory_search!(
+      { query: 'OWNER_ONLY_SECRET_PHRASE' },
+      'tc_mem_owner'
+    )) as Array<unknown>;
+    expect(ownerMemHits).toEqual([]);
+
+    // Tenant search_sessions & read_session find own session and never see owner's session
+    const sessHits = (await built.executors.search_sessions!(
+      { query: 'matcha' },
+      'tc_sess_search'
+    )) as Array<{ session_id: string }>;
+    expect(sessHits.some((h) => h.session_id === 'sess_pet')).toBe(true);
+
+    const ownerSessHits = (await built.executors.search_sessions!(
+      { query: 'OWNER_ONLY_SESSION_PHRASE' },
+      'tc_sess_owner'
+    )) as Array<unknown>;
+    expect(ownerSessHits).toEqual([]);
+
+    const readSess = (await built.executors.read_session!(
+      { session_id: 'sess_pet', limit: 10 },
+      'tc_sess_read'
+    )) as Array<{ content: string }>;
+    expect(readSess.some((m) => m.content.includes('matcha'))).toBe(true);
+    expect(
+      (await built.executors.read_session!({ session_id: 'sess_main', limit: 10 }, 'tc_sess_read_owner')) as unknown[]
+    ).toEqual([]);
   });
 });

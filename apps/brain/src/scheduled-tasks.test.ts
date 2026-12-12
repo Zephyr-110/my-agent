@@ -304,7 +304,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(maxConcurrent).toBe(1);
   });
 
-  it('persists failure status and sends failure ntfy push, exposes 4 ops-only tools and read-only GET API', async () => {
+  it('persists failure status, enforces pet-mode tool locking, and supports full ops scheduled-tasks CRUD API', async () => {
     const { ctx, cleanup } = createTempBrain();
     cleanups.push(cleanup);
 
@@ -315,7 +315,8 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     };
     ctx.llm.hasConfiguredRole = () => false; // Unconfigured role -> must fail loudly
 
-    // Verify tool scope isolation: 4 tools in ops, 0 in pet
+    // Verify tool availability: 4 scheduled tools in both ops and owner pet mode,
+    // with pet mode strictly locked to persona='pet' and stripped of persona/ops/ntfy metadata.
     const opsTaskRec = ctx.db.createTask({
       sessionId: 'sess_main',
       mode: 'ops',
@@ -335,7 +336,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
         task: typeof opsTaskRec,
         isPetMode: boolean
       ) => {
-        tools: Record<string, unknown>;
+        tools: Record<string, { description?: string; inputSchema?: { shape?: Record<string, unknown> } }>;
         executors: Record<string, (input: Record<string, unknown>, id: string) => Promise<unknown>>;
       };
     };
@@ -349,8 +350,13 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
       'disable_scheduled_task',
     ]) {
       expect(opsBuilt.tools).toHaveProperty(name);
-      expect(petBuilt.tools).not.toHaveProperty(name);
+      expect(petBuilt.tools).toHaveProperty(name);
     }
+    expect(petBuilt.tools.create_scheduled_task?.description).not.toMatch(/ops|ntfy/i);
+    expect(petBuilt.tools.create_scheduled_task?.inputSchema?.shape).not.toHaveProperty('persona');
+    expect(petBuilt.tools.list_scheduled_tasks?.inputSchema?.shape).not.toHaveProperty('persona');
+    expect(petBuilt.tools.update_scheduled_task?.inputSchema?.shape).not.toHaveProperty('persona');
+    expect(petBuilt.tools.update_scheduled_task?.description).not.toMatch(/persona|ops|ntfy/i);
 
     // Exercise all 4 tools through ToolRegistry executors
     const createdRes = (await opsBuilt.executors.create_scheduled_task!(
@@ -408,9 +414,65 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     )) as { ok: boolean; task: ScheduledTaskDto };
     expect(disRes.task.enabled).toBe(false);
 
-    // Read-only REST API: GET /api/ops/scheduled-tasks (requires auth)
-    const unauthRes = await ctx.app.request('/api/ops/scheduled-tasks');
-    expect(unauthRes.status).toBe(401);
+    // Owner pet mode cannot create ops tasks, list ops tasks, or modify/disable ops tasks
+    const petCreated = (await petBuilt.executors.create_scheduled_task!(
+      {
+        title: '宠物模式自建提醒',
+        prompt: '提醒伸懒腰',
+        schedule_kind: 'once',
+        delay_minutes: 5,
+        persona: 'ops', // must be ignored and forced to 'pet'
+      },
+      'tc_pet_create'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(petCreated.ok).toBe(true);
+    expect(petCreated.task.persona).toBe('pet');
+
+    const petListed = (await petBuilt.executors.list_scheduled_tasks!(
+      { persona: 'ops' },
+      'tc_pet_list'
+    )) as { count: number; tasks: ScheduledTaskDto[] };
+    expect(petListed.count).toBe(1);
+    expect(petListed.tasks.every((t) => t.persona === 'pet')).toBe(true);
+
+    // Reject modifying or disabling an ops task from owner pet mode
+    await expect(
+      petBuilt.executors.update_scheduled_task!(
+        { id: recurringRes.task.id, title: '越权篡改' },
+        'tc_pet_upd_ops'
+      )
+    ).rejects.toThrow(/ops|无权/);
+    await expect(
+      petBuilt.executors.disable_scheduled_task!(
+        { id: createdRes.task.id },
+        'tc_pet_dis_ops'
+      )
+    ).rejects.toThrow(/ops|无权/);
+    expect(ctx.db.getScheduledTask(recurringRes.task.id)?.title).toBe('每日早报');
+
+    // Updating a pet task from pet mode cannot escalate persona to 'ops'
+    const petUpdated = (await petBuilt.executors.update_scheduled_task!(
+      { id: petCreated.task.id, title: '宠物模式改名提醒', persona: 'ops' },
+      'tc_pet_upd_self'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(petUpdated.task.title).toBe('宠物模式改名提醒');
+    expect(petUpdated.task.persona).toBe('pet');
+
+    // Ops REST API: GET / POST / PATCH / DELETE /api/ops/scheduled-tasks (requires auth)
+    const authHeaders = {
+      Authorization: 'Bearer sched-master-token',
+      'Content-Type': 'application/json',
+    };
+    expect((await ctx.app.request('/api/ops/scheduled-tasks')).status).toBe(401);
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'No auth', prompt: 'x', schedule_kind: 'once', delay_minutes: 1 }),
+        })
+      ).status
+    ).toBe(401);
 
     const apiRes = await ctx.app.request('/api/ops/scheduled-tasks', {
       headers: { Authorization: 'Bearer sched-master-token' },
@@ -418,7 +480,110 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(apiRes.status).toBe(200);
     const apiJson = (await apiRes.json()) as { ok: boolean; data: ScheduledTaskDto[] };
     expect(apiJson.ok).toBe(true);
-    expect(apiJson.data.length).toBe(2);
+    expect(apiJson.data.length).toBe(3);
     expect(apiJson.data.find((t) => t.id === createdRes.task.id)?.last_status).toBe('failed');
+
+    // POST validation errors -> 400
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ title: '', prompt: 'bad', schedule_kind: 'once', delay_minutes: 1 }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            title: 'Reject ntfy',
+            prompt: 'bad',
+            schedule_kind: 'once',
+            delay_minutes: 1,
+            ntfy: true,
+          }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ title: 'Missing hour', prompt: 'bad', schedule_kind: 'daily_at' }),
+        })
+      ).status
+    ).toBe(400);
+
+    // POST valid ops task -> 201
+    const postRes = await ctx.app.request('/api/ops/scheduled-tasks', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: 'API 创建运维巡检',
+        prompt: '检查负载',
+        schedule_kind: 'every_n_hours',
+        hours: 4,
+        persona: 'ops',
+      }),
+    });
+    expect(postRes.status).toBe(201);
+    const posted = ((await postRes.json()) as { ok: boolean; data: ScheduledTaskDto }).data;
+    expect(posted.title).toBe('API 创建运维巡检');
+    expect(posted.persona).toBe('ops');
+    expect(posted.enabled).toBe(true);
+
+    // PATCH existing -> 200, invalid -> 400, missing -> 404
+    const patchRes = await ctx.app.request(`/api/ops/scheduled-tasks/${posted.id}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ title: 'API 更新运维巡检', persona: 'pet', hours: 6, schedule_kind: 'every_n_hours' }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = ((await patchRes.json()) as { ok: boolean; data: ScheduledTaskDto }).data;
+    expect(patched.title).toBe('API 更新运维巡检');
+    expect(patched.persona).toBe('pet');
+    expect(patched.schedule).toEqual({ kind: 'every_n_hours', hours: 6 });
+
+    expect(
+      (
+        await ctx.app.request(`/api/ops/scheduled-tasks/${posted.id}`, {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({ ntfy: false }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks/sched_nonexistent', {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({ enabled: false }),
+        })
+      ).status
+    ).toBe(404);
+
+    // DELETE existing -> 200 (disabled), missing -> 404
+    const delRes = await ctx.app.request(`/api/ops/scheduled-tasks/${posted.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer sched-master-token' },
+    });
+    expect(delRes.status).toBe(200);
+    const deleted = ((await delRes.json()) as { ok: boolean; data: ScheduledTaskDto }).data;
+    expect(deleted.enabled).toBe(false);
+    expect(deleted.next_run_at).toBeNull();
+
+    expect(
+      (
+        await ctx.app.request('/api/ops/scheduled-tasks/sched_nonexistent', {
+          method: 'DELETE',
+          headers: { Authorization: 'Bearer sched-master-token' },
+        })
+      ).status
+    ).toBe(404);
   });
 });

@@ -261,8 +261,33 @@ export const ScheduledTaskLastStatusSchema = z.enum([
   'aborted',
   'waiting_approval',
   'waiting_continue',
+  'skipped',
 ]);
 export type ScheduledTaskLastStatus = z.infer<typeof ScheduledTaskLastStatusSchema>;
+
+export const PetScheduledTaskCreateSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  prompt: z.string().trim().min(1).max(4000),
+  schedule_kind: z.enum(['daily_at', 'every_n_hours', 'once']),
+  hour: z.number().int().min(0).max(23).optional(),
+  minute: z.number().int().min(0).max(59).optional(),
+  hours: z.number().int().min(1).max(168).optional(),
+  run_at: z.union([z.string().max(64), z.number().int()]).optional(),
+  delay_minutes: z.number().positive().max(525_600).optional(),
+  enabled: z.boolean().optional(),
+});
+export type PetScheduledTaskCreate = z.infer<typeof PetScheduledTaskCreateSchema>;
+
+export const PetScheduledTaskUpdateSchema = PetScheduledTaskCreateSchema.partial();
+export type PetScheduledTaskUpdate = z.infer<typeof PetScheduledTaskUpdateSchema>;
+
+export const OpsScheduledTaskCreateSchema = PetScheduledTaskCreateSchema.extend({
+  persona: ScheduledTaskPersonaSchema.optional(),
+});
+export type OpsScheduledTaskCreate = z.infer<typeof OpsScheduledTaskCreateSchema>;
+
+export const OpsScheduledTaskUpdateSchema = OpsScheduledTaskCreateSchema.partial();
+export type OpsScheduledTaskUpdate = z.infer<typeof OpsScheduledTaskUpdateSchema>;
 
 export const ScheduledTaskDtoSchema = z.object({
   id: z.string(),

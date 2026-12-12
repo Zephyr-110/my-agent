@@ -32,6 +32,7 @@ import { createOpsHealthCheckJob } from './ops/health-check-job.js';
 import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
 import { createDeliverFileTool } from './ops/deliver-file-tool.js';
 import { createOpsTools } from './ops/ops-tools.js';
+import { createReadOnlyFsTools } from './ops/read-only-fs-tools.js';
 import {
   createOpsSkillsCatalogHook,
   createOpsTurnSnippetHook,
@@ -132,6 +133,7 @@ export function bootstrapBrain(
     db,
     llm,
     notify,
+    quota,
     scheduledTaskMaxSteps: config.scheduledTaskMaxSteps,
   });
   const uploads = new UploadService(config, db);
@@ -145,6 +147,7 @@ export function bootstrapBrain(
   runtime.registerTools([
     ...createBaseTools({ db, vault, llm, enableDailySanitizeFeed: true }),
     ...createOpsTools({ hand, approvals, opsPetBridge }),
+    ...createReadOnlyFsTools({ allowedDirs: config.readFileAllowedDirs }),
     ...createOpsWebTools({ web }),
     ...createScheduledTaskTools({ scheduledTasks }),
     createDeliverFileTool({ db, uploads, outboxDir: config.outboxDir }),

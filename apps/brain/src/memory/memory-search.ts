@@ -9,7 +9,12 @@ interface SearchHit {
 }
 
 /** Rebuild from the vault on each search so edits made on disk are also searchable. */
-export function searchOpsMemory(vault: VaultManager, query: string, limit: number): SearchHit[] {
+export function searchOpsMemory(
+  vault: VaultManager,
+  query: string,
+  limit: number,
+  opts?: { includePetMemory?: boolean }
+): SearchHit[] {
   const terms = [...new Set(query.trim().split(/\s+/u).filter(Boolean))];
   if (!terms.length) return [];
   const searchable = terms.filter((term) => Array.from(term).length >= 3);
@@ -21,7 +26,7 @@ export function searchOpsMemory(vault: VaultManager, query: string, limit: numbe
     const insert = db.prepare('INSERT INTO memory_fts VALUES (?, ?, ?)');
     db.transaction(() => {
       for (const rel of listMarkdown(vault.memoriesDir)) {
-        if (isPetMemory(rel) || rel === 'INDEX.md') continue;
+        if (rel === 'INDEX.md' || (!opts?.includePetMemory && isPetMemory(rel))) continue;
         const content = vault.readMemory(rel);
         insert.run(rel, extractIndexEntry(rel, content).title, content);
       }

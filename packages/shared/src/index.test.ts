@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OpsScheduledTaskCreateSchema,
+  OpsScheduledTaskUpdateSchema,
+  PetScheduledTaskCreateSchema,
+  PetScheduledTaskUpdateSchema,
+  ScheduledTaskLastStatusSchema,
   UdsRequestSchema,
   WsServerEventSchema,
   canonicalJson,
@@ -35,5 +40,66 @@ describe('@my-agent/shared contracts', () => {
       },
     });
     expect(ev.type).toBe('approval.created');
+  });
+
+  it('validates scheduled task create/update schemas and skipped status', () => {
+    expect(ScheduledTaskLastStatusSchema.parse('skipped')).toBe('skipped');
+
+    const petCreate = PetScheduledTaskCreateSchema.parse({
+      title: '晚安提醒',
+      prompt: '道一声晚安',
+      schedule_kind: 'daily_at',
+      hour: 22,
+      minute: 30,
+    });
+    expect(petCreate.title).toBe('晚安提醒');
+
+    // Pet schema rejects persona and unknown fields (e.g. ntfy)
+    expect(
+      PetScheduledTaskCreateSchema.safeParse({
+        title: '非法任务',
+        prompt: '测试',
+        schedule_kind: 'once',
+        delay_minutes: 5,
+        persona: 'ops',
+      }).success
+    ).toBe(false);
+    expect(
+      PetScheduledTaskCreateSchema.safeParse({
+        title: '非法字段',
+        prompt: '测试',
+        schedule_kind: 'once',
+        delay_minutes: 5,
+        ntfy: true,
+      }).success
+    ).toBe(false);
+
+    // Ops schema extends Pet schema with optional persona and stays strict
+    const opsCreate = OpsScheduledTaskCreateSchema.parse({
+      title: '巡检',
+      prompt: '检查磁盘',
+      schedule_kind: 'every_n_hours',
+      hours: 6,
+      persona: 'ops',
+    });
+    expect(opsCreate.persona).toBe('ops');
+    expect(
+      OpsScheduledTaskCreateSchema.safeParse({
+        title: '巡检',
+        prompt: '检查磁盘',
+        schedule_kind: 'every_n_hours',
+        hours: 6,
+        ntfy: false,
+      }).success
+    ).toBe(false);
+
+    // Partial update schemas accept partial payloads and reject unknown keys
+    expect(PetScheduledTaskUpdateSchema.parse({ enabled: false })).toEqual({ enabled: false });
+    expect(PetScheduledTaskUpdateSchema.safeParse({ persona: 'ops' }).success).toBe(false);
+    expect(OpsScheduledTaskUpdateSchema.parse({ persona: 'pet', title: '改名' })).toEqual({
+      persona: 'pet',
+      title: '改名',
+    });
+    expect(OpsScheduledTaskUpdateSchema.safeParse({ ntfy: true }).success).toBe(false);
   });
 });

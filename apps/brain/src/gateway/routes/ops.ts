@@ -2,6 +2,8 @@ import type { Hono } from 'hono';
 import {
   EtckeeperRollbackBodySchema,
   OpsDailyNoteBodySchema,
+  OpsScheduledTaskCreateSchema,
+  OpsScheduledTaskUpdateSchema,
   type PetDraftReviewStatus,
   ReviewPetDraftBodySchema,
   ScheduledTaskPersonaSchema,
@@ -157,7 +159,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
     return c.json({ ok: true, data: result });
   });
 
-  // --- 2.4e Scheduled Prompt Tasks (Read-Only List API for future UI mounting) ---
+  // --- 2.4e Scheduled Prompt Tasks ---
   app.get('/api/ops/scheduled-tasks', (c) => {
     const enabledRaw = c.req.query('enabled');
     const enabled =
@@ -181,5 +183,63 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
     const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 100)));
     const tasks = deps.scheduledTasks.listTasks({ enabled, persona, limit });
     return c.json({ ok: true, data: tasks });
+  });
+
+  app.post('/api/ops/scheduled-tasks', async (c) => {
+    const parsed = OpsScheduledTaskCreateSchema.safeParse(await readRequestJson(c, null));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      const task = deps.scheduledTasks.createTask(parsed.data);
+      return c.json({ ok: true, data: task }, 201);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: error.message } },
+        400
+      );
+    }
+  });
+
+  app.patch('/api/ops/scheduled-tasks/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!deps.db.getScheduledTask(id)) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Scheduled task not found' } },
+        404
+      );
+    }
+    const parsed = OpsScheduledTaskUpdateSchema.safeParse(await readRequestJson(c, null));
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: parsed.error.message } },
+        400
+      );
+    }
+    try {
+      const updated = deps.scheduledTasks.updateTask(id, parsed.data);
+      return c.json({ ok: true, data: updated });
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return c.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: error.message } },
+        400
+      );
+    }
+  });
+
+  app.delete('/api/ops/scheduled-tasks/:id', (c) => {
+    const id = c.req.param('id');
+    if (!deps.db.getScheduledTask(id)) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Scheduled task not found' } },
+        404
+      );
+    }
+    return c.json({ ok: true, data: deps.scheduledTasks.disableTask(id) });
   });
 }

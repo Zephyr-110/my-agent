@@ -158,24 +158,4 @@ export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
     }
     return c.json({ ok: true, data: task }, 202);
   });
-
-  app.post('/api/chat/tasks/:taskId/resume', (c) => {
-    const taskId = c.req.param('taskId');
-    const quotaError = deps.db.getTask(taskId) && quotaFailure(c);
-    if (quotaError) return quotaError;
-    const task = deps.runtime.continueTask(taskId, 30);
-    if (!task) {
-      return c.json(
-        {
-          ok: false,
-          error: {
-            code: 'NOT_FOUND',
-            message: 'Task not found or has no resumable checkpoint',
-          },
-        },
-        404
-      );
-    }
-    return c.json({ ok: true, data: task }, 202);
-  });
 }

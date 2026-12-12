@@ -60,15 +60,23 @@ export function createBaseTools(deps: {
     },
     {
       name: 'memory_search',
-      scope: 'ops',
+      scope: deps.privatePet ? 'pet' : 'ops',
       buildDefinition: () => tool({
-        description: '搜索酷酷的主记忆、主题档案和日记。对已记录事实不确定时先检索，更新前先查找已有条目。用空格连接多个关键词。',
+        description: deps.privatePet
+          ? '搜索你的私人记忆、笔记和日记。对已记录事实不确定时先检索，更新前先查找已有条目。用空格连接多个关键词。'
+          : '搜索酷酷的主记忆、主题档案和日记。对已记录事实不确定时先检索，更新前先查找已有条目。用空格连接多个关键词。',
         inputSchema: z.object({
           query: z.string().trim().min(1).max(240),
           limit: z.number().int().min(1).max(20).optional(),
         }),
       }),
-      execute: async (input) => searchOpsMemory(deps.vault, String(input.query), Number(input.limit ?? 8)),
+      execute: async (input) =>
+        searchOpsMemory(
+          deps.vault,
+          String(input.query),
+          Number(input.limit ?? 8),
+          deps.privatePet ? { includePetMemory: true } : undefined
+        ),
     },
     {
       name: 'write_memory',
@@ -124,7 +132,7 @@ export function createBaseTools(deps: {
     },
     {
       name: 'search_sessions',
-      scope: 'ops',
+      scope: deps.privatePet ? 'pet' : 'ops',
       buildDefinition: () =>
         tool({
           description:
@@ -139,7 +147,7 @@ export function createBaseTools(deps: {
     },
     {
       name: 'read_session',
-      scope: 'ops',
+      scope: deps.privatePet ? 'pet' : 'ops',
       buildDefinition: () =>
         tool({
           description: 'Read recent messages from another session by session_id.',

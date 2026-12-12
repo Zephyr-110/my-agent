@@ -11,8 +11,6 @@ export class TokenQuotaError extends Error {
 }
 
 export class TokenQuota {
-  private queue = Promise.resolve();
-
   constructor(
     private readonly db: AgentDatabase,
     private readonly userId: string,
@@ -29,7 +27,7 @@ export class TokenQuota {
     this.db.setAppSetting('monthly_token_limit', limit === 0 ? 0 : Number.MAX_SAFE_INTEGER);
   }
 
-  private isPaused(): boolean {
+  isPaused(): boolean {
     return this.userId !== OWNER_ID && this.db.getAppSetting<number>('monthly_token_limit')?.value === 0;
   }
 
@@ -45,25 +43,17 @@ export class TokenQuota {
   }
 
   async run<T>(call: (record: (usage: LanguageModelUsage) => void) => Promise<T>): Promise<T> {
-    const previous = this.queue;
-    let release!: () => void;
-    this.queue = new Promise((resolve) => { release = resolve; });
-    await previous;
-    try {
-      const month = new Date().toISOString().slice(0, 7);
-      this.assertAvailable();
-      return await call((usage) => {
-        const reported = usage.raw?.total_tokens ?? usage.raw?.totalTokenCount ?? usage.raw?.totalTokens;
-        const tokens = typeof reported === 'number' ? reported
-          : usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
-        if (!Number.isSafeInteger(tokens) || tokens <= 0) return;
-        this.db.sqlite.prepare(`
-          INSERT INTO monthly_token_usage (month, tokens) VALUES (?, ?)
-          ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens
-        `).run(month, tokens);
-      });
-    } finally {
-      release();
-    }
+    const month = new Date().toISOString().slice(0, 7);
+    this.assertAvailable();
+    return await call((usage) => {
+      const reported = usage.raw?.total_tokens ?? usage.raw?.totalTokenCount ?? usage.raw?.totalTokens;
+      const tokens = typeof reported === 'number' ? reported
+        : usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
+      if (!Number.isSafeInteger(tokens) || tokens <= 0) return;
+      this.db.sqlite.prepare(`
+        INSERT INTO monthly_token_usage (month, tokens) VALUES (?, ?)
+        ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens
+      `).run(month, tokens);
+    });
   }
 }
