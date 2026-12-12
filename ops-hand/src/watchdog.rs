@@ -148,7 +148,7 @@ pub async fn run_watchdog(cfg: WatchdogConfig) {
         }
 
         // Check sshd liveness every 4th tick (~2 min) on Linux
-        if cfg.check_sshd && tick_count % 4 == 0 {
+        if cfg.check_sshd && tick_count.is_multiple_of(4) {
             ensure_sshd_alive(&ntfy_client, &cfg).await;
         }
     }

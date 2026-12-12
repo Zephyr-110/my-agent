@@ -77,6 +77,7 @@ pub struct HandConfig {
     pub shell_user: Option<String>,
     pub blocked_paths: Vec<String>,
     pub stripped_env_prefixes: Vec<String>,
+    pub allowed_systemd_units: Vec<String>,
     pub l3_rules: Vec<L3RuleConfig>,
     pub watchdog: WatchdogConfig,
 }
@@ -115,10 +116,19 @@ impl Default for HandConfig {
                 "NTFY_TOKEN".to_string(),
                 "DOUYIN_".to_string(),
             ],
+            allowed_systemd_units: default_allowed_systemd_units(),
             l3_rules: default_l3_rules(),
             watchdog: WatchdogConfig::default(),
         }
     }
+}
+
+pub fn default_allowed_systemd_units() -> Vec<String> {
+    vec![
+        "agent-brain.service".to_string(),
+        "ops-hand.service".to_string(),
+        "caddy.service".to_string(),
+    ]
 }
 
 pub fn default_l3_rules() -> Vec<L3RuleConfig> {
@@ -190,45 +200,67 @@ impl HandConfig {
         } else {
             cfg.hmac_secret = normalize_secret(&cfg.hmac_secret);
         }
-        if let Ok(sock) = std::env::var("HAND_SOCKET_PATH") {
-            if !sock.trim().is_empty() {
-                cfg.socket_path = sock.trim().to_string();
-            }
+        if let Ok(sock) = std::env::var("HAND_SOCKET_PATH")
+            && !sock.trim().is_empty()
+        {
+            cfg.socket_path = sock.trim().to_string();
         }
-        if let Ok(tcp) = std::env::var("HAND_LISTEN_TCP") {
-            if !tcp.trim().is_empty() {
-                cfg.listen_tcp = Some(tcp.trim().to_string());
-            }
+        if let Ok(tcp) = std::env::var("HAND_LISTEN_TCP")
+            && !tcp.trim().is_empty()
+        {
+            cfg.listen_tcp = Some(tcp.trim().to_string());
         }
-        if let Ok(url) = std::env::var("BRAIN_HEALTH_URL") {
-            if !url.trim().is_empty() {
-                cfg.watchdog.brain_health_url = url.trim().to_string();
-            }
+        if let Ok(url) = std::env::var("BRAIN_HEALTH_URL")
+            && !url.trim().is_empty()
+        {
+            cfg.watchdog.brain_health_url = url.trim().to_string();
         }
         if let Ok(enabled) = std::env::var("WATCHDOG_ENABLED") {
             cfg.watchdog.enabled = matches!(enabled.as_str(), "1" | "true" | "TRUE" | "yes");
         }
-        if let Ok(ntfy_url) = std::env::var("NTFY_URL") {
-            if !ntfy_url.trim().is_empty() {
-                cfg.watchdog.ntfy_url = Some(ntfy_url.trim().to_string());
-            }
+        if let Ok(ntfy_url) = std::env::var("NTFY_URL")
+            && !ntfy_url.trim().is_empty()
+        {
+            cfg.watchdog.ntfy_url = Some(ntfy_url.trim().to_string());
         }
-        if let Ok(ntfy_topic) = std::env::var("NTFY_TOPIC") {
-            if !ntfy_topic.trim().is_empty() {
-                cfg.watchdog.ntfy_topic = Some(ntfy_topic.trim().to_string());
-            }
+        if let Ok(ntfy_topic) = std::env::var("NTFY_TOPIC")
+            && !ntfy_topic.trim().is_empty()
+        {
+            cfg.watchdog.ntfy_topic = Some(ntfy_topic.trim().to_string());
         }
-        if let Ok(ntfy_token) = std::env::var("NTFY_TOKEN") {
-            if !ntfy_token.trim().is_empty() {
-                cfg.watchdog.ntfy_token = Some(ntfy_token.trim().to_string());
-            }
+        if let Ok(ntfy_token) = std::env::var("NTFY_TOKEN")
+            && !ntfy_token.trim().is_empty()
+        {
+            cfg.watchdog.ntfy_token = Some(ntfy_token.trim().to_string());
         }
-        if let Ok(public_url) = std::env::var("PUBLIC_BASE_URL") {
-            if !public_url.trim().is_empty() {
-                cfg.watchdog.public_base_url = Some(public_url.trim().to_string());
-            }
+        if let Ok(public_url) = std::env::var("PUBLIC_BASE_URL")
+            && !public_url.trim().is_empty()
+        {
+            cfg.watchdog.public_base_url = Some(public_url.trim().to_string());
         }
 
         Ok(cfg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_toml_without_allowed_systemd_units_uses_defaults() {
+        let legacy_toml = r#"
+socket_path = "/run/my-agent/hand.sock"
+hmac_secret = "test-secret"
+"#;
+        let cfg: HandConfig = toml::from_str(legacy_toml).unwrap();
+        assert_eq!(
+            cfg.allowed_systemd_units,
+            vec![
+                "agent-brain.service".to_string(),
+                "ops-hand.service".to_string(),
+                "caddy.service".to_string(),
+            ]
+        );
     }
 }

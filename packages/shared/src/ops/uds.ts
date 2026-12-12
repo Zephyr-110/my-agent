@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const UdsActionSchema = z.enum([
   'sys.metrics',
+  'sys.service_status',
   'shell.exec',
   'backup.etckeeper',
 ]);
@@ -24,6 +25,31 @@ export const SysMetricsDataSchema = z.object({
   uptime_sec: z.number(),
 });
 export type SysMetricsData = z.infer<typeof SysMetricsDataSchema>;
+
+export const SysServiceStatusParamsSchema = z
+  .object({
+    unit: z.string().min(1).optional(),
+    units: z.array(z.string().min(1)).max(10).optional(),
+  })
+  .strict();
+export type SysServiceStatusParams = z.infer<typeof SysServiceStatusParamsSchema>;
+
+export const SystemdUnitStatusSchema = z.object({
+  unit: z.string(),
+  load_state: z.string(),
+  active_state: z.string(),
+  sub_state: z.string(),
+  main_pid: z.number().int().nonnegative().nullable(),
+  memory_current_bytes: z.number().int().nonnegative().nullable(),
+  active_enter_monotonic_us: z.number().int().nonnegative().nullable(),
+  error: z.string().optional(),
+});
+export type SystemdUnitStatus = z.infer<typeof SystemdUnitStatusSchema>;
+
+export const SysServiceStatusDataSchema = z.object({
+  units: z.array(SystemdUnitStatusSchema),
+});
+export type SysServiceStatusData = z.infer<typeof SysServiceStatusDataSchema>;
 
 export const ShellExecParamsSchema = z.object({
   command: z.string().min(1),

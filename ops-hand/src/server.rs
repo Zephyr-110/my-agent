@@ -1,13 +1,171 @@
 use crate::config::HandConfig;
-use crate::guard::{GuardDecision, SecurityGuard};
+use crate::guard::{GuardDecision, SecurityGuard, extract_requested_systemd_units};
 use crate::protocol::{UdsRequest, UdsResponse, UdsStreamChunk};
 use crate::shell::{
     EtckeeperParams, ShellExecParams, StreamOutputChunk, collect_metrics, exec_etckeeper,
     exec_shell,
 };
+use serde::{Deserialize, Serialize};
+use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc};
+
+const SERVICE_STATUS_TIMEOUT_SECS: u64 = 5;
+const SYSTEMCTL_SHOW_PROPERTIES: &str =
+    "Id,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,ActiveEnterTimestampMonotonic";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemdUnitStatus {
+    pub unit: String,
+    pub load_state: String,
+    pub active_state: String,
+    pub sub_state: String,
+    pub main_pid: Option<u32>,
+    pub memory_current_bytes: Option<u64>,
+    pub active_enter_monotonic_us: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl SystemdUnitStatus {
+    fn with_error(unit: &str, message: String) -> Self {
+        Self {
+            unit: unit.to_string(),
+            load_state: "unknown".to_string(),
+            active_state: "unknown".to_string(),
+            sub_state: "unknown".to_string(),
+            main_pid: None,
+            memory_current_bytes: None,
+            active_enter_monotonic_us: None,
+            error: Some(message),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SysServiceStatusData {
+    pub units: Vec<SystemdUnitStatus>,
+}
+
+pub fn parse_systemctl_show_output(requested_unit: &str, stdout: &str) -> SystemdUnitStatus {
+    let mut unit = requested_unit.to_string();
+    let mut load_state = String::new();
+    let mut active_state = String::new();
+    let mut sub_state = String::new();
+    let mut main_pid: Option<u32> = None;
+    let mut memory_current_bytes: Option<u64> = None;
+    let mut active_enter_monotonic_us: Option<u64> = None;
+
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        let Some((key, raw_val)) = line.split_once('=') else {
+            continue;
+        };
+        let val = raw_val.trim();
+        match key {
+            "Id" => {
+                if !val.is_empty() {
+                    unit = val.to_string();
+                }
+            }
+            "LoadState" => load_state = val.to_string(),
+            "ActiveState" => active_state = val.to_string(),
+            "SubState" => sub_state = val.to_string(),
+            "MainPID" => {
+                main_pid = val.parse::<u32>().ok();
+            }
+            "MemoryCurrent" => {
+                memory_current_bytes = if val == "[not set]" {
+                    None
+                } else {
+                    val.parse::<u64>().ok().filter(|&bytes| bytes != u64::MAX)
+                };
+            }
+            "ActiveEnterTimestampMonotonic" => {
+                active_enter_monotonic_us = val.parse::<u64>().ok();
+            }
+            _ => {}
+        }
+    }
+
+    SystemdUnitStatus {
+        unit,
+        load_state,
+        active_state,
+        sub_state,
+        main_pid,
+        memory_current_bytes,
+        active_enter_monotonic_us,
+        error: None,
+    }
+}
+
+async fn query_single_systemd_unit(unit: &str) -> SystemdUnitStatus {
+    let mut cmd = Command::new("systemctl");
+    cmd.args([
+        "show",
+        "--no-pager",
+        &format!("--property={}", SYSTEMCTL_SHOW_PROPERTIES),
+        unit,
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
+
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(err) => {
+            return SystemdUnitStatus::with_error(
+                unit,
+                format!("Failed to spawn systemctl: {}", err),
+            );
+        }
+    };
+
+    match tokio::time::timeout(
+        Duration::from_secs(SERVICE_STATUS_TIMEOUT_SECS),
+        child.wait_with_output(),
+    )
+    .await
+    {
+        Ok(Ok(output)) => {
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                let msg = if stderr.is_empty() {
+                    format!("systemctl exited with status {}", output.status)
+                } else {
+                    format!("systemctl exited with status {}: {}", output.status, stderr)
+                };
+                return SystemdUnitStatus::with_error(unit, msg);
+            }
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            parse_systemctl_show_output(unit, &stdout)
+        }
+        Ok(Err(err)) => SystemdUnitStatus::with_error(
+            unit,
+            format!("Failed to read systemctl output: {}", err),
+        ),
+        Err(_) => SystemdUnitStatus::with_error(
+            unit,
+            format!(
+                "systemctl show timed out after {}s",
+                SERVICE_STATUS_TIMEOUT_SECS
+            ),
+        ),
+    }
+}
+
+async fn query_systemd_units(units: &[String]) -> SysServiceStatusData {
+    let mut results = Vec::with_capacity(units.len());
+    for unit in units {
+        results.push(query_single_systemd_unit(unit).await);
+    }
+    SysServiceStatusData { units: results }
+}
 
 pub struct HandServerState {
     pub config: HandConfig,
@@ -36,6 +194,9 @@ impl HandServerState {
             GuardDecision::InvalidToken { message } => {
                 return UdsResponse::err(req.id, "INVALID_TOKEN", message);
             }
+            GuardDecision::Denied { code, message } => {
+                return UdsResponse::err(req.id, code, message);
+            }
         }
 
         let timeout_ms = req.timeout_ms.unwrap_or(self.config.default_timeout_ms);
@@ -46,6 +207,16 @@ impl HandServerState {
                     .unwrap_or_else(|_| serde_json::json!({}));
                 UdsResponse::ok(req.id, data)
             }
+            "sys.service_status" => match extract_requested_systemd_units(
+                &req.params,
+                &self.config.allowed_systemd_units,
+            ) {
+                Ok(units) => {
+                    let data = query_systemd_units(&units).await;
+                    UdsResponse::ok(req.id, serde_json::to_value(data).unwrap())
+                }
+                Err((code, message)) => UdsResponse::err(req.id, code, message),
+            },
             "shell.exec" => match serde_json::from_value::<ShellExecParams>(req.params) {
                 Ok(params) => match exec_shell(
                     params,
@@ -126,10 +297,10 @@ where
                                 stream: if chunk.is_stderr { "stderr" } else { "stdout" },
                                 chunk: chunk.text,
                             };
-                            if let Ok(encoded) = serde_json::to_string(&frame) {
-                                if write_ndjson_line(&w_clone, &encoded).await.is_err() {
-                                    break;
-                                }
+                            if let Ok(encoded) = serde_json::to_string(&frame)
+                                && write_ndjson_line(&w_clone, &encoded).await.is_err()
+                            {
+                                break;
                             }
                         }
                     });
@@ -277,5 +448,108 @@ async fn run_tcp_listener(addr: &str, state: Arc<HandServerState>) -> Result<(),
                 tracing::error!("TCP accept error: {}", err);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_running_service_systemctl_show_output() {
+        let output = "\
+Id=agent-brain.service
+LoadState=loaded
+ActiveState=active
+SubState=running
+MainPID=4210
+MemoryCurrent=134217728
+ActiveEnterTimestampMonotonic=987654321
+";
+        let parsed = parse_systemctl_show_output("agent-brain.service", output);
+        assert_eq!(
+            parsed,
+            SystemdUnitStatus {
+                unit: "agent-brain.service".to_string(),
+                load_state: "loaded".to_string(),
+                active_state: "active".to_string(),
+                sub_state: "running".to_string(),
+                main_pid: Some(4210),
+                memory_current_bytes: Some(134_217_728),
+                active_enter_monotonic_us: Some(987_654_321),
+                error: None,
+            }
+        );
+        let json = serde_json::to_value(&parsed).unwrap();
+        assert!(json.get("error").is_none());
+    }
+
+    #[test]
+    fn parses_inactive_service_and_not_set_memory_current_as_null() {
+        let output = "\
+Id=caddy.service
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+MainPID=0
+MemoryCurrent=[not set]
+ActiveEnterTimestampMonotonic=0
+";
+        let parsed = parse_systemctl_show_output("caddy.service", output);
+        assert_eq!(parsed.unit, "caddy.service");
+        assert_eq!(parsed.load_state, "loaded");
+        assert_eq!(parsed.active_state, "inactive");
+        assert_eq!(parsed.sub_state, "dead");
+        assert_eq!(parsed.main_pid, Some(0));
+        assert_eq!(parsed.memory_current_bytes, None);
+        assert_eq!(parsed.active_enter_monotonic_us, Some(0));
+        assert_eq!(parsed.error, None);
+
+        let json = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(json["memory_current_bytes"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn handles_non_numeric_or_max_memory_current_gracefully() {
+        let output_non_num = "\
+Id=ops-hand.service
+LoadState=loaded
+ActiveState=active
+SubState=running
+MainPID=101
+MemoryCurrent=infinity
+ActiveEnterTimestampMonotonic=555
+";
+        let parsed1 = parse_systemctl_show_output("ops-hand.service", output_non_num);
+        assert_eq!(parsed1.memory_current_bytes, None);
+        assert_eq!(parsed1.main_pid, Some(101));
+
+        let output_u64_max = format!(
+            "Id=ops-hand.service\nLoadState=loaded\nActiveState=active\nSubState=running\nMainPID=101\nMemoryCurrent={}\nActiveEnterTimestampMonotonic=555\n",
+            u64::MAX
+        );
+        let parsed2 = parse_systemctl_show_output("ops-hand.service", &output_u64_max);
+        assert_eq!(parsed2.memory_current_bytes, None);
+    }
+
+    #[tokio::test]
+    async fn handle_request_rejects_disallowed_unit_with_forbidden() {
+        let state = HandServerState::new(HandConfig::default());
+        let resp = state
+            .handle_request(
+                UdsRequest {
+                    id: "req_svc_deny".to_string(),
+                    action: "sys.service_status".to_string(),
+                    params: serde_json::json!({ "unit": "sshd.service" }),
+                    approval_token: None,
+                    timeout_ms: None,
+                    stream: false,
+                },
+                None,
+            )
+            .await;
+        assert!(!resp.ok);
+        assert!(!resp.requires_approval);
+        assert_eq!(resp.error.as_ref().map(|e| e.code.as_str()), Some("FORBIDDEN"));
     }
 }

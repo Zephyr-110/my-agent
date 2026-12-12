@@ -29,6 +29,111 @@ pub enum GuardDecision {
     Allowed,
     RequiresApproval { rule: String, message: String },
     InvalidToken { message: String },
+    Denied { code: String, message: String },
+}
+
+pub const MAX_SERVICE_STATUS_UNITS: usize = 10;
+
+pub fn is_valid_systemd_unit_name(unit: &str) -> bool {
+    !unit.is_empty()
+        && !unit.starts_with('-')
+        && !unit.contains("..")
+        && unit
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-'))
+}
+
+pub fn extract_requested_systemd_units(
+    params: &Value,
+    allowed_units: &[String],
+) -> Result<Vec<String>, (&'static str, String)> {
+    let mut raw_units: Vec<String> = Vec::new();
+    match params {
+        Value::Null => {}
+        Value::Object(map) => {
+            if let Some(unit_val) = map.get("unit")
+                && !unit_val.is_null()
+            {
+                let Some(unit_str) = unit_val.as_str() else {
+                    return Err(("BAD_REQUEST", "'unit' must be a string".to_string()));
+                };
+                raw_units.push(unit_str.to_string());
+            }
+            if let Some(units_val) = map.get("units")
+                && !units_val.is_null()
+            {
+                let Some(arr) = units_val.as_array() else {
+                    return Err((
+                        "BAD_REQUEST",
+                        "'units' must be an array of strings".to_string(),
+                    ));
+                };
+                for item in arr {
+                    let Some(unit_str) = item.as_str() else {
+                        return Err((
+                            "BAD_REQUEST",
+                            "Every entry in 'units' must be a string".to_string(),
+                        ));
+                    };
+                    raw_units.push(unit_str.to_string());
+                }
+            }
+        }
+        _ => {
+            return Err((
+                "BAD_REQUEST",
+                "sys.service_status params must be a JSON object".to_string(),
+            ));
+        }
+    }
+
+    if raw_units.is_empty() {
+        let defaults: Vec<String> = allowed_units
+            .iter()
+            .take(MAX_SERVICE_STATUS_UNITS)
+            .cloned()
+            .collect();
+        for unit in &defaults {
+            if !is_valid_systemd_unit_name(unit) {
+                return Err((
+                    "FORBIDDEN",
+                    format!("Configured systemd unit '{}' has invalid characters", unit),
+                ));
+            }
+        }
+        return Ok(defaults);
+    }
+
+    if raw_units.len() > MAX_SERVICE_STATUS_UNITS {
+        return Err((
+            "BAD_REQUEST",
+            format!(
+                "At most {} systemd units may be queried per request",
+                MAX_SERVICE_STATUS_UNITS
+            ),
+        ));
+    }
+
+    let mut deduped: Vec<String> = Vec::with_capacity(raw_units.len());
+    for unit in raw_units {
+        if !is_valid_systemd_unit_name(&unit) {
+            return Err(("FORBIDDEN", format!("Invalid systemd unit name '{}'", unit)));
+        }
+        if !allowed_units.iter().any(|allowed| allowed == &unit) {
+            return Err((
+                "FORBIDDEN",
+                format!(
+                    "Systemd unit '{}' is not in allowed_systemd_units allowlist",
+                    unit
+                ),
+            ));
+        }
+        if !deduped.contains(&unit) {
+            deduped.push(unit);
+        }
+    }
+
+    Ok(deduped)
 }
 
 struct CompiledRule {
@@ -43,6 +148,7 @@ pub struct SecurityGuard {
     rules: Vec<CompiledRule>,
     blocked_paths: Vec<String>,
     stripped_env_prefixes: Vec<String>,
+    allowed_systemd_units: Vec<String>,
     used_nonces: Mutex<LruCache<String, i64>>,
 }
 
@@ -77,6 +183,7 @@ impl SecurityGuard {
                 .iter()
                 .map(|p| p.to_uppercase())
                 .collect(),
+            allowed_systemd_units: cfg.allowed_systemd_units.clone(),
             used_nonces: Mutex::new(LruCache::new(NonZeroUsize::new(4096).unwrap())),
         }
     }
@@ -97,6 +204,15 @@ impl SecurityGuard {
     ) -> GuardDecision {
         match action {
             "sys.metrics" => GuardDecision::Allowed,
+            "sys.service_status" => {
+                match extract_requested_systemd_units(params, &self.allowed_systemd_units) {
+                    Ok(_) => GuardDecision::Allowed,
+                    Err((code, message)) => GuardDecision::Denied {
+                        code: code.to_string(),
+                        message,
+                    },
+                }
+            }
             "backup.etckeeper" => {
                 let op = params
                     .get("op")
@@ -358,8 +474,10 @@ mod tests {
 
     #[test]
     fn verifies_exact_typescript_generated_golden_hmac_token() {
-        let mut cfg = HandConfig::default();
-        cfg.hmac_secret = "golden-shared-secret-2026".to_string();
+        let cfg = HandConfig {
+            hmac_secret: "golden-shared-secret-2026".to_string(),
+            ..Default::default()
+        };
         let guard = SecurityGuard::from_config(&cfg);
 
         // Token produced by apps/brain/src/approval/hmac.ts signApprovalToken()
@@ -488,8 +606,10 @@ mod tests {
 
     #[test]
     fn normalizes_hmac_secret_and_reports_diagnostic_fingerprint_on_mismatch() {
-        let mut cfg = HandConfig::default();
-        cfg.hmac_secret = "  \"quoted-shared-secret-123\" \r\n".to_string();
+        let cfg = HandConfig {
+            hmac_secret: "  \"quoted-shared-secret-123\" \r\n".to_string(),
+            ..Default::default()
+        };
         let guard = SecurityGuard::from_config(&cfg);
         let params = json!({ "command": "ufw allow 80/tcp" });
         let payload = HmacTokenPayload {
@@ -510,6 +630,87 @@ mod tests {
         assert!(matches!(
             err,
             GuardDecision::InvalidToken { ref message } if message.contains("ops-hand secret_fp=")
+        ));
+    }
+
+    #[test]
+    fn allows_whitelisted_systemd_units_and_defaults_on_empty_params() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+
+        assert_eq!(
+            guard.check_request(
+                "sys.service_status",
+                &json!({ "unit": "caddy.service" }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+        assert_eq!(
+            guard.check_request(
+                "sys.service_status",
+                &json!({ "units": ["agent-brain.service", "ops-hand.service"] }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+        assert_eq!(
+            guard.check_request("sys.service_status", &json!({}), None),
+            GuardDecision::Allowed
+        );
+        assert_eq!(
+            guard.check_request("sys.service_status", &json!({ "units": [] }), None),
+            GuardDecision::Allowed
+        );
+    }
+
+    #[test]
+    fn rejects_non_whitelisted_and_malicious_systemd_units() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+
+        // Non-whitelisted valid unit
+        assert!(matches!(
+            guard.check_request(
+                "sys.service_status",
+                &json!({ "unit": "sshd.service" }),
+                None
+            ),
+            GuardDecision::Denied { ref code, .. } if code == "FORBIDDEN"
+        ));
+
+        // Mixed allowlist + non-allowlist array must be rejected
+        assert!(matches!(
+            guard.check_request(
+                "sys.service_status",
+                &json!({ "units": ["caddy.service", "sshd.service"] }),
+                None
+            ),
+            GuardDecision::Denied { ref code, .. } if code == "FORBIDDEN"
+        ));
+
+        // Command injection & path traversal & whitespace & flag injection
+        for bad in [
+            "caddy.service; rm -rf /",
+            "../etc/passwd",
+            "caddy.service && id",
+            "caddy.service\nsshd.service",
+            "--host=evil",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    guard.check_request("sys.service_status", &json!({ "unit": bad }), None),
+                    GuardDecision::Denied { ref code, .. } if code == "FORBIDDEN"
+                ),
+                "expected FORBIDDEN for {:?}",
+                bad
+            );
+        }
+
+        // Exceeding 10 units per request is rejected
+        let too_many: Vec<&str> = vec!["caddy.service"; MAX_SERVICE_STATUS_UNITS + 1];
+        assert!(matches!(
+            guard.check_request("sys.service_status", &json!({ "units": too_many }), None),
+            GuardDecision::Denied { ref code, .. } if code == "BAD_REQUEST"
         ));
     }
 }

@@ -5,6 +5,8 @@ import {
   PetScheduledTaskCreateSchema,
   PetScheduledTaskUpdateSchema,
   ScheduledTaskLastStatusSchema,
+  SysServiceStatusDataSchema,
+  SysServiceStatusParamsSchema,
   UdsRequestSchema,
   WsServerEventSchema,
   canonicalJson,
@@ -101,5 +103,39 @@ describe('@my-agent/shared contracts', () => {
       title: '改名',
     });
     expect(OpsScheduledTaskUpdateSchema.safeParse({ ntfy: true }).success).toBe(false);
+  });
+
+  it('validates sys.service_status UDS action, params, and structured response', () => {
+    const req = UdsRequestSchema.parse({
+      id: 'req_svc_01',
+      action: 'sys.service_status',
+      params: SysServiceStatusParamsSchema.parse({ units: ['agent-brain.service', 'caddy.service'] }),
+    });
+    expect(req.action).toBe('sys.service_status');
+
+    const data = SysServiceStatusDataSchema.parse({
+      units: [
+        {
+          unit: 'agent-brain.service',
+          load_state: 'loaded',
+          active_state: 'active',
+          sub_state: 'running',
+          main_pid: 1234,
+          memory_current_bytes: 67108864,
+          active_enter_monotonic_us: 987654,
+        },
+        {
+          unit: 'caddy.service',
+          load_state: 'loaded',
+          active_state: 'inactive',
+          sub_state: 'dead',
+          main_pid: 0,
+          memory_current_bytes: null,
+          active_enter_monotonic_us: 0,
+        },
+      ],
+    });
+    expect(data.units).toHaveLength(2);
+    expect(data.units[1]?.memory_current_bytes).toBeNull();
   });
 });

@@ -352,13 +352,13 @@ pub async fn exec_etckeeper(
                 "stderr": "",
             }));
         }
-        return Ok(json!({
+        Ok(json!({
             "op": params.op,
             "exit_code": 0,
             "stdout": "etckeeper is only active on Linux hosts (simulated OK on Windows dev)",
             "stderr": "",
             "commit_hash": params.commit_hash,
-        }));
+        }))
     }
 
     #[cfg(unix)]
