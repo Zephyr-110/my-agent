@@ -12,7 +12,10 @@ import {
   READ_FILE_MAX_LINES,
   SEARCH_MAX_MATCHES,
 } from './ops/read-only-fs-tools.js';
-import type { ToolExecutionContext } from './runtime/tool-registry.js';
+import {
+  ToolRegistry,
+  type ToolExecutionContext,
+} from './runtime/tool-registry.js';
 
 const cleanupDirs: string[] = [];
 
@@ -70,6 +73,14 @@ describe('read-only ops filesystem & metrics tools', () => {
     };
     const sysMetrics = vi.fn(async () => metricsPayload);
     const serviceStatus = vi.fn(async () => ({ units: [] }));
+    const serviceLogs = vi.fn(async () => ({
+      unit: 'agent-brain.service',
+      lines_requested: 50,
+      line_count: 0,
+      truncated: false,
+      redacted: false,
+      logs: '',
+    }));
     const opsTools = createOpsTools({
       hand: {
         call: vi.fn(),
@@ -77,6 +88,7 @@ describe('read-only ops filesystem & metrics tools', () => {
         etckeeper: vi.fn(),
         sysMetrics,
         serviceStatus,
+        serviceLogs,
       },
       approvals: {} as never,
     });
@@ -103,6 +115,14 @@ describe('read-only ops filesystem & metrics tools', () => {
       ],
     };
     const serviceStatus = vi.fn(async () => sample);
+    const serviceLogs = vi.fn(async () => ({
+      unit: 'agent-brain.service',
+      lines_requested: 50,
+      line_count: 0,
+      truncated: false,
+      redacted: false,
+      logs: '',
+    }));
     const opsTools = createOpsTools({
       hand: {
         call: vi.fn(),
@@ -110,6 +130,7 @@ describe('read-only ops filesystem & metrics tools', () => {
         etckeeper: vi.fn(),
         sysMetrics: vi.fn(),
         serviceStatus,
+        serviceLogs,
       },
       approvals: {} as never,
     });
@@ -149,6 +170,95 @@ describe('read-only ops filesystem & metrics tools', () => {
       expect.objectContaining({ timeoutMs: 10_000 })
     );
     expect(parsed).toEqual(sample);
+  });
+
+  it('registers get_service_logs as ops-only (hidden in pet mode), parses HandClient response, and forwards errors', async () => {
+    const sample = {
+      unit: 'agent-brain.service',
+      lines_requested: 20,
+      line_count: 2,
+      truncated: false,
+      redacted: true,
+      logs: '2026-12-12T20:00:00+0800 vps agent-brain[1]: GET /api/ops/tasks 200\n2026-12-12T20:00:01+0800 vps agent-brain[1]: Authorization: [REDACTED]\n',
+    };
+    const serviceLogs = vi.fn(async () => sample);
+    const opsTools = createOpsTools({
+      hand: {
+        call: vi.fn(),
+        execShell: vi.fn(),
+        etckeeper: vi.fn(),
+        sysMetrics: vi.fn(),
+        serviceStatus: vi.fn(),
+        serviceLogs,
+      },
+      approvals: {} as never,
+    });
+
+    const logsTool = opsTools.find((t) => t.name === 'get_service_logs');
+    expect(logsTool).toBeDefined();
+    expect(logsTool!.scope).toBe('ops');
+
+    // Physically omitted from pet mode via ToolRegistry
+    const registry = new ToolRegistry();
+    registry.registerMany(opsTools);
+    const opsBuild = registry.buildForTask(
+      { task: dummyCtx.task, isPetMode: false },
+      dummyCtx.spawnSubagentTask
+    );
+    const petBuild = registry.buildForTask(
+      { task: dummyCtx.task, isPetMode: true },
+      dummyCtx.spawnSubagentTask
+    );
+    expect(Object.keys(opsBuild.tools)).toContain('get_service_logs');
+    expect(Object.keys(petBuild.tools)).not.toContain('get_service_logs');
+
+    // Forwards params cleanly to hand.serviceLogs
+    await expect(
+      logsTool!.execute(
+        { unit: 'agent-brain.service', lines: 20, since: '15 minutes ago' },
+        dummyCtx
+      )
+    ).resolves.toEqual(sample);
+    expect(serviceLogs).toHaveBeenLastCalledWith(
+      { unit: 'agent-brain.service', lines: 20, since: '15 minutes ago' },
+      { taskId: 'tsk_test' }
+    );
+
+    // HandClient.serviceLogs parses valid response via SysServiceLogsDataSchema (10_000ms timeout)
+    const client = new HandClient({} as never, {} as never, {} as never);
+    const callSpy = vi.spyOn(client, 'call').mockResolvedValueOnce({
+      id: 'req_logs_ok',
+      ok: true,
+      requires_approval: false,
+      data: sample,
+      error: null,
+    });
+    const parsed = await client.serviceLogs({
+      unit: 'agent-brain.service',
+      lines: 20,
+      since: '15 minutes ago',
+    });
+    expect(callSpy).toHaveBeenCalledWith(
+      'sys.service_logs',
+      { unit: 'agent-brain.service', lines: 20, since: '15 minutes ago' },
+      expect.objectContaining({ timeoutMs: 10_000 })
+    );
+    expect(parsed).toEqual(sample);
+
+    // HandClient.serviceLogs propagates FORBIDDEN / INVALID_PARAMS error codes cleanly
+    callSpy.mockResolvedValueOnce({
+      id: 'req_logs_deny',
+      ok: false,
+      requires_approval: false,
+      data: null,
+      error: {
+        code: 'FORBIDDEN',
+        message: "Systemd unit 'sshd.service' is not in allowed_systemd_units allowlist",
+      },
+    });
+    await expect(client.serviceLogs({ unit: 'sshd.service' })).rejects.toThrow(
+      /FORBIDDEN:.*sshd\.service/
+    );
   });
 
   it('allows reading & literal case-insensitive searching inside allowed dirs and rejects outside paths', async () => {

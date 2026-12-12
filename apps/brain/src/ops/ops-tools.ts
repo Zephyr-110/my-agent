@@ -122,6 +122,50 @@ export function createOpsTools(deps: {
       },
     },
     {
+      name: 'get_service_logs',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description:
+            'Read-only structured journalctl logs for an allowlisted systemd service via ops-hand (no L3 approval required). Prefer this over exec_shell for checking service logs; returns ISO-timestamped logs capped at 32 KiB with credential redaction.',
+          inputSchema: z.object({
+            unit: z
+              .string()
+              .min(1)
+              .describe('Allowlisted systemd unit name, e.g. "agent-brain.service"'),
+            lines: z
+              .number()
+              .int()
+              .min(1)
+              .max(100)
+              .optional()
+              .describe('Number of recent log lines to fetch (1-100, default 50)'),
+            since: z
+              .string()
+              .min(1)
+              .max(32)
+              .optional()
+              .describe('Optional journalctl --since window, e.g. "15 minutes ago" or "2026-12-12 10:00:00"'),
+          }),
+        }),
+      execute: async (input, { task }) => {
+        const unit = String(input.unit ?? '').trim();
+        const lines = input.lines !== undefined ? Number(input.lines) : undefined;
+        const since =
+          typeof input.since === 'string' && input.since.trim().length > 0
+            ? input.since.trim()
+            : undefined;
+        return deps.hand.serviceLogs(
+          {
+            unit,
+            ...(lines !== undefined ? { lines } : {}),
+            ...(since !== undefined ? { since } : {}),
+          },
+          { taskId: task.id }
+        );
+      },
+    },
+    {
       name: 'etckeeper_commit',
       scope: 'ops',
       buildDefinition: () =>

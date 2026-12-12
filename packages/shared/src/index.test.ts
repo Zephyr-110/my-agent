@@ -5,6 +5,8 @@ import {
   PetScheduledTaskCreateSchema,
   PetScheduledTaskUpdateSchema,
   ScheduledTaskLastStatusSchema,
+  SysServiceLogsDataSchema,
+  SysServiceLogsParamsSchema,
   SysServiceStatusDataSchema,
   SysServiceStatusParamsSchema,
   TaskDtoSchema,
@@ -181,5 +183,42 @@ describe('@my-agent/shared contracts', () => {
     expect(withMetrics.prompt_tokens).toBe(320);
     expect(withMetrics.completion_tokens).toBe(85);
     expect(withMetrics.duration_ms).toBe(1420);
+  });
+
+  it('validates sys.service_logs UDS action, params, and structured response', () => {
+    const req = UdsRequestSchema.parse({
+      id: 'req_logs_01',
+      action: 'sys.service_logs',
+      params: SysServiceLogsParamsSchema.parse({
+        unit: 'agent-brain.service',
+        lines: 20,
+        since: '15 minutes ago',
+      }),
+    });
+    expect(req.action).toBe('sys.service_logs');
+
+    expect(
+      SysServiceLogsParamsSchema.safeParse({ unit: 'agent-brain.service', lines: 0 }).success
+    ).toBe(false);
+    expect(
+      SysServiceLogsParamsSchema.safeParse({ unit: 'agent-brain.service', lines: 101 }).success
+    ).toBe(false);
+    expect(
+      SysServiceLogsParamsSchema.safeParse({ unit: 'agent-brain.service', since: '-5m' }).success
+    ).toBe(false);
+    expect(
+      SysServiceLogsParamsSchema.safeParse({ unit: 'agent-brain.service', grep: 'err' }).success
+    ).toBe(false);
+
+    const data = SysServiceLogsDataSchema.parse({
+      unit: 'agent-brain.service',
+      lines_requested: 20,
+      line_count: 2,
+      truncated: false,
+      redacted: true,
+      logs: '2026-12-12T20:00:00+0800 vps agent-brain[1]: Authorization: [REDACTED]\n',
+    });
+    expect(data.redacted).toBe(true);
+    expect(data.line_count).toBe(2);
   });
 });

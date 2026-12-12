@@ -606,6 +606,8 @@ describe('multi-tenant backend', () => {
       'spawn_task',
       'exec_shell',
       'get_sys_metrics',
+      'get_service_status',
+      'get_service_logs',
       'read_file',
       'search_files',
       'etckeeper_log',

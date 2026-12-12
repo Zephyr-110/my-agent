@@ -31,6 +31,7 @@ const disabledHand: HandClientLike = {
   etckeeper: unavailable,
   sysMetrics: unavailable,
   serviceStatus: unavailable,
+  serviceLogs: unavailable,
 };
 
 export interface PetRuntime extends TenantAppDeps {

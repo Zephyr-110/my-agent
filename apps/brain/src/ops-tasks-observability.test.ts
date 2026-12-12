@@ -42,6 +42,16 @@ function createMockHand(overrides?: Partial<HandClientLike>): HandClientLike {
     async serviceStatus() {
       return { units: [] };
     },
+    async serviceLogs(params) {
+      return {
+        unit: params.unit,
+        lines_requested: params.lines ?? 50,
+        line_count: 0,
+        truncated: false,
+        redacted: false,
+        logs: '',
+      };
+    },
     async fileRead() {
       return { req_id: 'req_fr', ok: true, requires_approval: false, data: { content: '' } };
     },

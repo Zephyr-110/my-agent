@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const UdsActionSchema = z.enum([
   'sys.metrics',
   'sys.service_status',
+  'sys.service_logs',
   'shell.exec',
   'backup.etckeeper',
 ]);
@@ -50,6 +51,30 @@ export const SysServiceStatusDataSchema = z.object({
   units: z.array(SystemdUnitStatusSchema),
 });
 export type SysServiceStatusData = z.infer<typeof SysServiceStatusDataSchema>;
+
+export const SysServiceLogsParamsSchema = z
+  .object({
+    unit: z.string().min(1),
+    lines: z.number().int().min(1).max(100).optional(),
+    since: z
+      .string()
+      .min(1)
+      .max(32)
+      .regex(/^(?!-)[0-9a-zA-Z _:+.-]+$/, 'Invalid since timestamp/window')
+      .optional(),
+  })
+  .strict();
+export type SysServiceLogsParams = z.infer<typeof SysServiceLogsParamsSchema>;
+
+export const SysServiceLogsDataSchema = z.object({
+  unit: z.string(),
+  lines_requested: z.number().int().nonnegative(),
+  line_count: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  redacted: z.boolean(),
+  logs: z.string(),
+});
+export type SysServiceLogsData = z.infer<typeof SysServiceLogsDataSchema>;
 
 export const ShellExecParamsSchema = z.object({
   command: z.string().min(1),

@@ -33,6 +33,128 @@ pub enum GuardDecision {
 }
 
 pub const MAX_SERVICE_STATUS_UNITS: usize = 10;
+pub const DEFAULT_SERVICE_LOGS_LINES: u32 = 50;
+pub const MIN_SERVICE_LOGS_LINES: u32 = 1;
+pub const MAX_SERVICE_LOGS_LINES: u32 = 100;
+pub const MAX_SERVICE_LOGS_SINCE_LEN: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedServiceLogsParams {
+    pub unit: String,
+    pub lines: u32,
+    pub since: Option<String>,
+}
+
+pub fn is_valid_journal_since(since: &str) -> bool {
+    if since.is_empty()
+        || since.len() > MAX_SERVICE_LOGS_SINCE_LEN
+        || since.trim().is_empty()
+        || since.starts_with('-')
+        || since.trim_start().starts_with('-')
+    {
+        return false;
+    }
+    since
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'_' | b':' | b'+' | b'.' | b'-'))
+}
+
+pub fn extract_service_logs_params(
+    params: &Value,
+    allowed_units: &[String],
+) -> Result<ValidatedServiceLogsParams, (&'static str, String)> {
+    let Some(map) = params.as_object() else {
+        return Err((
+            "INVALID_PARAMS",
+            "sys.service_logs params must be a JSON object".to_string(),
+        ));
+    };
+
+    for key in map.keys() {
+        if !matches!(key.as_str(), "unit" | "lines" | "since") {
+            return Err((
+                "INVALID_PARAMS",
+                format!("Unsupported parameter '{}' for sys.service_logs", key),
+            ));
+        }
+    }
+
+    let Some(unit_val) = map.get("unit") else {
+        return Err((
+            "INVALID_PARAMS",
+            "'unit' is required for sys.service_logs".to_string(),
+        ));
+    };
+    let Some(unit) = unit_val.as_str() else {
+        return Err((
+            "INVALID_PARAMS",
+            "'unit' must be a string for sys.service_logs".to_string(),
+        ));
+    };
+    if !is_valid_systemd_unit_name(unit) {
+        return Err(("FORBIDDEN", format!("Invalid systemd unit name '{}'", unit)));
+    }
+    if !allowed_units.iter().any(|allowed| allowed == unit) {
+        return Err((
+            "FORBIDDEN",
+            format!(
+                "Systemd unit '{}' is not in allowed_systemd_units allowlist",
+                unit
+            ),
+        ));
+    }
+
+    let lines = match map.get("lines") {
+        None | Some(Value::Null) => DEFAULT_SERVICE_LOGS_LINES,
+        Some(val) => {
+            let Some(n) = val.as_u64() else {
+                return Err((
+                    "INVALID_PARAMS",
+                    format!(
+                        "'lines' must be a positive integer between {} and {}",
+                        MIN_SERVICE_LOGS_LINES, MAX_SERVICE_LOGS_LINES
+                    ),
+                ));
+            };
+            if n < u64::from(MIN_SERVICE_LOGS_LINES) || n > u64::from(MAX_SERVICE_LOGS_LINES) {
+                return Err((
+                    "INVALID_PARAMS",
+                    format!(
+                        "'lines' must be between {} and {}",
+                        MIN_SERVICE_LOGS_LINES, MAX_SERVICE_LOGS_LINES
+                    ),
+                ));
+            }
+            n as u32
+        }
+    };
+
+    let since = match map.get("since") {
+        None | Some(Value::Null) => None,
+        Some(val) => {
+            let Some(s) = val.as_str() else {
+                return Err((
+                    "INVALID_PARAMS",
+                    "'since' must be a string for sys.service_logs".to_string(),
+                ));
+            };
+            if !is_valid_journal_since(s) {
+                return Err((
+                    "INVALID_PARAMS",
+                    "'since' must be 1..=32 chars of [0-9a-zA-Z _:+.-] and must not start with '-'"
+                        .to_string(),
+                ));
+            }
+            Some(s.to_string())
+        }
+    };
+
+    Ok(ValidatedServiceLogsParams {
+        unit: unit.to_string(),
+        lines,
+        since,
+    })
+}
 
 pub fn is_valid_systemd_unit_name(unit: &str) -> bool {
     !unit.is_empty()
@@ -206,6 +328,15 @@ impl SecurityGuard {
             "sys.metrics" => GuardDecision::Allowed,
             "sys.service_status" => {
                 match extract_requested_systemd_units(params, &self.allowed_systemd_units) {
+                    Ok(_) => GuardDecision::Allowed,
+                    Err((code, message)) => GuardDecision::Denied {
+                        code: code.to_string(),
+                        message,
+                    },
+                }
+            }
+            "sys.service_logs" => {
+                match extract_service_logs_params(params, &self.allowed_systemd_units) {
                     Ok(_) => GuardDecision::Allowed,
                     Err((code, message)) => GuardDecision::Denied {
                         code: code.to_string(),
@@ -711,6 +842,129 @@ mod tests {
         assert!(matches!(
             guard.check_request("sys.service_status", &json!({ "units": too_many }), None),
             GuardDecision::Denied { ref code, .. } if code == "BAD_REQUEST"
+        ));
+    }
+
+    #[test]
+    fn allows_valid_service_logs_params_and_defaults_lines_to_50() {
+        let cfg = HandConfig::default();
+        let guard = SecurityGuard::from_config(&cfg);
+
+        assert_eq!(
+            guard.check_request(
+                "sys.service_logs",
+                &json!({ "unit": "agent-brain.service" }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+        let parsed_default = extract_service_logs_params(
+            &json!({ "unit": "agent-brain.service" }),
+            &cfg.allowed_systemd_units,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed_default,
+            ValidatedServiceLogsParams {
+                unit: "agent-brain.service".to_string(),
+                lines: 50,
+                since: None,
+            }
+        );
+
+        let full = json!({
+            "unit": "caddy.service",
+            "lines": 100,
+            "since": "15 minutes ago"
+        });
+        assert_eq!(
+            guard.check_request("sys.service_logs", &full, None),
+            GuardDecision::Allowed
+        );
+        let parsed_full =
+            extract_service_logs_params(&full, &cfg.allowed_systemd_units).unwrap();
+        assert_eq!(parsed_full.lines, 100);
+        assert_eq!(parsed_full.since.as_deref(), Some("15 minutes ago"));
+
+        assert_eq!(
+            guard.check_request(
+                "sys.service_logs",
+                &json!({ "unit": "ops-hand.service", "lines": 1, "since": "2026-12-12 10:00:00" }),
+                None
+            ),
+            GuardDecision::Allowed
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_and_disallowed_service_logs_params() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+
+        // Non-whitelisted unit -> FORBIDDEN
+        assert!(matches!(
+            guard.check_request("sys.service_logs", &json!({ "unit": "sshd.service" }), None),
+            GuardDecision::Denied { ref code, .. } if code == "FORBIDDEN"
+        ));
+        // Invalid unit name injection -> FORBIDDEN
+        assert!(matches!(
+            guard.check_request(
+                "sys.service_logs",
+                &json!({ "unit": "caddy.service; id" }),
+                None
+            ),
+            GuardDecision::Denied { ref code, .. } if code == "FORBIDDEN"
+        ));
+        // Missing unit -> INVALID_PARAMS
+        assert!(matches!(
+            guard.check_request("sys.service_logs", &json!({}), None),
+            GuardDecision::Denied { ref code, .. } if code == "INVALID_PARAMS"
+        ));
+        // Out-of-range or non-positive-int lines -> INVALID_PARAMS
+        for bad_lines in [json!(0), json!(-5), json!(101), json!(1.5), json!("20")] {
+            assert!(
+                matches!(
+                    guard.check_request(
+                        "sys.service_logs",
+                        &json!({ "unit": "agent-brain.service", "lines": bad_lines }),
+                        None
+                    ),
+                    GuardDecision::Denied { ref code, .. } if code == "INVALID_PARAMS"
+                ),
+                "expected INVALID_PARAMS for lines={:?}",
+                bad_lines
+            );
+        }
+        // Leading '-' or disallowed characters or >32 chars in since -> INVALID_PARAMS
+        for bad_since in [
+            "-15 minutes ago",
+            " --follow",
+            "",
+            "   ",
+            "15m; rm -rf /",
+            "2026-12-12$(id)",
+            "123456789012345678901234567890123",
+        ] {
+            assert!(
+                matches!(
+                    guard.check_request(
+                        "sys.service_logs",
+                        &json!({ "unit": "agent-brain.service", "since": bad_since }),
+                        None
+                    ),
+                    GuardDecision::Denied { ref code, .. } if code == "INVALID_PARAMS"
+                ),
+                "expected INVALID_PARAMS for since={:?}",
+                bad_since
+            );
+        }
+        // Unsupported extra parameter (e.g. grep / follow) -> INVALID_PARAMS
+        assert!(matches!(
+            guard.check_request(
+                "sys.service_logs",
+                &json!({ "unit": "agent-brain.service", "grep": ".*" }),
+                None
+            ),
+            GuardDecision::Denied { ref code, .. } if code == "INVALID_PARAMS"
         ));
     }
 }

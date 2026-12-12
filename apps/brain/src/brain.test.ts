@@ -115,6 +115,16 @@ function createMockHand(hmacSecret: string): HandClientLike & {
     async serviceStatus() {
       return { units: [] };
     },
+    async serviceLogs(params) {
+      return {
+        unit: params.unit,
+        lines_requested: params.lines ?? 50,
+        line_count: 0,
+        truncated: false,
+        redacted: false,
+        logs: '',
+      };
+    },
     execShell: handleShell,
     async etckeeper(params, opts) {
       if (params.op === 'rollback' && !opts?.approvalToken) {
@@ -1497,11 +1507,13 @@ describe('@my-agent/brain core architecture', () => {
     expect(seenTools.pet_social).not.toContain('review_pet_draft');
     expect(seenTools.pet_social).not.toContain('write_memory');
     expect(seenTools.pet_social).not.toContain('exec_shell');
+    expect(seenTools.pet_social).not.toContain('get_service_logs');
 
     expect(seenTools.main_ops).not.toContain('record_daily_note');
     expect(seenTools.main_ops).not.toContain('list_pet_drafts');
     expect(seenTools.main_ops).not.toContain('review_pet_draft');
     expect(seenTools.main_ops).toContain('get_service_status');
+    expect(seenTools.main_ops).toContain('get_service_logs');
     expect(seenTools.main_ops).toContain('get_sys_metrics');
     expect(seenTools.main_ops).toContain('exec_shell');
   });

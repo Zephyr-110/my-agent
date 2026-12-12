@@ -1,6 +1,9 @@
 use crate::config::HandConfig;
-use crate::guard::{GuardDecision, SecurityGuard, extract_requested_systemd_units};
+use crate::guard::{
+    GuardDecision, SecurityGuard, extract_requested_systemd_units, extract_service_logs_params,
+};
 use crate::protocol::{UdsRequest, UdsResponse, UdsStreamChunk};
+use crate::service_logs::query_service_logs;
 use crate::shell::{
     EtckeeperParams, ShellExecParams, StreamOutputChunk, collect_metrics, exec_etckeeper,
     exec_shell,
@@ -215,6 +218,16 @@ impl HandServerState {
                     let data = query_systemd_units(&units).await;
                     UdsResponse::ok(req.id, serde_json::to_value(data).unwrap())
                 }
+                Err((code, message)) => UdsResponse::err(req.id, code, message),
+            },
+            "sys.service_logs" => match extract_service_logs_params(
+                &req.params,
+                &self.config.allowed_systemd_units,
+            ) {
+                Ok(params) => match query_service_logs(&params).await {
+                    Ok(data) => UdsResponse::ok(req.id, serde_json::to_value(data).unwrap()),
+                    Err(err) => UdsResponse::err(req.id, "EXEC_ERROR", err),
+                },
                 Err((code, message)) => UdsResponse::err(req.id, code, message),
             },
             "shell.exec" => match serde_json::from_value::<ShellExecParams>(req.params) {
@@ -551,5 +564,53 @@ ActiveEnterTimestampMonotonic=555
         assert!(!resp.ok);
         assert!(!resp.requires_approval);
         assert_eq!(resp.error.as_ref().map(|e| e.code.as_str()), Some("FORBIDDEN"));
+    }
+
+    #[tokio::test]
+    async fn handle_request_validates_service_logs_unit_and_params() {
+        let state = HandServerState::new(HandConfig::default());
+
+        let forbidden = state
+            .handle_request(
+                UdsRequest {
+                    id: "req_logs_deny".to_string(),
+                    action: "sys.service_logs".to_string(),
+                    params: serde_json::json!({ "unit": "sshd.service", "lines": 20 }),
+                    approval_token: None,
+                    timeout_ms: None,
+                    stream: false,
+                },
+                None,
+            )
+            .await;
+        assert!(!forbidden.ok);
+        assert!(!forbidden.requires_approval);
+        assert_eq!(
+            forbidden.error.as_ref().map(|e| e.code.as_str()),
+            Some("FORBIDDEN")
+        );
+
+        let invalid = state
+            .handle_request(
+                UdsRequest {
+                    id: "req_logs_bad".to_string(),
+                    action: "sys.service_logs".to_string(),
+                    params: serde_json::json!({
+                        "unit": "agent-brain.service",
+                        "since": "-10 minutes ago"
+                    }),
+                    approval_token: None,
+                    timeout_ms: None,
+                    stream: false,
+                },
+                None,
+            )
+            .await;
+        assert!(!invalid.ok);
+        assert!(!invalid.requires_approval);
+        assert_eq!(
+            invalid.error.as_ref().map(|e| e.code.as_str()),
+            Some("INVALID_PARAMS")
+        );
     }
 }

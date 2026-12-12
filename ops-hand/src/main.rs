@@ -2,6 +2,7 @@ mod config;
 mod guard;
 mod protocol;
 mod server;
+mod service_logs;
 mod shell;
 mod watchdog;
 
