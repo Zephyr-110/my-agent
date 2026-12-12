@@ -1,7 +1,9 @@
+import { platform } from '../platform/index.ts';
 import { api } from './api';
 
 export function isPasskeySupported(): boolean {
   return (
+    platform.allowsPasskeys &&
     typeof window !== 'undefined' &&
     typeof window.PublicKeyCredential !== 'undefined' &&
     typeof navigator.credentials?.create === 'function'

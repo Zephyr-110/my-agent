@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../../lib/appBack';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -74,6 +75,7 @@ export function CommandPalette({
   const clampedIndex =
     filteredItems.length === 0 ? 0 : Math.min(activeIndex, filteredItems.length - 1);
 
+  useBackOverlay(open, onClose);
   const presence = useAnimatedPresence(open, 220);
 
   const handleClose = () => {

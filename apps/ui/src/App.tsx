@@ -1,3 +1,5 @@
+import { platform } from './platform/index.ts';
+import { handleAppBack, useBackRoute } from './lib/appBack';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -38,7 +40,6 @@ import {
 } from './lib/mobileSwipe';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
 import {
-  decideBackNavigation,
   INITIAL_HISTORY_DEPTH,
   recordHistoryPop,
   recordHistoryPush,
@@ -86,13 +87,14 @@ import {
   resolveLoginTargetPersona,
   setStoredChatPersonaMode,
 } from './lib/submissionQueue';
-import type { AppTheme } from './lib/theme';
+import { applyTheme, type AppTheme } from './lib/theme';
 import { useAccountSession } from './lib/useAccountSession';
 import { type AgentConnection, useAgentWebSocket } from './lib/ws';
 
 export type { AppTheme, TabKey };
 
 export function App() {
+  useEffect(() => platform.onBackButton(handleAppBack), []);
   const { role, checking, notice, ownerHandover, login, logout } = useAccountSession();
   const connection = useAgentWebSocket(checking || role !== null, role !== null);
   if (checking) return <div className="login-cinema-root" aria-busy="true" />;
@@ -213,13 +215,8 @@ function OwnerApp({
 
   // Sync theme attribute on <html>, browser tab document.title, and mobile status-bar theme-color
   useEffect(() => {
-    const resolved = activeTheme;
-    document.documentElement.dataset.theme = resolved;
-    document.title = getPersonaIdentity(resolved).pageTitle;
-    const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.content = resolved === 'ops' ? '#0C0B0A' : '#FAF6F0';
-    }
+    applyTheme(activeTheme);
+    document.title = getPersonaIdentity(activeTheme).pageTitle;
   }, [activeTheme]);
 
   // Ctrl/Cmd+K shortcut to open Command Palette (instant jump to Console & foreground views)
@@ -615,13 +612,7 @@ function OwnerApp({
     [chatMode, consoleSection, settingsSection, syncUrlWithDepth]
   );
 
-  const handleBackNavigation = useCallback(() => {
-    if (decideBackNavigation(historyDepthRef.current) === 'history-back') {
-      window.history.back();
-      return;
-    }
-    navigateTab('home', { historyMode: 'replace' });
-  }, [navigateTab]);
+  useBackRoute(historyDepthRef, tab === 'home', () => navigateTab('home', { historyMode: 'replace' }));
 
   const navigateConsole = useCallback(
     (section: ConsoleSection, nextHistoryApprovalId?: string | null) => {
@@ -881,7 +872,7 @@ function OwnerApp({
               <button
                 type="button"
                 data-mobile-back="true"
-                onClick={handleBackNavigation}
+                onClick={handleAppBack}
                 aria-label="返回"
                 title="返回上一页"
                 className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer"
@@ -1013,7 +1004,7 @@ function OwnerApp({
                 <Suspense fallback={null}>
                   <MemoryProseView
                     isActive={tab === 'memory'}
-                    onBackHome={handleBackNavigation}
+                    onBackHome={handleAppBack}
                     hideBackButtonOnMobile
                     onOpenVaultRawFiles={() => navigateConsole('vault')}
                   />
@@ -1034,7 +1025,7 @@ function OwnerApp({
                     isActive={tab === 'console'}
                     section={consoleSection}
                     onSectionChange={handleConsoleSectionChange}
-                    onBack={handleBackNavigation}
+                    onBack={handleAppBack}
                     activeTheme={activeTheme}
                     subscribeWs={subscribe}
                     sendWs={send}

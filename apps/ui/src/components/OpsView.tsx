@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
@@ -338,6 +339,7 @@ export function OpsView({
   const backupBadge = describeBackupStatus(backupStatus);
 
   const scrollFade = useScrollEdgeFade(scrollContainerRef, String(etcCommits.length) + ':' + loading + ':' + hasAlert);
+  useBackOverlay(isActive && confirmRollbackOpen, () => setConfirmRollbackOpen(false));
   const rollbackModal = useAnimatedPresence(confirmRollbackOpen, 220);
 
   return (

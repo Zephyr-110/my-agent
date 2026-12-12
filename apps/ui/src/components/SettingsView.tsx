@@ -1,3 +1,4 @@
+import { platform } from '../platform/index.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -437,7 +438,7 @@ export function SettingsView({
     let cancelled = false;
     Promise.all([
       api.getModelSettings(),
-      api.listPasskeys(),
+      platform.allowsPasskeys ? api.listPasskeys() : [],
       api.listAuthSessions(),
       api.listUploads('pet_background', 20).catch(() => []),
     ])
@@ -460,7 +461,7 @@ export function SettingsView({
   const refreshAll = async () => {
     const [modelsData, pks, sessions] = await Promise.all([
       api.getModelSettings(),
-      api.listPasskeys(),
+      platform.allowsPasskeys ? api.listPasskeys() : [],
       api.listAuthSessions(),
     ]);
     applyModelData(modelsData);
@@ -1421,7 +1422,7 @@ export function SettingsView({
         {/* Section 4: Passkeys & Humanized Device Sessions */}
         {section === 'security' && (
           <div className="space-y-4">
-            <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
+            {platform.allowsPasskeys && <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
@@ -1499,7 +1500,7 @@ export function SettingsView({
                   })}
                 </div>
               )}
-            </div>
+            </div>}
 
             <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div>

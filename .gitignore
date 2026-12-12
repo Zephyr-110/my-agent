@@ -21,3 +21,5 @@ hand.toml
 .env
 .env.local
 *.log
+*.jks
+*.keystore

@@ -311,6 +311,19 @@
 .app-shell-viewport {
   height: 100vh;
   height: 100dvh;
+  padding: var(--safe-area-inset-top, 0px) var(--safe-area-inset-right, 0px)
+    var(--safe-area-inset-bottom, 0px) var(--safe-area-inset-left, 0px);
+}
+
+/* Paint behind the transparent system status bar on edge-to-edge Android. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--safe-area-inset-top, 0px);
+  background: var(--app-status-color, transparent);
+  pointer-events: none;
+  z-index: 100;
 }
 
 .muse-canvas-glow {

@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -1019,6 +1020,7 @@ export function ChatView({
     el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
   }, [input]);
 
+  useBackOverlay(isActive && showSessionsDrawer, () => setShowSessionsDrawer(false));
   // Escape closes desktop session list drawer when open
   useEffect(() => {
     if (!isActive || !showSessionsDrawer) return;

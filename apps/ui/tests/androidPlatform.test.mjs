@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+test('first Android launch, custom node and clearing the override route HTTP and WebSocket together', async (t) => {
+  // Capacitor detects its injected Android bridge before the UI modules load.
+  globalThis.androidBridge = {};
+  const saved = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: key => saved.delete(key),
+  } });
+  t.after(() => {
+    delete globalThis.androidBridge;
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+  const { platform } = await import('../src/platform/index.ts');
+  const { buildApiUrl, buildWsUrl, getBaseUrlOverride, setStoredBaseUrl } = await import('../src/lib/api.ts');
+  assert.equal(platform.kind, 'android');
+  assert.equal(platform.allowsPasskeys, false);
+  assert.equal(platform.showLocalLoginHint, false);
+  assert.equal(getBaseUrlOverride(), '');
+  assert.equal(buildApiUrl('/api/auth/login'), 'https://coco.zephyr110.com/api/auth/login');
+  setStoredBaseUrl('https://custom.example/');
+  assert.equal(buildApiUrl('/api/auth/login'), 'https://custom.example/api/auth/login');
+  assert.equal(buildWsUrl(), 'wss://custom.example/ws?token=');
+  setStoredBaseUrl('');
+  assert.equal(buildWsUrl(), 'wss://coco.zephyr110.com/ws?token=');
+});

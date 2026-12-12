@@ -1,3 +1,4 @@
+import { applyTheme } from './theme';
 import { useEffect, useState } from 'react';
 import { api, getStoredToken, isConnectionStorageKey, subscribeSessionExpiry } from './api';
 import { resolveLoginTargetPersona, setStoredChatPersonaMode } from './submissionQueue';
@@ -43,8 +44,7 @@ export function useAccountSession() {
 
   useEffect(() => {
     if (role !== 'owner') {
-      document.documentElement.dataset.theme = 'pet';
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#FAF6F0');
+      applyTheme('pet');
       if (!role) document.title = 'Coco';
     }
   }, [role]);

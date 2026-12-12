@@ -1,9 +1,9 @@
+import { backFromCurrentPage, handleAppBack, useBackOverlay, useBackRoute } from '../../lib/appBack';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, CalendarClock, LogOut, Menu, MessageSquare, Sparkles, X } from 'lucide-react';
 import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { api } from '../../lib/api';
 import {
-  decideBackNavigation,
   INITIAL_HISTORY_DEPTH,
   parseTenantViewFromHistoryState,
   recordHistoryPop,
@@ -112,11 +112,7 @@ export function TenantChat({
     if (nextView === currentView) return;
 
     if (nextView === 'chat') {
-      if (decideBackNavigation(historyDepthRef.current) === 'history-back') {
-        window.history.back();
-        return;
-      }
-      setActiveView('chat');
+      backFromCurrentPage();
       return;
     }
 
@@ -133,9 +129,8 @@ export function TenantChat({
     setActiveView(nextView);
   }, []);
 
-  const handleBackToChat = useCallback(() => {
-    navigateView('chat');
-  }, [navigateView]);
+  useBackRoute(historyDepthRef, activeView === 'chat', () => setActiveView('chat'));
+  useBackOverlay(sidebarOpen, () => setSidebarOpen(false));
 
   return (
     <div data-theme="pet" className="app-shell-viewport relative flex overflow-hidden muse-canvas-glow text-[var(--text-primary)]">
@@ -215,7 +210,7 @@ export function TenantChat({
             <button
               type="button"
               data-tenant-back="true"
-              onClick={handleBackToChat}
+              onClick={handleAppBack}
               className="btn-secondary h-9 md:h-8 px-2.5 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -230,6 +225,7 @@ export function TenantChat({
         </header>
         <div className={activeView === 'chat' ? 'min-h-0 flex-1' : 'hidden'}>
           <ChatView
+            isActive={activeView === 'chat'}
             chatMode="pet" petName={profile.name} connected={connected} subscribeWs={subscribe} petState={petState}
             sessionTurnAvatarState={deriveSessionTurnAvatarState(turn, activeId)}
             externalSessions={sessions} onSessionsSync={setSessions} activeSessionId={activeId} onActiveSessionIdChange={setActiveId}
@@ -249,7 +245,7 @@ export function TenantChat({
           <div className="min-h-0 flex-1 overflow-hidden">
             <MemoryProseView
               isActive
-              onBackHome={handleBackToChat}
+              onBackHome={handleAppBack}
               showBackButton={false}
               showRawVaultButton={false}
             />

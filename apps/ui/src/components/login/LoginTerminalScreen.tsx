@@ -1,3 +1,4 @@
+import { platform } from '../../platform/index.ts';
 import type { FormEvent, RefObject } from 'react';
 import { Fingerprint, Loader2 } from 'lucide-react';
 import { LOGIN_BRAND_URLS, type LoginScenePhase } from '../../lib/loginScene';
@@ -212,6 +213,7 @@ export function LoginTerminalScreen({
               )}
             </div>
 
+            {!platform.allowsPasskeys && <p className="login-terminal-dim">请使用账号密码或主口令登录。</p>}
             <nav aria-label="登录方式" className="login-action-row justify-start gap-x-4">
               {!ownerMode && <button type="button" className="login-flag-btn" disabled={loading || isSuccess} onClick={() => onModeChange('owner')}>主口令登录</button>}
               {mode !== 'user' && <button type="button" className="login-flag-btn" disabled={loading || isSuccess} onClick={() => onModeChange('user')}>用户登录</button>}
@@ -229,11 +231,11 @@ export function LoginTerminalScreen({
                   type="text"
                   value={baseUrl}
                   onChange={(e) => onBaseUrlChange(e.target.value)}
-                  placeholder="https://coco.example.com"
+                  placeholder={platform.defaultBaseUrl() || 'https://coco.example.com'}
                   className="login-options-input"
                 />
                 <span className="login-terminal-dim">
-                  留空即连接本站点（仅跨站访问或安卓端需要填写）
+                  留空即使用默认节点
                 </span>
               </div>
             )}

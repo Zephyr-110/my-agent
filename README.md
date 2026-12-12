@@ -64,6 +64,34 @@ pnpm dev:brain
 pnpm dev:ui
 ```
 
+## Android 侧载包
+
+在 GitHub Actions 中手动运行 **Android APK**，或推送一个 tag。工作流构建与网页版相同的 `apps/ui/dist`，同步至原生工程，再用 Gradle 打包。签名包在运行页的 `coco-release` artifact 中，tag 构建还会将 `coco-release.apk` 附加到对应的 GitHub Release。未设置签名 Secrets 时会生成 `coco-debug` artifact。调试签名与正式签名不同，切换时需要卸载重装。
+
+在本机生成并备份 `coco-release.jks`，妥善保存密码。后续覆盖安装需要同一签名。在仓库的 **Settings → Secrets and variables → Actions** 添加以下 Secrets。
+
+| Secret | 内容 |
+| --- | --- |
+| `KEYSTORE_BASE64` | keystore 文件的完整 Base64 编码 |
+| `KEYSTORE_PASSWORD` | keystore 密码 |
+| `KEY_ALIAS` | 签名密钥别名 |
+| `KEY_PASSWORD` | 该密钥的密码 |
+
+本地使用 Node 24、JDK 21 和 Android SDK 36，在仓库根目录执行以下命令。Windows 用 `gradlew.bat`。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build:shared
+pnpm build:ui
+pnpm --filter @my-agent/ui exec cap sync android
+cd apps/ui/android
+./gradlew :app:assembleDebug
+```
+
+APK 位于 `app/build/outputs/apk/debug/`。本地正式签名时，将 `KEYSTORE_PATH` 设为仓库外 keystore 的绝对路径，并设置 `KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，再运行 `./gradlew :app:assembleRelease`。
+
+APK 首次使用 `https://coco.zephyr110.com`，构建前可设置 `VITE_DEFAULT_BASE_URL`（CI 使用同名 Actions variable）。登录页的自定义节点优先。部署时将 `https://localhost` 加入 Brain 的 `CORS_ALLOWED_ORIGINS` 并重启服务。安装后用账号密码或 Master Token 登录，检查聊天、后台任务、状态栏与物理返回键。推送沿用 ntfy。
+
 ## 2C4G Linux VPS 零编译部署
 
 禁止在 VPS 本地执行 `cargo build` 或 `vite build`：

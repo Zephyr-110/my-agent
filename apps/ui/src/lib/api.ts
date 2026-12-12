@@ -1,3 +1,4 @@
+import { platform } from '../platform/index.ts';
 import type {
   ApiResponse,
   ApprovalDecision,
@@ -106,8 +107,12 @@ export function setStoredToken(token: string): void {
   else localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
-export function getStoredBaseUrl(): string {
+export function getBaseUrlOverride(): string {
   return localStorage.getItem(BASE_URL_STORAGE_KEY) || '';
+}
+
+export function getStoredBaseUrl(): string {
+  return getBaseUrlOverride() || platform.defaultBaseUrl();
 }
 
 export function setStoredBaseUrl(url: string): void {

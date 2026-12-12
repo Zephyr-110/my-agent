@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../lib/appBack';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Download, FileText, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Attachment } from '@my-agent/shared';
@@ -201,6 +202,7 @@ export function ImageLightbox({
   image: { src: string; name: string } | null;
   onClose: () => void;
 }) {
+  useBackOverlay(Boolean(image), onClose);
   const presence = useAnimatedPresence(Boolean(image), 220);
   const dialogRef = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {

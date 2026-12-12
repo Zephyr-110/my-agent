@@ -1,4 +1,5 @@
 import type { SessionDto } from '@my-agent/shared';
+import { platform } from '../platform/index.ts';
 
 export type CommandIconKey =
   | 'ops'
@@ -101,7 +102,7 @@ export const STATIC_COMMAND_ENTRIES: readonly CommandPaletteEntry[] = [
     id: 'console-settings-security',
     group: '后台屏幕',
     title: '安全与设备',
-    subtitle: '后台设置 · Passkey 与设备会话管理',
+    subtitle: platform.allowsPasskeys ? '后台设置 · Passkey 与设备会话管理' : '后台设置 · 设备会话管理',
     path: '/settings?section=security',
     keywords: ['后台', '设置', '安全', '设备', 'passkey', 'security'],
     iconKey: 'security',

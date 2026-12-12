@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../lib/appBack';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -307,6 +308,8 @@ export function VaultPetView({
 
   const lineCount = content.split(/\r?\n/).length;
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
+  useBackOverlay(isActive && Boolean(drawerPath), () => setDrawerPath(null));
+  useBackOverlay(isActive && newModalOpen, () => setNewModalOpen(false));
   const docDrawer = useAnimatedPresence(Boolean(drawerPath), 260);
   const newMemoryModal = useAnimatedPresence(newModalOpen, 220);
   const [renderedDrawerPath, setRenderedDrawerPath] = useState<string | null>(drawerPath);

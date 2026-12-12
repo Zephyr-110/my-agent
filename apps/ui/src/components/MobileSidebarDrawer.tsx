@@ -1,3 +1,4 @@
+import { useBackOverlay } from '../lib/appBack';
 import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
 import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
@@ -111,6 +112,7 @@ export function MobileSidebarDrawer({
   }, [open, onClose]);
 
   const activePersona = getPersonaIdentity(activeTheme);
+  useBackOverlay(open, onClose);
   const drawer = useAnimatedPresence(open, 260);
   const sessionListRef = useRef<HTMLDivElement>(null);
   const visibleSessions = useMemo(

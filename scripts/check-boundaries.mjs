@@ -16,6 +16,7 @@
  *     import outside the allowlist fails CI immediately.
  *   R5 (zero exceptions): ONLY apps/brain/src/boundary/pet-boundary.ts may import
  *     apps/brain/src/memory/sanitizer.ts (frozen unit tests *.test.ts excluded).
+ *   R6 (zero exceptions): UI source may import @capacitor packages only inside src/platform/.
  */
 
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ function walkTsFiles(absDir) {
     const full = path.join(absDir, entry.name);
     if (entry.isDirectory()) {
       results.push(...walkTsFiles(full));
-    } else if (/\.(ts|tsx|mts|cts)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+    } else if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name)) {
       results.push(full);
     }
   }
@@ -118,8 +119,8 @@ function extractImports(source) {
   const cleaned = stripCommentsPreserveLines(source);
   const imports = [];
   const patterns = [
-    /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\b(?:import|export)\s*(?:(?:type\s+)?(?:[\w$]+\s*,?\s*)?(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s*)?['"]([^'"]+)['"]/g,
+    /\b(?:import|require)\s*\(\s*['"`]([^'"`]+)['"`]/g,
   ];
 
   // Track line offsets once for O(log n) / fast line lookup
@@ -196,6 +197,10 @@ const R4_FORBIDDEN_TARGETS = {
 };
 
 function evaluateRules(fromRel, specifier, targetRel) {
+  if (fromRel.startsWith('apps/ui/src/') && !fromRel.startsWith('apps/ui/src/platform/') && specifier.startsWith('@capacitor/')) {
+    return { rule: 'R6', allowlistEligible: false, message: 'Import native plugins through apps/ui/src/platform/' };
+  }
+
   // R1: packages/shared/src/core/** must NOT import ../ops/** or ../pet/**
   if (fromRel.startsWith('packages/shared/src/core/') && targetRel) {
     if (
@@ -358,7 +363,7 @@ function main() {
 
   console.log(
     `[check:boundaries] PASS — scanned ${filesScanned} files (${importsScanned} imports), ` +
-      `0 violations (R1/R2/R3/R5: 0; R4 allowlisted legacy exceptions matched: ${allowlist.size - staleAllowlist.length}/${allowlist.size}).`
+      `0 violations (R1/R2/R3/R5/R6: 0; R4 allowlisted legacy exceptions matched: ${allowlist.size - staleAllowlist.length}/${allowlist.size}).`
   );
 
   if (staleAllowlist.length > 0) {

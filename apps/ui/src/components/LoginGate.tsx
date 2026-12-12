@@ -1,5 +1,6 @@
+import { platform } from '../platform/index.ts';
 import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { api, getStoredBaseUrl, setStoredBaseUrl } from '../lib/api';
+import { api, getBaseUrlOverride, setStoredBaseUrl } from '../lib/api';
 import {
   computeStageLayout,
   deriveLoginStageFlags,
@@ -66,8 +67,8 @@ export function LoginGate({
 
   // Preserved auth form state (100% identical semantics to previous LoginGate)
   const [token, setToken] = useState('');
-  const [baseUrl, setBaseUrl] = useState(getStoredBaseUrl);
-  const [showAdvanced, setShowAdvanced] = useState(() => Boolean(getStoredBaseUrl()));
+  const [baseUrl, setBaseUrl] = useState(getBaseUrlOverride);
+  const [showAdvanced, setShowAdvanced] = useState(() => Boolean(getBaseUrlOverride()));
   const [loading, setLoading] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [error, setError] = useState('');
@@ -256,9 +257,6 @@ export function LoginGate({
     }
   };
 
-  const isLocalDev =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   const stageStyle = {
     left: `${layout.stageLeft.toFixed(2)}px`,
@@ -437,7 +435,7 @@ export function LoginGate({
           error={error}
           errorSeq={errorSeq}
           passkeyEnabled={passkeyEnabled}
-          isLocalDev={isLocalDev}
+          isLocalDev={platform.showLocalLoginHint}
           tokenInputRef={tokenInputRef}
           nodeUrlInputRef={nodeUrlInputRef}
           onUserActivity={bumpIdleActivity}
