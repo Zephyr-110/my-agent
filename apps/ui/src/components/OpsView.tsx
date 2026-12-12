@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
   Clock,
   HardDrive,
   Loader2,
@@ -25,6 +26,9 @@ import { useScrollEdgeFade } from '../lib/scrollMotion';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
+import { ScheduledTasksPanel } from './ScheduledTasksPanel';
+
+type OpsViewTab = OpsAnchor | 'schedules';
 
 interface OpsViewProps {
   isActive?: boolean;
@@ -58,7 +62,7 @@ export function OpsView({
   const healthSectionRef = useRef<HTMLElement>(null);
   const snapshotsSectionRef = useRef<HTMLElement>(null);
 
-  const [activeAnchor, setActiveAnchor] = useState<OpsAnchor>(focusAnchor ?? 'health');
+  const [activeAnchor, setActiveAnchor] = useState<OpsViewTab>(focusAnchor ?? 'health');
   const [metrics, setMetrics] = useState<SysMetricsData | null>(null);
   const [etcCommits, setEtcCommits] = useState<EtckeeperCommit[]>([]);
   const [backupStatus, setBackupStatus] = useState<BackupStatusDto | null>(null);
@@ -225,9 +229,16 @@ export function OpsView({
   }, []);
 
   const handleAnchorClick = useCallback(
-    (anchor: OpsAnchor) => {
+    (anchor: OpsViewTab) => {
       setActiveAnchor(anchor);
-      scrollToSectionInstant(anchor);
+      if (anchor === 'schedules') {
+        const container = scrollContainerRef.current;
+        if (container) container.scrollTop = 0;
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        scrollToSectionInstant(anchor);
+      });
     },
     [scrollToSectionInstant]
   );
@@ -245,6 +256,7 @@ export function OpsView({
   }, [isActive, focusAnchor, focusAnchorNonce, scrollToSectionInstant]);
 
   const handleContainerScroll = useCallback(() => {
+    if (activeAnchor === 'schedules') return;
     const container = scrollContainerRef.current;
     if (!container) return;
     const topEdge = container.getBoundingClientRect().top + 48;
@@ -254,7 +266,7 @@ export function OpsView({
     } else {
       setActiveAnchor('health');
     }
-  }, []);
+  }, [activeAnchor]);
 
   const selectedCommitObj = etcCommits.find((c) => c.hash === selectedCommit);
   const backupBadge = describeBackupStatus(backupStatus);
@@ -308,12 +320,21 @@ export function OpsView({
                     label: '快照',
                     icon: <RotateCcw className="h-3.5 w-3.5" />,
                   },
+                  {
+                    key: 'schedules',
+                    label: '定时任务',
+                    icon: <CalendarClock className="h-3.5 w-3.5" />,
+                  },
                 ]}
               />
             </nav>
           }
         />
 
+        {activeAnchor === 'schedules' ? (
+          <ScheduledTasksPanel mode="ops" isActive={isActive} />
+        ) : (
+          <>
         <section ref={healthSectionRef} id="ops-health" aria-live="polite" className="space-y-3">
           {loading ? (
             <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
@@ -440,6 +461,8 @@ export function OpsView({
             </div>
           )}
         </section>
+          </>
+        )}
 
       </div>
 

@@ -15,9 +15,15 @@ import type {
   MessageDto,
   OpsAuditLogDto,
   OpsDailyNoteResultDto,
+  OpsScheduledTaskCreate,
+  OpsScheduledTaskUpdate,
   PetDraftReviewDto,
   PetDraftReviewStatus,
+  PetScheduledTaskCreate,
+  PetScheduledTaskUpdate,
   PetSnippetDto,
+  ScheduledTaskDto,
+  ScheduledTaskPersona,
   SessionDto,
   SessionKind,
   SkillMeta,
@@ -524,6 +530,63 @@ export const api = {
 
   runBackupNow(): Promise<BackupStatusDto> {
     return request('/api/ops/backup/run', { method: 'POST' });
+  },
+
+  listOpsScheduledTasks(opts?: {
+    enabled?: boolean;
+    persona?: ScheduledTaskPersona;
+    limit?: number;
+  }): Promise<ScheduledTaskDto[]> {
+    const qs = new URLSearchParams();
+    if (opts?.enabled !== undefined) qs.set('enabled', String(opts.enabled));
+    if (opts?.persona) qs.set('persona', opts.persona);
+    if (opts?.limit !== undefined) qs.set('limit', String(opts.limit));
+    const query = qs.size ? `?${qs.toString()}` : '';
+    return request(`/api/ops/scheduled-tasks${query}`);
+  },
+
+  createOpsScheduledTask(body: OpsScheduledTaskCreate): Promise<ScheduledTaskDto> {
+    return request('/api/ops/scheduled-tasks', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateOpsScheduledTask(id: string, body: OpsScheduledTaskUpdate): Promise<ScheduledTaskDto> {
+    return request(`/api/ops/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteOpsScheduledTask(id: string): Promise<ScheduledTaskDto> {
+    return request(`/api/ops/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listPetScheduledTasks(): Promise<ScheduledTaskDto[]> {
+    return request('/api/pet/scheduled-tasks');
+  },
+
+  createPetScheduledTask(body: PetScheduledTaskCreate): Promise<ScheduledTaskDto> {
+    return request('/api/pet/scheduled-tasks', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updatePetScheduledTask(id: string, body: PetScheduledTaskUpdate): Promise<ScheduledTaskDto> {
+    return request(`/api/pet/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deletePetScheduledTask(id: string): Promise<ScheduledTaskDto> {
+    return request(`/api/pet/scheduled-tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 
   recordOpsDailyNote(body: {

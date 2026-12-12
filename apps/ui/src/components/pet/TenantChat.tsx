@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
-import { LogOut, Menu, X } from 'lucide-react';
+import { CalendarClock, LogOut, Menu, MessageSquare, X } from 'lucide-react';
 import type { SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { api } from '../../lib/api';
 import { PET_STATE_LABELS, SLEEP_IDLE_THRESHOLD_MS } from '../../lib/petState';
@@ -10,6 +10,7 @@ import type { AgentConnection } from '../../lib/ws';
 import { ChatView } from '../ChatView';
 import { PetAvatar } from '../PetAvatar';
 import { RootSceneStage } from '../RootSceneStage';
+import { ScheduledTasksPanel } from '../ScheduledTasksPanel';
 
 const tokenNumber = new Intl.NumberFormat('zh-CN');
 
@@ -18,6 +19,7 @@ export function TenantChat({
 }: { connection: AgentConnection; profile: PetProfile; onLogout: () => void }) {
   const { connected, subscribe } = connection;
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activeView, setActiveView] = useState<'chat' | 'schedules'>('chat');
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeId, setActiveId] = useState('');
   const [turn, dispatch] = useReducer(reduceTurnState, INITIAL_TURN_MACHINE_STATE);
@@ -96,7 +98,39 @@ export function TenantChat({
           </div>
           <button type="button" className="btn-icon md:hidden!" onClick={() => setSidebarOpen(false)} aria-label="关闭账号侧栏"><X className="h-5 w-5" /></button>
         </div>
-        <section aria-label="本月聊天用量" className="mt-8 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
+        <nav aria-label="宠物功能" className="mt-6 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('chat');
+              setSidebarOpen(false);
+            }}
+            className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeView === 'chat'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <MessageSquare className="h-4 w-4 shrink-0" />
+            <span>对话</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('schedules');
+              setSidebarOpen(false);
+            }}
+            className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeView === 'schedules'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <CalendarClock className="h-4 w-4 shrink-0" />
+            <span>定时提醒</span>
+          </button>
+        </nav>
+        <section aria-label="本月聊天用量" className="mt-6 space-y-2 border-t border-[var(--border)] pt-4 text-sm">
           <h2 className="font-medium">本月聊天用量</h2>
           {quota && <>
             <p className="tabular-nums text-[var(--text-secondary)]">{tokenNumber.format(quota.used_tokens)} token</p>
@@ -114,7 +148,7 @@ export function TenantChat({
           <h1 className="pet-display-title min-w-0 truncate font-bold">{profile.name}</h1>
           <span className="ml-auto shrink-0 text-xs text-[var(--text-secondary)]">{connected ? PET_STATE_LABELS[petState] : '正在重连…'}</span>
         </header>
-        <div className="min-h-0 flex-1">
+        <div className={activeView === 'chat' ? 'min-h-0 flex-1' : 'hidden'}>
           <ChatView
             chatMode="pet" petName={profile.name} connected={connected} subscribeWs={subscribe} petState={petState}
             sessionTurnAvatarState={deriveSessionTurnAvatarState(turn, activeId)}
@@ -123,6 +157,13 @@ export function TenantChat({
             onActiveTaskDetected={onActiveTaskDetected} onQuotaRejected={refreshQuota}
           />
         </div>
+        {activeView === 'schedules' && (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
+            <div className="max-w-3xl mx-auto">
+              <ScheduledTasksPanel mode="pet" isActive />
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );

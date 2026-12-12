@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INITIAL_TURN_MACHINE_STATE, reduceTurnState } from '../src/lib/turnStateMachine.ts';
+import {
+  deriveAvatarState,
+  INITIAL_TURN_MACHINE_STATE,
+  reduceTurnState,
+} from '../src/lib/turnStateMachine.ts';
 
 const sessionId = 'chat-session';
 const taskId = 'chat-task';
@@ -57,4 +61,52 @@ test('an empty refreshed task snapshot clears only the matching session turn', (
   assert.equal(reduceTurnState(running, {
     type: 'session_task_synced', sessionId, task: null,
   }).phase, 'idle');
+});
+
+test('handles WAITING_APPROVAL and WAITING_CONTINUE state transitions accurately', () => {
+  const running = taskStatus(INITIAL_TURN_MACHINE_STATE, 'RUNNING');
+  const waitingApproval = taskStatus(running, 'WAITING_APPROVAL');
+  assert.equal(waitingApproval.phase, 'waiting_approval');
+  assert.equal(waitingApproval.turnHasUnresolvedApproval, true);
+  assert.equal(waitingApproval.activeTaskId, taskId);
+
+  // Even if COMPLETED arrives while an approval from this turn is unresolved, stay in waiting_approval
+  const completedWithPending = taskStatus(waitingApproval, 'COMPLETED');
+  assert.equal(completedWithPending.phase, 'waiting_approval');
+  assert.equal(completedWithPending.turnHasUnresolvedApproval, true);
+
+  // Syncing zero pending approvals returns machine to idle
+  const resolved = reduceTurnState(completedWithPending, { type: 'approvals_synced', pendingCount: 0 });
+  assert.equal(resolved.phase, 'idle');
+  assert.equal(resolved.turnHasUnresolvedApproval, false);
+
+  // WAITING_CONTINUE transitions cleanly back to idle with continue summary
+  const running2 = taskStatus(INITIAL_TURN_MACHINE_STATE, 'RUNNING', 'task-continue');
+  const waitingContinue = taskStatus(running2, 'WAITING_CONTINUE', 'task-continue');
+  assert.equal(waitingContinue.phase, 'idle');
+  assert.equal(waitingContinue.activeTaskId, null);
+  assert.equal(waitingContinue.summaryText, '已达阶段轮次上限 · 等待点击继续');
+});
+
+test('resets back to idle cleanly after aborting active streaming, tool, or approval states', () => {
+  const streaming = reduceTurnState(taskStatus(INITIAL_TURN_MACHINE_STATE, 'RUNNING'), {
+    type: 'ws_event',
+    event: { type: 'chat.delta', payload: { session_id: sessionId, task_id: taskId, delta_text: 'partial' } },
+  });
+  assert.equal(streaming.phase, 'streaming');
+
+  const abortedFromStream = taskStatus(streaming, 'ABORTED');
+  assert.equal(abortedFromStream.phase, 'idle');
+  assert.equal(abortedFromStream.activeTaskId, null);
+  assert.equal(abortedFromStream.turnHasUnresolvedApproval, false);
+  assert.equal(
+    deriveAvatarState(abortedFromStream, { pendingApprovalsCount: 0, isSleeping: false }),
+    'idle'
+  );
+
+  const waiting = taskStatus(taskStatus(INITIAL_TURN_MACHINE_STATE, 'RUNNING', 'task-abort-apr'), 'WAITING_APPROVAL', 'task-abort-apr');
+  const abortedFromApproval = taskStatus(waiting, 'ABORTED', 'task-abort-apr');
+  assert.equal(abortedFromApproval.phase, 'idle');
+  assert.equal(abortedFromApproval.activeTaskId, null);
+  assert.equal(abortedFromApproval.turnHasUnresolvedApproval, false);
 });
