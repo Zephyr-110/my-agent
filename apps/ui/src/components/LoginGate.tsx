@@ -1,5 +1,6 @@
 import { platform } from '../platform/index.ts';
 import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { api, getBaseUrlOverride, setStoredBaseUrl } from '../lib/api';
 import {
   computeStageLayout,
@@ -87,6 +88,7 @@ export function LoginGate({
   const layout = computeStageLayout(viewport.layoutWidth, viewport.layoutHeight, isPortraitMobile);
 
   const focusTokenInput = useCallback(() => {
+    if (!platform.allowsAutoFocus) return;
     window.requestAnimationFrame(() => {
       tokenInputRef.current?.focus({ preventScroll: true });
     });
@@ -147,7 +149,7 @@ export function LoginGate({
 
   useEffect(() => {
     markLoginIntroSeenInSession();
-    if (!exiting) tokenInputRef.current?.focus({ preventScroll: true });
+    if (!exiting && platform.allowsAutoFocus) tokenInputRef.current?.focus({ preventScroll: true });
     return () => {
       if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
     };
@@ -357,24 +359,38 @@ export function LoginGate({
         </div>
       )}
 
-      {/* Desktop/landscape top-right translucent ghost entry button (never overlaps photo/characters) */}
+      {/* Desktop/landscape top-right translucent ghost actions (never overlap photo/characters) */}
       {canClickScreen && !isCloseupEndpointMode && !authSucceeded && !isPortraitMobile && (
-        <button
-          type="button"
-          data-login-ghost-enter="true"
-          onClick={(e) => {
-            e.stopPropagation();
-            triggerEnterLogin();
-          }}
-          className="login-ghost-enter-btn"
-        >
-          <span className="login-ghost-enter-primary">进入终端</span>
-          <span aria-hidden="true" className="login-ghost-enter-sep">·</span>
-          <span className="login-ghost-enter-sub">登录 / 邀请注册</span>
-        </button>
+        <div className="login-top-right-actions">
+          {!platform.isNative && (
+            <a
+              href="/downloads/coco.apk"
+              download="coco.apk"
+              data-login-apk-download="true"
+              onClick={(e) => e.stopPropagation()}
+              className="login-ghost-download-btn"
+            >
+              <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span>安卓版下载</span>
+            </a>
+          )}
+          <button
+            type="button"
+            data-login-ghost-enter="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerEnterLogin();
+            }}
+            className="login-ghost-enter-btn"
+          >
+            <span className="login-ghost-enter-primary">进入终端</span>
+            <span aria-hidden="true" className="login-ghost-enter-sep">·</span>
+            <span className="login-ghost-enter-sub">登录 / 邀请注册</span>
+          </button>
+        </div>
       )}
 
-      {/* Portrait mobile bottom safe-area explicit primary entry CTA */}
+      {/* Portrait mobile bottom safe-area explicit primary entry CTA + restrained APK download */}
       {canClickScreen && !isCloseupEndpointMode && !authSucceeded && isPortraitMobile && (
         <div className="login-mobile-enter-dock">
           <button
@@ -389,6 +405,18 @@ export function LoginGate({
             <span>进入登录</span>
             <span aria-hidden="true" className="login-mobile-enter-arrow">→</span>
           </button>
+          {!platform.isNative && (
+            <a
+              href="/downloads/coco.apk"
+              download="coco.apk"
+              data-login-apk-download="true"
+              onClick={(e) => e.stopPropagation()}
+              className="login-ghost-download-btn login-mobile-download-btn"
+            >
+              <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span>安卓版下载</span>
+            </a>
+          )}
         </div>
       )}
 

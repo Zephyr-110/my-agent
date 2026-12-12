@@ -6,6 +6,7 @@ export const android: Platform = {
   kind: 'android',
   isNative: true,
   allowsPasskeys: false,
+  allowsAutoFocus: false,
   showLocalLoginHint: false,
   defaultBaseUrl: () => import.meta.env?.VITE_DEFAULT_BASE_URL?.trim().replace(/\/+$/, '') || 'https://coco.zephyr110.com',
   onBackButton(handler) {

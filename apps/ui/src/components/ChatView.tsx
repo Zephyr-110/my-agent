@@ -64,7 +64,6 @@ import { ToolCallCard, type ToolCallRecord } from './chat/ToolCallCard';
 import { SubmissionCard, type SubmissionDecisionInfo } from './home/SubmissionCard';
 import { SegmentedBubbles, SegmentedMarkdown } from './MarkdownBody';
 import { OpsLivingExpandButton, OpsLivingPanel } from './OpsLivingPanel';
-import { PetAvatar } from './PetAvatar';
 import type { StateBackgroundStageBounds } from './StateBackgroundPlayer';
 
 interface ScrollAnchorSnapshot {
@@ -129,11 +128,8 @@ function ChatHistorySkeleton() {
       <div className="flex justify-end">
         <div className="skeleton h-10 w-56 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
       </div>
-      <div className="flex items-start gap-2.5">
-        <div className="skeleton h-7 w-7 rounded-full shrink-0 mt-1" />
-        <div className="space-y-2 flex-1 max-w-md">
-          <div className="skeleton h-20 w-full rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)]" />
-        </div>
+      <div className="space-y-2 max-w-md">
+        <div className="skeleton h-20 w-full rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)]" />
       </div>
       <div className="flex justify-end">
         <div className="skeleton h-9 w-40 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
@@ -1123,7 +1119,7 @@ export function ChatView({
           >
             {/* Foreground Submission Card (top of Home chat area; zero placeholder when queue is empty) */}
             {(pendingApprovals.length > 0 || focusApprovalId) && (
-              <div className="relative z-10 px-4 md:px-6 pt-3 shrink-0 empty:hidden">
+              <div className="relative z-10 px-3 md:px-5 pt-3 shrink-0 empty:hidden">
                 <div
                   className={`w-full mx-auto empty:hidden ${
                     isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
@@ -1155,7 +1151,7 @@ export function ChatView({
                 if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pauseBottomFollowing();
               }}
               onTouchStart={() => smoothFollowerRef.current.cancel()}
-              className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-4 md:px-6 py-4 flex flex-col"
+              className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-3 md:px-5 py-4 flex flex-col"
             >
               <div
                 ref={contentRef}
@@ -1203,12 +1199,6 @@ export function ChatView({
                 {!isLoading &&
                   messages.map((m, msgIndex) => {
                     const isLatestAssistant = msgIndex === messages.length - 1 && m.role !== 'user';
-                    const msgAvatarState: PetAvatarState =
-                      isLatestAssistant &&
-                      (sessionTurnAvatarState === 'alert' ||
-                        sessionTurnAvatarState === 'waiting_approval')
-                        ? sessionTurnAvatarState
-                        : 'idle';
                     let retryPrompt: string | null = null;
                     if (isOpsSession && isLatestAssistant) {
                       for (let i = msgIndex - 1; i >= 0; i -= 1) {
@@ -1226,7 +1216,6 @@ export function ChatView({
                         persona={sessionPersona}
                         sessionKind={activeSession?.kind}
                         isNewlyAnimated={animatedMsgIds.has(m.id)}
-                        msgAvatarState={msgAvatarState}
                         timestampLabel={formatTime(m.created_at)}
                         retryPrompt={retryPrompt}
                         retryDisabled={sending || Boolean(runningTask)}
@@ -1259,7 +1248,7 @@ export function ChatView({
                         {opt.content.trim().length > 0 && (
                           <div
                             data-user-enter="true"
-                            className={`msg-user-enter max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] border ${
+                            className={`msg-user-enter max-w-[88%] md:max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] border ${
                               isFailed
                                 ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
                                 : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
@@ -1303,7 +1292,7 @@ export function ChatView({
                     );
                   })}
 
-                {/* Live Waiting/Thinking Turn Indicator (Ops: flagship pill without avatar; Pet: avatar posture) */}
+                {/* Live Waiting/Thinking Turn Indicator (no in-chat avatar column) */}
                 {!isLoading &&
                   (sessionTurnAvatarState === 'awake' || sessionTurnAvatarState === 'thinking') &&
                   !streamDraft &&
@@ -1315,103 +1304,86 @@ export function ChatView({
                   ) : (
                     <div
                       data-live-turn-avatar={sessionTurnAvatarState}
-                      className="bubble-enter flex items-start gap-2.5 py-0.5"
+                      className="msg-assistant-enter flex flex-col items-start gap-1 py-0.5"
                     >
-                      <PetAvatar
-                        persona={sessionPersona}
-                        name={petName}
-                        variant="hero"
-                        size="sm"
-                        state={sessionTurnAvatarState}
-                      />
+                      <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          {petName ?? sessionIdentity.name}
+                        </span>
+                        {!petName && <><span>·</span><span>陪伴聊天</span></>}
+                      </div>
+                      <div className="assistant-bubble assistant-bubble-first inline-flex items-center px-3.5 py-2 text-xs text-[var(--text-secondary)]">
+                        <span>{sessionTurnAvatarState === 'awake' ? '听到啦，马上回复…' : '正在想怎么回你…'}</span>
+                      </div>
                     </div>
                   ))}
 
                 {/* Live Streaming Assistant Turn (Ops: unified flagship rounded surface; Pet: grouped multi-bubble) */}
                 {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0 || streamDraft) &&
                   (isOpsSession ? (
-                    <div className="flex items-start gap-2.5">
-                      <PetAvatar
-                        persona="ops"
-                        variant="badge"
-                        state={sessionTurnAvatarState ?? 'working'}
-                        size="xs"
-                        className="mt-0.5"
+                    <div className="w-full min-w-0">
+                      <OpsReplySurface
+                        content={streamDraft}
+                        keyPrefix="live"
+                        tools={liveTools}
+                        shellOutput={liveShell}
+                        interimNotes={liveInterimNotes}
+                        streaming
+                        onNavigate={onNavigatePath}
                       />
-                      <div className="flex-1 min-w-0">
-                        <OpsReplySurface
-                          content={streamDraft}
-                          keyPrefix="live"
-                          tools={liveTools}
-                          shellOutput={liveShell}
-                          interimNotes={liveInterimNotes}
-                          streaming
-                          onNavigate={onNavigatePath}
-                        />
-                      </div>
                     </div>
                   ) : (
-                  <div className="flex items-start gap-2.5">
-                    <PetAvatar
-                      persona={sessionPersona}
-                      name={petName}
-                      variant="badge"
-                      state={sessionTurnAvatarState ?? 'working'}
-                      size="xs"
-                      className="mt-0.5"
-                    />
-                    <div className="flex-1 min-w-0 flex flex-col items-start gap-1.5">
-                      <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-                        <span className="font-semibold text-[var(--text-secondary)]">
-                          {activeSession?.kind === 'subagent' ? '后台子代理' : petName ?? sessionIdentity.name}
-                        </span>
-                        {!petName && <><span>·</span><span>{sessionPersona === 'pet' ? '陪伴聊天' : '运维模式'}</span></>}
-                      </div>
+                  <div className="w-full min-w-0 flex flex-col items-start gap-1.5">
+                    <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
+                      <span className="font-semibold text-[var(--text-secondary)]">
+                        {activeSession?.kind === 'subagent' ? '后台子代理' : petName ?? sessionIdentity.name}
+                      </span>
+                      {!petName && <><span>·</span><span>{sessionPersona === 'pet' ? '陪伴聊天' : '运维模式'}</span></>}
+                    </div>
 
-                      {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
-                        <ToolCallCard
-                          tools={liveTools}
-                          shellOutput={liveShell}
-                          interimNotes={liveInterimNotes}
-                          keyPrefix="live"
-                        />
+                    {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) && (
+                      <ToolCallCard
+                        tools={liveTools}
+                        shellOutput={liveShell}
+                        interimNotes={liveInterimNotes}
+                        keyPrefix="live"
+                      />
+                    )}
+
+                    {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) &&
+                      streamDraft && (
+                        <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1 py-0.5">
+                          <span className="h-px flex-1 bg-[var(--border)]" />
+                          <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+                            最终答复
+                          </span>
+                          <span className="h-px flex-1 bg-[var(--border)]" />
+                        </div>
                       )}
 
-                      {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) &&
-                        streamDraft && (
-                          <div className="w-full max-w-[92%] md:max-w-[88%] flex items-center gap-2 px-1 py-0.5">
-                            <span className="h-px flex-1 bg-[var(--border)]" />
-                            <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
-                              最终答复
-                            </span>
-                            <span className="h-px flex-1 bg-[var(--border)]" />
-                          </div>
-                        )}
-
-                      {streamDraft &&
-                        (activeSession?.kind === 'subagent' ? (
-                          <div className="msg-assistant-enter assistant-bubble-streaming max-w-[92%] md:max-w-[88%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
-                            <SegmentedMarkdown
-                              content={streamDraft}
-                              onNavigate={onNavigatePath}
-                              streaming
-                            />
-                          </div>
-                        ) : (
-                          <SegmentedBubbles
+                    {streamDraft &&
+                      (activeSession?.kind === 'subagent' ? (
+                        <div className="msg-assistant-enter assistant-bubble-streaming max-w-[96%] md:max-w-[92%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
+                          <SegmentedMarkdown
                             content={streamDraft}
                             onNavigate={onNavigatePath}
                             streaming
-                            animateEntrance
                           />
-                        ))}
-                    </div>
+                        </div>
+                      ) : (
+                        <SegmentedBubbles
+                          content={streamDraft}
+                          onNavigate={onNavigatePath}
+                          streaming
+                          animateEntrance
+                        />
+                      ))}
                   </div>
                   ))}
 
                 {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
                 {!isLoading && waitingContinueTask && !runningTask && (
-                  <div className="ml-[38px] flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
@@ -1451,7 +1423,7 @@ export function ChatView({
           </div>
 
           {/* Docked Composer (compact 1-line auto-growing start on mobile; desktop height preserved) */}
-          <div className="relative z-10 px-3 md:px-6 pt-1.5 md:pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 shrink-0">
+          <div className="relative z-10 px-3 md:px-5 pt-1.5 md:pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 shrink-0">
             <form
               onSubmit={(e) => {
                 e.preventDefault();

@@ -26,7 +26,37 @@ test('Back dismisses one overlay, traverses history, returns home, then minimize
 
 test('web keeps same-origin URLs, browser passkeys and passive hardware navigation', () => {
   assert.equal(web.defaultBaseUrl(), '');
+  assert.equal(web.isNative, false);
   assert.equal(web.allowsPasskeys, true);
+  assert.equal(web.allowsAutoFocus, true);
   web.onBackButton(() => assert.fail('unexpected hardware event'))();
   web.exitOrMinimize();
+});
+
+test('web allowsAutoFocus disables autofocus on mobile widths and touch/coarse pointers while preserving desktop', (t) => {
+  t.after(() => { delete globalThis.window; });
+
+  globalThis.window = {
+    innerWidth: 1440,
+    matchMedia: () => ({ matches: false }),
+  };
+  assert.equal(web.allowsAutoFocus, true);
+
+  globalThis.window = {
+    innerWidth: 390,
+    matchMedia: () => ({ matches: false }),
+  };
+  assert.equal(web.allowsAutoFocus, false);
+
+  globalThis.window = {
+    innerWidth: 844,
+    matchMedia: (query) => ({ matches: query === '(pointer: coarse)' }),
+  };
+  assert.equal(web.allowsAutoFocus, false);
+
+  globalThis.window = {
+    innerWidth: 1024,
+    matchMedia: (query) => ({ matches: query === '(hover: none)' }),
+  };
+  assert.equal(web.allowsAutoFocus, false);
 });

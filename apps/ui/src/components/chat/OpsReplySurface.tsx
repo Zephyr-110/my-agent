@@ -92,7 +92,7 @@ export function OpsReplySurface({
       {showBubble && (
         <div
           data-assistant-bubble="true"
-          className={`ops-ai-bubble min-w-0 w-full max-w-[96%] md:max-w-[92%] px-4 sm:px-5 py-3.5 sm:py-4 ${
+          className={`ops-ai-bubble min-w-0 w-full max-w-[98%] md:max-w-[95%] px-4 sm:px-5 py-3.5 sm:py-4 ${
             subagentHeader ? 'border-l-2 border-l-[var(--primary)]' : ''
           } ${streaming ? 'ops-ai-bubble-streaming' : ''} ${
             animateEntrance || streaming ? 'msg-assistant-enter' : ''

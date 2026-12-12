@@ -341,7 +341,7 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
   return (
     <div
       data-assistant-bubble="true"
-      className={`assistant-bubble min-w-0 max-w-[92%] md:max-w-[88%] has-[table]:w-full has-[pre]:w-full px-4 py-3 ${
+      className={`assistant-bubble min-w-0 max-w-[96%] md:max-w-[92%] has-[table]:w-full has-[pre]:w-full px-4 py-3 ${
         isFirst ? 'assistant-bubble-first' : ''
       } ${
         isStreamingTail ? 'assistant-bubble-streaming' : ''

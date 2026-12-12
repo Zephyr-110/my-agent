@@ -19,7 +19,9 @@ test('first Android launch, custom node and clearing the override route HTTP and
   const { platform } = await import('../src/platform/index.ts');
   const { buildApiUrl, buildWsUrl, getBaseUrlOverride, setStoredBaseUrl } = await import('../src/lib/api.ts');
   assert.equal(platform.kind, 'android');
+  assert.equal(platform.isNative, true);
   assert.equal(platform.allowsPasskeys, false);
+  assert.equal(platform.allowsAutoFocus, false);
   assert.equal(platform.showLocalLoginHint, false);
   assert.equal(getBaseUrlOverride(), '');
   assert.equal(buildApiUrl('/api/auth/login'), 'https://coco.zephyr110.com/api/auth/login');

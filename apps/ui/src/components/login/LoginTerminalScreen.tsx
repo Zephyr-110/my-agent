@@ -1,6 +1,6 @@
 import { platform } from '../../platform/index.ts';
 import type { FormEvent, RefObject } from 'react';
-import { Fingerprint, Loader2 } from 'lucide-react';
+import { Download, Fingerprint, Loader2 } from 'lucide-react';
 import { LOGIN_BRAND_URLS, type LoginScenePhase } from '../../lib/loginScene';
 import { LoginAccountFields } from './LoginAccountFields';
 
@@ -152,7 +152,7 @@ export function LoginTerminalScreen({
                 value={token}
                 onChange={(e) => onTokenChange(e.target.value)}
                 placeholder="输入 Master Token"
-                autoFocus
+                autoFocus={platform.allowsAutoFocus}
                 required
                 aria-invalid={Boolean(error)}
                 disabled={isSuccess}
@@ -243,13 +243,25 @@ export function LoginTerminalScreen({
         </div>
 
         <div className="login-footer-hint">
-          {isLocalDev && ownerMode ? (
-            <span>
-              本地默认口令：<code>dev-master-token</code>
-            </span>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {isLocalDev && ownerMode && (
+              <span>
+                本地默认口令：<code>dev-master-token</code>
+              </span>
+            )}
+            {!platform.isNative && (
+              <a
+                href="/downloads/coco.apk"
+                download="coco.apk"
+                data-login-terminal-apk-download="true"
+                onClick={(e) => e.stopPropagation()}
+                className="login-flag-btn"
+              >
+                <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span>安卓版下载</span>
+              </a>
+            )}
+          </div>
           {!isStaticMode && phase === 'ready' && (
             <span className="login-terminal-dim">Esc / 点击外侧返回房间</span>
           )}

@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { platform } from '../../platform/index.ts';
 import { LOGIN_TIMINGS } from '../../lib/loginCamera';
 import {
   type LoginScenePhase,
@@ -178,6 +179,9 @@ export function useLoginChoreography({
     clearTimers();
     setSkippedToReady(false);
     pushStartedForTurnRef.current = false;
+    if (!platform.allowsAutoFocus && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     phaseRef.current = 'returning';
     setTimelinePhase('returning');
     animateTo(0, LOGIN_TIMINGS.pullDurationMs, 'pull', () => {
@@ -261,7 +265,9 @@ export function useLoginChoreography({
       const active = document.activeElement;
       const inKnownInput = active === tokenInputRef.current || active === nodeUrlInputRef.current;
       if (!inKnownInput) {
-        tokenInputRef.current?.focus({ preventScroll: true });
+        if (platform.allowsAutoFocus) {
+          tokenInputRef.current?.focus({ preventScroll: true });
+        }
         if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           onAppendTokenChar(e.key);

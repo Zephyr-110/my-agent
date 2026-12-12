@@ -177,7 +177,7 @@ export function ToolCallCard({
       data-tool-card="true"
       data-tool-tone={summary.tone}
       data-tool-open={open ? 'true' : 'false'}
-      className="relative w-full max-w-[96%] md:max-w-[92%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 border border-[var(--border)] overflow-hidden"
+      className="relative w-full max-w-[98%] md:max-w-[95%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 border border-[var(--border)] overflow-hidden"
     >
       {/* Left 2px semantic status accent strip */}
       <span aria-hidden="true" data-tool-tone={summary.tone} className="tool-card-bar" />
