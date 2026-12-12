@@ -7,7 +7,7 @@ import {
   canonicalJson,
 } from '@my-agent/shared';
 import type { HandClientLike } from '../adapters/hand-client.js';
-import type { LlmRouter } from '../adapters/llm.js';
+import type { LlmRouter, StepTokenUsage } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import { buildOpsShellApprovalCopy } from '../approval/copy.js';
 import { computeParamsSha256, hmacSecretFingerprint } from '../approval/hmac.js';
@@ -404,10 +404,20 @@ export class RuntimeEngine {
         await this.executeTask(task.id);
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
-        this.db.updateTask(task.id, {
-          status: 'FAILED',
-          result_summary: `后台任务异常终止：${errMsg}`,
+        const fallbackSummary = `后台任务异常终止：${errMsg}`;
+        const current = this.db.getTask(task.id);
+        const existingSummary = current?.result_summary?.trim();
+        const targetStatus =
+          current?.status === 'ABORTED' || current?.status === 'FAILED'
+            ? current.status
+            : 'FAILED';
+        const updated = this.db.updateTask(task.id, {
+          status: targetStatus,
+          ...(existingSummary ? {} : { result_summary: fallbackSummary }),
         });
+        if (updated) {
+          this.broadcastTaskStatus(updated, updated.result_summary || fallbackSummary);
+        }
       }
       const finished = this.db.getTask(task.id);
       if (finished) {
@@ -418,6 +428,19 @@ export class RuntimeEngine {
           sessionId: input.parentSessionId,
           role: 'assistant',
           content: `[后台任务 ${task.id} (${finished.status})]\n${body}`,
+        });
+        // Broadcast terminal task.status to parentSessionId AFTER addMessage so ChatView
+        // reloads parent messages cleanly without corrupting any active parent chat.delta stream.
+        this.wsHub.broadcast({
+          type: 'task.status',
+          payload: {
+            task_id: finished.id,
+            session_id: input.parentSessionId,
+            status: finished.status,
+            step: finished.step_count,
+            max_steps: finished.max_steps,
+            summary: `[后台任务 ${finished.id} (${finished.status})] ${body}`.slice(0, 200),
+          },
         });
       }
     });
@@ -443,6 +466,7 @@ export class RuntimeEngine {
     ) {
       const updated = this.db.updateTask(taskId, {
         status: 'ABORTED',
+        checkpoint_json: null,
         result_summary: 'Task aborted by user',
       })!;
       this.broadcastTaskStatus(updated, 'Task aborted by user');
@@ -673,6 +697,31 @@ export class RuntimeEngine {
     if (!task) return;
     if (task.status === 'ABORTED' || task.status === 'COMPLETED') return;
 
+    const startedAt = Date.now();
+    let promptTokens = task.prompt_tokens ?? 0;
+    let completionTokens = task.completion_tokens ?? 0;
+    const priorDurationMs = task.duration_ms ?? 0;
+    let metricsPersisted = false;
+
+    const addUsage = (usage?: StepTokenUsage) => {
+      if (!usage) return;
+      if (Number.isFinite(usage.promptTokens) && usage.promptTokens > 0) {
+        promptTokens += Math.trunc(usage.promptTokens);
+      }
+      if (Number.isFinite(usage.completionTokens) && usage.completionTokens > 0) {
+        completionTokens += Math.trunc(usage.completionTokens);
+      }
+    };
+
+    const captureMetrics = () => {
+      metricsPersisted = true;
+      return {
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        duration_ms: priorDurationMs + Math.max(0, Date.now() - startedAt),
+      };
+    };
+
     const controller = new AbortController();
     this.runningControllers.set(taskId, controller);
 
@@ -686,7 +735,11 @@ export class RuntimeEngine {
 
       // 1. Direct `/shell <cmd>` shortcut for ops sessions (allows zero-LLM testing & instant ops!)
       if (!restoredMessages && task.mode !== 'pet_social' && task.goal.trim().startsWith('/shell ')) {
-        await this.handleDirectShellCommand(task, task.goal.trim().slice('/shell '.length).trim());
+        await this.handleDirectShellCommand(
+          task,
+          task.goal.trim().slice('/shell '.length).trim(),
+          captureMetrics
+        );
         return;
       }
 
@@ -708,6 +761,7 @@ export class RuntimeEngine {
         const done = this.db.updateTask(task.id, {
           status: 'COMPLETED',
           result_summary: intercepted.resultSummary,
+          ...captureMetrics(),
         })!;
         this.broadcastTaskStatus(done, intercepted.statusSummary);
         return;
@@ -747,6 +801,7 @@ export class RuntimeEngine {
           status: isSubagent ? 'FAILED' : 'COMPLETED',
           ...(isSubagent ? { last_error_sig: 'llm:unavailable' } : {}),
           result_summary: isSubagent ? 'Awaiting LLM configuration' : 'Returned model configuration guidance',
+          ...captureMetrics(),
         })!;
         this.broadcastTaskStatus(done, 'Awaiting LLM configuration');
         return;
@@ -790,6 +845,7 @@ export class RuntimeEngine {
           const done = this.db.updateTask(task.id, {
             status: 'COMPLETED',
             result_summary: ignoreNotice,
+            ...captureMetrics(),
           })!;
           this.broadcastTaskStatus(done, ignoreNotice);
           return;
@@ -840,6 +896,7 @@ export class RuntimeEngine {
           deliveredAttachments,
           recentToolSigs,
           abortSignal: controller.signal,
+          captureMetrics,
         });
         if (resumeOutcome.stopped) {
           return;
@@ -862,6 +919,7 @@ export class RuntimeEngine {
             recordedToolCalls,
             maxSteps: currentTask.max_steps,
             abortSignal: controller.signal,
+            onUsage: addUsage,
           });
           const stepCp: TaskCheckpoint = {
             messages: [
@@ -884,6 +942,7 @@ export class RuntimeEngine {
             status: 'WAITING_CONTINUE',
             checkpoint_json: JSON.stringify(stepCp),
             result_summary: summaryText.slice(0, 500),
+            ...captureMetrics(),
           })!;
           this.broadcastTaskStatus(
             waitingContinue,
@@ -919,6 +978,7 @@ export class RuntimeEngine {
           },
         });
         isFirstModelTurn = false;
+        addUsage(stepResult.usage);
 
         if (stepResult.visionRejectedByModel && !visionNoticePrefix) {
           const runtimeIgnore = `当前模型（${stepResult.visionRejectedByModel}）看不了图片，本次图片已忽略。`;
@@ -983,6 +1043,7 @@ export class RuntimeEngine {
               : {}),
             result_summary: persistedBody.slice(0, 500),
             checkpoint_json: null,
+            ...captureMetrics(),
           })!;
           this.broadcastTaskStatus(
             finished,
@@ -1039,6 +1100,7 @@ export class RuntimeEngine {
           deliveredAttachments,
           recentToolSigs,
           abortSignal: controller.signal,
+          captureMetrics,
         });
         if (turnOutcome.stopped) {
           return;
@@ -1047,11 +1109,14 @@ export class RuntimeEngine {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'TASK_ABORTED' || controller.signal.aborted) {
+        const existing = this.db.getTask(task.id);
+        const alreadyAborted = existing?.status === 'ABORTED';
         const aborted = this.db.updateTask(task.id, {
           status: 'ABORTED',
-          result_summary: 'Task aborted',
+          ...(alreadyAborted && existing?.result_summary ? {} : { result_summary: 'Task aborted' }),
+          ...captureMetrics(),
         });
-        if (aborted) this.broadcastTaskStatus(aborted, 'Aborted');
+        if (aborted && !alreadyAborted) this.broadcastTaskStatus(aborted, 'Aborted');
         return;
       }
 
@@ -1061,6 +1126,7 @@ export class RuntimeEngine {
       const failed = this.db.updateTask(task.id, {
         status: 'FAILED',
         result_summary: detail.slice(0, 500),
+        ...captureMetrics(),
       })!;
       this.db.addMessage({
         sessionId: task.session_id,
@@ -1078,6 +1144,19 @@ export class RuntimeEngine {
       this.broadcastTaskStatus(failed, detail);
     } finally {
       this.runningControllers.delete(taskId);
+      if (!metricsPersisted) {
+        const latest = this.db.getTask(taskId);
+        if (
+          latest &&
+          (latest.status === 'COMPLETED' ||
+            latest.status === 'FAILED' ||
+            latest.status === 'ABORTED' ||
+            latest.status === 'WAITING_APPROVAL' ||
+            latest.status === 'WAITING_CONTINUE')
+        ) {
+          this.db.updateTask(taskId, captureMetrics());
+        }
+      }
     }
   }
 
@@ -1100,6 +1179,7 @@ export class RuntimeEngine {
     deliveredAttachments: Attachment[];
     recentToolSigs: string[];
     abortSignal: AbortSignal;
+    captureMetrics: () => { prompt_tokens: number; completion_tokens: number; duration_ms: number };
   }): Promise<{ stopped: boolean }> {
     const {
       task,
@@ -1110,6 +1190,7 @@ export class RuntimeEngine {
       deliveredAttachments,
       recentToolSigs,
       abortSignal,
+      captureMetrics,
     } = params;
     const toolResultParts: ToolResultPartItem[] = [...params.initialResults];
 
@@ -1151,6 +1232,7 @@ export class RuntimeEngine {
         const failed = this.db.updateTask(task.id, {
           status: 'FAILED',
           result_summary: breakerMsg,
+          ...captureMetrics(),
         })!;
         this.broadcastTaskStatus(failed, breakerMsg);
         void this.notify.send({
@@ -1247,6 +1329,7 @@ export class RuntimeEngine {
             status: 'WAITING_APPROVAL',
             checkpoint_json: JSON.stringify(cp),
             result_summary: `Waiting for approval ${err.approvalId} (${err.rule})`,
+            ...captureMetrics(),
           })!;
           this.wsHub.broadcast({
             type: 'chat.tool_call',
@@ -1316,6 +1399,7 @@ export class RuntimeEngine {
           const failed = this.db.updateTask(task.id, {
             status: 'FAILED',
             result_summary: breakerMsg,
+            ...captureMetrics(),
           })!;
           this.broadcastTaskStatus(failed, breakerMsg);
           void this.notify.send({
@@ -1345,9 +1429,17 @@ export class RuntimeEngine {
     return { stopped: false };
   }
 
-  private async handleDirectShellCommand(task: TaskRecord, command: string): Promise<void> {
+  private async handleDirectShellCommand(
+    task: TaskRecord,
+    command: string,
+    captureMetrics: () => { prompt_tokens: number; completion_tokens: number; duration_ms: number }
+  ): Promise<void> {
     if (!command) {
-      this.db.updateTask(task.id, { status: 'FAILED', result_summary: 'Empty /shell command' });
+      this.db.updateTask(task.id, {
+        status: 'FAILED',
+        result_summary: 'Empty /shell command',
+        ...captureMetrics(),
+      });
       return;
     }
 
@@ -1400,6 +1492,7 @@ export class RuntimeEngine {
         step_count: 1,
         checkpoint_json: JSON.stringify(cp),
         result_summary: `Intercepted by L3 rule (${rule}), approval ${approval.id}`,
+        ...captureMetrics(),
       })!;
 
       const notice = `⚠️ 命令命中 L3 高危安全规则 \`${rule}\`，已挂起任务并生成审批单 \`${approval.id}\`：\n\`\`\`bash\n${command}\n\`\`\`\n请在审批箱确认放行或拒绝。`;
@@ -1431,6 +1524,7 @@ export class RuntimeEngine {
       ...(errorSig ? { last_error_sig: errorSig } : {}),
       step_count: 1,
       result_summary: reply.slice(0, 500),
+      ...captureMetrics(),
     })!;
     this.broadcastTaskStatus(done, done.status === 'FAILED' ? 'Shell command failed' : 'Shell command completed');
   }
@@ -1632,6 +1726,7 @@ export class RuntimeEngine {
     recordedToolCalls: RecordedToolCall[];
     maxSteps: number;
     abortSignal: AbortSignal;
+    onUsage?: (usage?: StepTokenUsage) => void;
   }): Promise<string> {
     const limitPrompt =
       '已达到本阶段轮次上限，请立刻停止工具调用，简洁汇报已完成的工作、当前卡点及下一步计划。';
@@ -1652,6 +1747,7 @@ export class RuntimeEngine {
           });
         },
       });
+      input.onUsage?.(res.usage);
       if (res.text.trim()) return res.text.trim();
     } catch {
       // Deterministic fallback below

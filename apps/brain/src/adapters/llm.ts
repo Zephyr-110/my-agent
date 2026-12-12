@@ -104,6 +104,46 @@ export function isVisionRejectionError(err: unknown): boolean {
   );
 }
 
+export interface StepTokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+}
+
+function toNonNegInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.trunc(value)
+    : undefined;
+}
+
+export function extractStepTokenUsage(usage: unknown): StepTokenUsage | undefined {
+  if (!usage || typeof usage !== 'object') return undefined;
+  const u = usage as Record<string, unknown>;
+  const raw = (u.raw && typeof u.raw === 'object' ? u.raw : undefined) as
+    | Record<string, unknown>
+    | undefined;
+
+  const prompt =
+    toNonNegInt(u.inputTokens) ??
+    toNonNegInt(u.promptTokens) ??
+    toNonNegInt(raw?.prompt_tokens) ??
+    toNonNegInt(raw?.input_tokens) ??
+    toNonNegInt(raw?.promptTokenCount) ??
+    toNonNegInt(raw?.promptTokens);
+  const completion =
+    toNonNegInt(u.outputTokens) ??
+    toNonNegInt(u.completionTokens) ??
+    toNonNegInt(raw?.completion_tokens) ??
+    toNonNegInt(raw?.output_tokens) ??
+    toNonNegInt(raw?.candidatesTokenCount) ??
+    toNonNegInt(raw?.completionTokens);
+
+  if (prompt === undefined && completion === undefined) return undefined;
+  return {
+    promptTokens: prompt ?? 0,
+    completionTokens: completion ?? 0,
+  };
+}
+
 export interface ResolvedModelTarget {
   model: LanguageModel;
   providerId: string;
@@ -549,6 +589,7 @@ export class LlmRouter {
   ): Promise<{
     text: string;
     toolCalls: Array<{ toolCallId: string; toolName: string; input: Record<string, unknown> }>;
+    usage?: StepTokenUsage;
     providerId: string;
     modelId: string;
     visionRejectedByModel?: string;
@@ -583,6 +624,9 @@ export class LlmRouter {
       let text = '';
       let streamError: unknown;
       let hasStreamError = false;
+      let stepPromptTokens = 0;
+      let stepCompletionTokens = 0;
+      let hasStepUsage = false;
       const toolCalls: Array<{
         toolCallId: string;
         toolName: string;
@@ -601,6 +645,12 @@ export class LlmRouter {
           });
         } else if (part.type === 'finish-step') {
           record(part.usage);
+          const extracted = extractStepTokenUsage(part.usage);
+          if (extracted) {
+            stepPromptTokens += extracted.promptTokens;
+            stepCompletionTokens += extracted.completionTokens;
+            hasStepUsage = true;
+          }
         } else if (part.type === 'error' && !hasStreamError) {
           streamError = part.error;
           hasStreamError = true;
@@ -608,7 +658,10 @@ export class LlmRouter {
       }
 
       if (hasStreamError) throw streamError;
-      return { text, toolCalls };
+      const usage: StepTokenUsage | undefined = hasStepUsage
+        ? { promptTokens: stepPromptTokens, completionTokens: stepCompletionTokens }
+        : undefined;
+      return { text, toolCalls, usage };
     });
 
     for (let i = 0; i < targets.length; i += 1) {
@@ -638,10 +691,11 @@ export class LlmRouter {
 
       try {
         const msgsToSend = useTextFallbackForTarget ? input.textOnlyMessages! : input.messages;
-        const { text, toolCalls } = await invokeTarget(target, msgsToSend, stepController.signal);
+        const { text, toolCalls, usage } = await invokeTarget(target, msgsToSend, stepController.signal);
         return {
           text,
           toolCalls,
+          ...(usage ? { usage } : {}),
           providerId: target.providerId,
           modelId: target.modelId,
           ...(useTextFallbackForTarget ? { visionRejectedByModel: target.modelId } : {}),
@@ -657,7 +711,7 @@ export class LlmRouter {
           input.textOnlyMessages &&
           isVisionRejectionError(err)
         ) {
-          const { text, toolCalls } = await invokeTarget(
+          const { text, toolCalls, usage } = await invokeTarget(
             target,
             input.textOnlyMessages,
             stepController.signal
@@ -665,6 +719,7 @@ export class LlmRouter {
           return {
             text,
             toolCalls,
+            ...(usage ? { usage } : {}),
             providerId: target.providerId,
             modelId: target.modelId,
             visionRejectedByModel: target.modelId,

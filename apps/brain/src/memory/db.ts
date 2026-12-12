@@ -127,6 +127,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   same_error_count INTEGER NOT NULL DEFAULT 0,
   checkpoint_json  TEXT,
   result_summary   TEXT,
+  prompt_tokens    INTEGER,
+  completion_tokens INTEGER,
+  duration_ms      INTEGER,
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );
@@ -293,6 +296,7 @@ export class AgentDatabase {
     this.sqlite.pragma('foreign_keys = ON');
     this.sqlite.exec(SCHEMA_SQL);
     this.migrateTasksStatusConstraint();
+    this.migrateTasksUsageColumns();
     this.migrateMessagesAttachmentsColumn();
     this.migrateRoleRoutesVisionColumn();
     this.migrateApprovalsSuggestionColumns();
@@ -318,6 +322,19 @@ export class AgentDatabase {
         CREATE INDEX idx_auth_sessions_expires ON auth_sessions(expires_at);
       `);
     })();
+  }
+
+  private migrateTasksUsageColumns(): void {
+    const cols = this.sqlite.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'prompt_tokens')) {
+      this.sqlite.exec('ALTER TABLE tasks ADD COLUMN prompt_tokens INTEGER;');
+    }
+    if (!cols.some((c) => c.name === 'completion_tokens')) {
+      this.sqlite.exec('ALTER TABLE tasks ADD COLUMN completion_tokens INTEGER;');
+    }
+    if (!cols.some((c) => c.name === 'duration_ms')) {
+      this.sqlite.exec('ALTER TABLE tasks ADD COLUMN duration_ms INTEGER;');
+    }
   }
 
   private migrateApprovalsSuggestionColumns(): void {
@@ -732,6 +749,9 @@ export class AgentDatabase {
       same_error_count: number;
       checkpoint_json: string | null;
       result_summary: string | null;
+      prompt_tokens: number | null;
+      completion_tokens: number | null;
+      duration_ms: number | null;
     }>
   ): TaskRecord | null {
     const current = this.getTask(id);
@@ -747,6 +767,9 @@ export class AgentDatabase {
           same_error_count = ?,
           checkpoint_json = ?,
           result_summary = ?,
+          prompt_tokens = ?,
+          completion_tokens = ?,
+          duration_ms = ?,
           updated_at = ?
          WHERE id = ?`
       )
@@ -758,6 +781,11 @@ export class AgentDatabase {
         patch.same_error_count ?? current.same_error_count,
         patch.checkpoint_json !== undefined ? patch.checkpoint_json : current.checkpoint_json,
         patch.result_summary !== undefined ? patch.result_summary : current.result_summary,
+        patch.prompt_tokens !== undefined ? patch.prompt_tokens : (current.prompt_tokens ?? null),
+        patch.completion_tokens !== undefined
+          ? patch.completion_tokens
+          : (current.completion_tokens ?? null),
+        patch.duration_ms !== undefined ? patch.duration_ms : (current.duration_ms ?? null),
         now,
         id
       );
@@ -775,6 +803,14 @@ export class AgentDatabase {
     const rows = this.sqlite
       .prepare('SELECT * FROM tasks WHERE session_id = ? ORDER BY created_at DESC LIMIT ?')
       .all(sessionId, limit) as TaskRecord[];
+    return rows.map(({ checkpoint_json: _cp, ...dto }) => dto);
+  }
+
+  listRecentTasks(limit = 30): TaskDto[] {
+    const clamped = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.trunc(limit))) : 30;
+    const rows = this.sqlite
+      .prepare('SELECT * FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?')
+      .all(clamped) as TaskRecord[];
     return rows.map(({ checkpoint_json: _cp, ...dto }) => dto);
   }
 

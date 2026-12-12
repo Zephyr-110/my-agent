@@ -25,6 +25,28 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
     return c.json({ ok: true, data: deps.db.listAuditLogs(limit, offset) });
   });
 
+  app.get('/api/ops/tasks', (c) => {
+    const rawLimit = c.req.query('limit');
+    const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : 30;
+    const limit = Number.isFinite(parsedLimit)
+      ? Math.min(100, Math.max(1, Math.trunc(parsedLimit)))
+      : 30;
+    return c.json({ ok: true, data: deps.db.listRecentTasks(limit) });
+  });
+
+  app.post('/api/ops/tasks/:id/abort', (c) => {
+    const id = c.req.param('id');
+    const task = deps.runtime.abortTask(id);
+    if (!task) {
+      return c.json(
+        { ok: false, error: { code: 'NOT_FOUND', message: 'Task not found' } },
+        404
+      );
+    }
+    const { checkpoint_json: _cp, ...dto } = task;
+    return c.json({ ok: true, data: dto });
+  });
+
   app.get('/api/ops/etckeeper/log', async (c) => {
     const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || 15)));
     try {

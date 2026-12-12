@@ -153,6 +153,9 @@ export const TaskDtoSchema = z.object({
   last_error_sig: z.string().nullable(),
   same_error_count: z.number(),
   result_summary: z.string().nullable(),
+  prompt_tokens: z.number().nullable().optional(),
+  completion_tokens: z.number().nullable().optional(),
+  duration_ms: z.number().nullable().optional(),
   created_at: z.number(),
   updated_at: z.number(),
 });

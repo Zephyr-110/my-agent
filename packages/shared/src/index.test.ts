@@ -7,6 +7,7 @@ import {
   ScheduledTaskLastStatusSchema,
   SysServiceStatusDataSchema,
   SysServiceStatusParamsSchema,
+  TaskDtoSchema,
   UdsRequestSchema,
   WsServerEventSchema,
   canonicalJson,
@@ -137,5 +138,48 @@ describe('@my-agent/shared contracts', () => {
     });
     expect(data.units).toHaveLength(2);
     expect(data.units[1]?.memory_current_bytes).toBeNull();
+  });
+
+  it('validates TaskDtoSchema with optional/nullable usage and duration fields', () => {
+    const base = {
+      id: 'tsk_1',
+      session_id: 'ses_1',
+      parent_task_id: null,
+      mode: 'ops' as const,
+      goal: 'check disk',
+      status: 'COMPLETED' as const,
+      step_count: 2,
+      max_steps: 30,
+      last_error_sig: null,
+      same_error_count: 0,
+      result_summary: 'done',
+      created_at: 1000,
+      updated_at: 2000,
+    };
+
+    // Legacy payloads without the 3 new fields still parse
+    expect(TaskDtoSchema.parse(base).prompt_tokens).toBeUndefined();
+
+    // Old SQLite rows with explicit null values parse
+    const withNulls = TaskDtoSchema.parse({
+      ...base,
+      prompt_tokens: null,
+      completion_tokens: null,
+      duration_ms: null,
+    });
+    expect(withNulls.prompt_tokens).toBeNull();
+    expect(withNulls.completion_tokens).toBeNull();
+    expect(withNulls.duration_ms).toBeNull();
+
+    // New populated rows parse
+    const withMetrics = TaskDtoSchema.parse({
+      ...base,
+      prompt_tokens: 320,
+      completion_tokens: 85,
+      duration_ms: 1420,
+    });
+    expect(withMetrics.prompt_tokens).toBe(320);
+    expect(withMetrics.completion_tokens).toBe(85);
+    expect(withMetrics.duration_ms).toBe(1420);
   });
 });
