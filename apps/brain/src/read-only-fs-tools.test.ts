@@ -3,6 +3,7 @@ import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HandClient } from './adapters/hand-client.js';
 import { DEFAULT_READ_FILE_ALLOWED_DIRS, loadConfig } from './config.js';
 import { createOpsTools } from './ops/ops-tools.js';
 import {
@@ -68,12 +69,14 @@ describe('read-only ops filesystem & metrics tools', () => {
       uptime_secs: 3600,
     };
     const sysMetrics = vi.fn(async () => metricsPayload);
+    const serviceStatus = vi.fn(async () => ({ units: [] }));
     const opsTools = createOpsTools({
       hand: {
         call: vi.fn(),
         execShell: vi.fn(),
         etckeeper: vi.fn(),
         sysMetrics,
+        serviceStatus,
       },
       approvals: {} as never,
     });
@@ -83,6 +86,69 @@ describe('read-only ops filesystem & metrics tools', () => {
     const res = await metricsTool!.execute({}, dummyCtx);
     expect(sysMetrics).toHaveBeenCalledTimes(1);
     expect(res).toEqual(metricsPayload);
+  });
+
+  it('registers get_service_status as ops-only tool forwarding empty and specific units, and validates HandClient response', async () => {
+    const sample = {
+      units: [
+        {
+          unit: 'agent-brain.service',
+          load_state: 'loaded',
+          active_state: 'active',
+          sub_state: 'running',
+          main_pid: 4210,
+          memory_current_bytes: 134_217_728,
+          active_enter_monotonic_us: 987_654,
+        },
+      ],
+    };
+    const serviceStatus = vi.fn(async () => sample);
+    const opsTools = createOpsTools({
+      hand: {
+        call: vi.fn(),
+        execShell: vi.fn(),
+        etckeeper: vi.fn(),
+        sysMetrics: vi.fn(),
+        serviceStatus,
+      },
+      approvals: {} as never,
+    });
+    const tool = opsTools.find((t) => t.name === 'get_service_status');
+    expect(tool).toBeDefined();
+    expect(tool!.scope).toBe('ops');
+
+    // Empty / omitted units -> forwards undefined
+    await expect(tool!.execute({}, dummyCtx)).resolves.toEqual(sample);
+    expect(serviceStatus).toHaveBeenLastCalledWith(undefined, { taskId: 'tsk_test' });
+
+    await expect(tool!.execute({ units: [] }, dummyCtx)).resolves.toEqual(sample);
+    expect(serviceStatus).toHaveBeenLastCalledWith(undefined, { taskId: 'tsk_test' });
+
+    // Specific units -> forwards array
+    await expect(
+      tool!.execute({ units: ['agent-brain.service', 'caddy.service'] }, dummyCtx)
+    ).resolves.toEqual(sample);
+    expect(serviceStatus).toHaveBeenLastCalledWith(
+      ['agent-brain.service', 'caddy.service'],
+      { taskId: 'tsk_test' }
+    );
+
+    // HandClient.serviceStatus validates response via SysServiceStatusDataSchema
+    const client = new HandClient({} as never, {} as never, {} as never);
+    const callSpy = vi.spyOn(client, 'call').mockResolvedValue({
+      id: 'req_1',
+      ok: true,
+      requires_approval: false,
+      data: sample,
+      error: null,
+    });
+    const parsed = await client.serviceStatus(['agent-brain.service']);
+    expect(callSpy).toHaveBeenCalledWith(
+      'sys.service_status',
+      { units: ['agent-brain.service'] },
+      expect.objectContaining({ timeoutMs: 10_000 })
+    );
+    expect(parsed).toEqual(sample);
   });
 
   it('allows reading & literal case-insensitive searching inside allowed dirs and rejects outside paths', async () => {

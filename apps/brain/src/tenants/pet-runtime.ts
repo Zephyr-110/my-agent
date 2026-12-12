@@ -8,6 +8,7 @@ import type { BrainConfig } from '../config.js';
 import type { TenantAppDeps } from '../gateway/auth-helpers.js';
 import { WsHub } from '../gateway/ws-hub.js';
 import { UploadService } from '../media/uploads.js';
+import { createUploadsGcJob } from '../media/uploads-gc-job.js';
 import { AgentDatabase } from '../memory/db.js';
 import { VaultManager } from '../memory/vault.js';
 import { createScheduledTaskTools } from '../ops/scheduled-task-tools.js';
@@ -29,6 +30,7 @@ const disabledHand: HandClientLike = {
   execShell: unavailable,
   etckeeper: unavailable,
   sysMetrics: unavailable,
+  serviceStatus: unavailable,
 };
 
 export interface PetRuntime extends TenantAppDeps {
@@ -77,6 +79,7 @@ export function createPetRuntime(
     const heartbeat = new HeartbeatScheduler(db, runtime);
     heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
     heartbeat.registerJob(createPrivatePetDailyJob({ db, vault, llm, systemPrompt }));
+    heartbeat.registerJob(createUploadsGcJob(uploads));
     return { userId, config, db, vault, skills, quota, llm, wsHub, uploads, scheduledTasks, runtime, heartbeat };
   } catch (error) {
     db.close();

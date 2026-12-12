@@ -73,6 +73,15 @@ export class AccountStore {
     return { code, expires_at: expiresAt };
   }
 
+  isInviteValid(inviteCode: string): boolean {
+    const codeHash = digestInvite(inviteCode);
+    const row = this.db.sqlite.prepare(`
+      SELECT 1 FROM tenant_invites
+      WHERE code_hash = ? AND used_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+    `).get(codeHash, Date.now());
+    return Boolean(row);
+  }
+
   async register(input: {
     inviteCode: string;
     username: string;

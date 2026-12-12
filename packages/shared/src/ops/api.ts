@@ -39,6 +39,20 @@ export const BackupSecretAuditSchema = z.object({
 });
 export type BackupSecretAudit = z.infer<typeof BackupSecretAuditSchema>;
 
+export const BackupManifestTenantSchema = z.object({
+  user_id: z.string(),
+  db_encrypted: z.boolean(),
+  db_integrity_ok: z.boolean(),
+  counts: z.object({
+    memory_files: z.number().int().nonnegative(),
+    skill_files: z.number().int().nonnegative(),
+    sessions: z.number().int().nonnegative(),
+    messages: z.number().int().nonnegative(),
+    tasks: z.number().int().nonnegative(),
+  }),
+});
+export type BackupManifestTenant = z.infer<typeof BackupManifestTenantSchema>;
+
 export const BackupManifestSchema = z.object({
   version: z.literal(1),
   created_at: z.string(),
@@ -63,6 +77,7 @@ export const BackupManifestSchema = z.object({
     tasks: z.number().int().nonnegative(),
     approvals: z.number().int().nonnegative(),
   }),
+  tenants: z.array(BackupManifestTenantSchema).optional(),
   files: z.array(BackupManifestFileSchema),
   total_bytes: z.number().int().nonnegative(),
   duration_ms: z.number().int().nonnegative(),

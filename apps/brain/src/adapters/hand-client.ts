@@ -7,6 +7,8 @@ import {
   type ShellExecData,
   type ShellExecParams,
   type SysMetricsData,
+  type SysServiceStatusData,
+  SysServiceStatusDataSchema,
   type UdsAction,
   type UdsResponse,
   UdsResponseSchema,
@@ -32,6 +34,7 @@ export interface HandClientLike {
     opts?: HandCallOptions
   ): Promise<UdsResponse>;
   sysMetrics(): Promise<SysMetricsData>;
+  serviceStatus(units?: string[], opts?: HandCallOptions): Promise<SysServiceStatusData>;
   execShell(params: ShellExecParams, opts?: HandCallOptions): Promise<UdsResponse>;
   etckeeper(params: BackupEtckeeperParams, opts?: HandCallOptions): Promise<UdsResponse>;
 }
@@ -114,6 +117,23 @@ export class HandClient implements HandClientLike {
       ...(diskTotalGb !== undefined ? { disk_root_total_gb: diskTotalGb } : {}),
       uptime_sec: Math.floor(os.uptime()),
     };
+  }
+
+  async serviceStatus(
+    units?: string[],
+    opts: HandCallOptions = {}
+  ): Promise<SysServiceStatusData> {
+    const params: Record<string, unknown> =
+      units && units.length > 0 ? { units } : {};
+    const resp = await this.call('sys.service_status', params, {
+      timeoutMs: 10_000,
+      ...opts,
+    });
+    if (!resp.ok) {
+      const codePrefix = resp.error?.code ? `${resp.error.code}: ` : '';
+      throw new Error(`${codePrefix}${resp.error?.message ?? 'sys.service_status failed'}`);
+    }
+    return SysServiceStatusDataSchema.parse(resp.data);
   }
 
   async execShell(params: ShellExecParams, opts: HandCallOptions = {}): Promise<UdsResponse> {

@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { backfillMissingPetDraftReviews } from './boundary/pet-draft-backfill.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
-import { createOpsTools } from './ops/ops-tools.js';
 
 function createTempBrainAt(dir: string): BrainRuntimeContext {
   return bootstrapBrain({
@@ -37,7 +36,7 @@ describe('Batch 2 Item 2: Pet draft review queue consistency & idempotent backfi
     }
   });
 
-  it('reports the same pending draft total through the ops tool and UI requests despite their different limits', async () => {
+  it('reports the same pending draft total through OpsPetBridge service and UI requests despite their different limits', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-pet-draft-count-'));
     dirs.push(dir);
     const ctx = createTempBrainAt(dir);
@@ -57,13 +56,7 @@ describe('Batch 2 Item 2: Pet draft review queue consistency & idempotent backfi
       category: 'ops_shell', riskLevel: 'L3', title: 'Unrelated approval', payload: {},
     });
 
-    const tool = createOpsTools(ctx).find(({ name }) => name === 'list_pet_drafts')!;
-    const session = ctx.db.createSession({ kind: 'main', title: 'Draft count' });
-    const task = ctx.db.createTask({ sessionId: session.id, mode: 'ops', goal: 'List drafts', maxSteps: 8 });
-    const toolResult = await tool.execute({}, {
-      task, isPetMode: false, toolCallId: 'draft-count',
-      spawnSubagentTask: (input) => ctx.runtime.spawnSubagentTask(input),
-    });
+    const serviceResult = ctx.opsPetBridge.listPetDraftsForOps('PENDING_OPS_REVIEW', 20);
 
     const headers = { Authorization: 'Bearer pet-backfill-token' };
     const topBar = await ctx.app.request('/api/ops/pet-drafts', { headers });
@@ -73,7 +66,7 @@ describe('Batch 2 Item 2: Pet draft review queue consistency & idempotent backfi
     const topBarPage = await topBar.json();
     const rightBarPage = await rightBar.json();
 
-    expect(toolResult).toEqual({ drafts: topBarPage.data.slice(0, 20), total: 51, pending_total: 51 });
+    expect(serviceResult).toEqual({ drafts: topBarPage.data.slice(0, 20), total: 51, pending_total: 51 });
     expect(topBarPage.data).toHaveLength(50);
     expect(topBarPage.total).toBe(53);
     expect(topBarPage.pending_total).toBe(51);

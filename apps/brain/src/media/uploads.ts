@@ -904,6 +904,184 @@ export class UploadService {
   }
 
   /**
+   * Reclaims orphaned chat uploads older than `maxAgeMs` (default 24h) that have zero
+   * references in `messages.attachments`, plus untracked stale files on disk under `uploadsDir`.
+   * Never touches `purpose = 'pet_background'` uploads or files under `backgrounds/`.
+   */
+  cleanupOrphanChatUploads(opts: {
+    maxAgeMs?: number;
+    limit?: number;
+    dryRun?: boolean;
+    nowMs?: number;
+  } = {}): {
+    scanned_db: number;
+    deleted_db: number;
+    deleted_disk_orphans: number;
+    freed_bytes: number;
+    errors: number;
+    dry_run: boolean;
+  } {
+    const maxAgeMs = opts.maxAgeMs ?? 24 * 60 * 60 * 1000;
+    const limit = Math.max(1, Math.floor(opts.limit ?? 100));
+    const dryRun = Boolean(opts.dryRun);
+    const nowMs = opts.nowMs ?? Date.now();
+    const cutoff = nowMs - maxAgeMs;
+
+    // Collect all attachment IDs referenced by any message across all sessions
+    const referencedIds = new Set<string>();
+    const msgRows = this.db.sqlite
+      .prepare("SELECT attachments FROM messages WHERE attachments IS NOT NULL AND attachments != ''")
+      .all() as Array<{ attachments: string }>;
+    for (const row of msgRows) {
+      try {
+        const parsed = JSON.parse(row.attachments) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+              referencedIds.add((item as { id: string }).id);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed attachment JSON rows
+      }
+    }
+
+    const uploadsRoot = path.resolve(this.config.uploadsDir);
+    const realUploadsRoot = fs.existsSync(uploadsRoot)
+      ? fs.realpathSync(uploadsRoot)
+      : uploadsRoot;
+
+    const isInsideUploadsRoot = (targetAbs: string): boolean => {
+      const realTarget = fs.realpathSync(targetAbs);
+      const normRoot = process.platform === 'win32' ? realUploadsRoot.toLowerCase() : realUploadsRoot;
+      const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+      const rel = path.relative(normRoot, normTarget);
+      return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+    };
+
+    const candidateRows = this.db.sqlite
+      .prepare(
+        `SELECT id, rel_path, size_bytes, created_at
+         FROM uploads
+         WHERE purpose = 'chat' AND created_at < ?
+         ORDER BY created_at ASC`
+      )
+      .all(cutoff) as Array<{
+      id: string;
+      rel_path: string;
+      size_bytes: number;
+      created_at: number;
+    }>;
+
+    let deletedDb = 0;
+    let deletedDiskOrphans = 0;
+    let freedBytes = 0;
+    let errors = 0;
+
+    for (const row of candidateRows) {
+      if (deletedDb >= limit) break;
+      if (referencedIds.has(row.id)) continue;
+
+      try {
+        const absPath = this.resolveAbsolutePath(row.rel_path);
+        let diskBytes = row.size_bytes;
+        if (fs.existsSync(absPath)) {
+          if (!isInsideUploadsRoot(absPath)) {
+            console.warn(`[uploads-gc] skipped path outside uploadsDir: ${row.rel_path}`);
+            errors += 1;
+            continue;
+          }
+          const stat = fs.statSync(absPath);
+          diskBytes = stat.size;
+          if (!dryRun) {
+            fs.unlinkSync(absPath);
+          }
+        }
+        if (!dryRun) {
+          this.db.deleteUpload(row.id);
+        }
+        deletedDb += 1;
+        freedBytes += diskBytes;
+      } catch (err) {
+        console.warn(
+          `[uploads-gc] failed to clean upload ${row.id}:`,
+          err instanceof Error ? err.message : String(err)
+        );
+        errors += 1;
+      }
+    }
+
+    // Reclaim untracked stale files on disk (> maxAgeMs) not in `uploads` table (never touch backgrounds/)
+    if (fs.existsSync(realUploadsRoot)) {
+      const knownRelPaths = new Set<string>(
+        (
+          this.db.sqlite.prepare('SELECT rel_path FROM uploads').all() as Array<{
+            rel_path: string;
+          }>
+        ).map((r) => r.rel_path.replace(/\\/g, '/').replace(/^\/+/, ''))
+      );
+
+      const walkDisk = (dir: string): void => {
+        if (deletedDiskOrphans >= limit) return;
+        let entries: fs.Dirent[];
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (deletedDiskOrphans >= limit) return;
+          if (entry.isSymbolicLink()) continue;
+          const abs = path.join(dir, entry.name);
+          const rel = path.relative(realUploadsRoot, abs).replace(/\\/g, '/');
+          if (rel === 'backgrounds' || rel.startsWith('backgrounds/')) {
+            continue;
+          }
+          if (entry.isDirectory()) {
+            walkDisk(abs);
+            continue;
+          }
+          if (!entry.isFile()) continue;
+          if (knownRelPaths.has(rel)) continue;
+
+          try {
+            if (!isInsideUploadsRoot(abs)) {
+              console.warn(`[uploads-gc] skipped untracked file outside uploadsDir: ${rel}`);
+              errors += 1;
+              continue;
+            }
+            const stat = fs.statSync(abs);
+            if (stat.mtimeMs >= cutoff) continue;
+            if (!dryRun) {
+              fs.unlinkSync(abs);
+            }
+            deletedDiskOrphans += 1;
+            freedBytes += stat.size;
+          } catch (err) {
+            console.warn(
+              `[uploads-gc] failed to remove disk orphan ${rel}:`,
+              err instanceof Error ? err.message : String(err)
+            );
+            errors += 1;
+          }
+        }
+      };
+
+      walkDisk(realUploadsRoot);
+    }
+
+    return {
+      scanned_db: candidateRows.length,
+      deleted_db: deletedDb,
+      deleted_disk_orphans: deletedDiskOrphans,
+      freed_bytes: freedBytes,
+      errors,
+      dry_run: dryRun,
+    };
+  }
+
+  /**
    * Validates and ingests a local file strictly confined inside `config.outboxDir`
    * into persistent chat uploads storage (reusing existing size limits, quota, disk guard,
    * filename sanitization, extension allowlist, magic-byte sniffing, and `/api/uploads/:id` route).

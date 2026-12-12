@@ -30,6 +30,9 @@ function createTempBrainWithShellMock(
     async etckeeper() {
       return { req_id: 'req_etc', ok: true, requires_approval: false, data: { commits: [] } };
     },
+    async serviceStatus() {
+      return { units: [] };
+    },
     async fileRead() {
       return { req_id: 'req_fr', ok: true, requires_approval: false, data: { content: '' } };
     },

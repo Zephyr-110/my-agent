@@ -112,6 +112,9 @@ function createMockHand(hmacSecret: string): HandClientLike & {
         uptime_sec: 123456,
       };
     },
+    async serviceStatus() {
+      return { units: [] };
+    },
     execShell: handleShell,
     async etckeeper(params, opts) {
       if (params.op === 'rollback' && !opts?.approvalToken) {
@@ -1252,13 +1255,13 @@ describe('@my-agent/brain core architecture', () => {
       expect(restoreRes.counts.pet_snippets).toBe(9);
       expect(restoreRes.elapsed_ms).toBeLessThan(60_000);
 
-      // Verify restored meeting note & FTS5 query work directly on restored directory
+      // Verify restored meeting note & FTS5 query work directly on restored owner directory
       const restoredMeeting = fs.readFileSync(
-        path.join(cleanRestoreDir, 'memories', 'daily', '2026-12-08.md'),
+        path.join(cleanRestoreDir, 'users', 'owner', 'memories', 'daily', '2026-12-08.md'),
         'utf8'
       );
       expect(restoredMeeting).toContain('凌晨夜聊会议记录');
-      const restoredDb = new AgentDatabase(path.join(cleanRestoreDir, 'agent.db'));
+      const restoredDb = new AgentDatabase(path.join(cleanRestoreDir, 'users', 'owner', 'agent.db'));
       try {
         expect(restoredDb.listPetSnippets(undefined, 50).length).toBe(9);
         const ftsHits = restoredDb.searchSessionsFts('9a', 5);
@@ -1495,9 +1498,12 @@ describe('@my-agent/brain core architecture', () => {
     expect(seenTools.pet_social).not.toContain('write_memory');
     expect(seenTools.pet_social).not.toContain('exec_shell');
 
-    expect(seenTools.main_ops).toContain('record_daily_note');
-    expect(seenTools.main_ops).toContain('list_pet_drafts');
-    expect(seenTools.main_ops).toContain('review_pet_draft');
+    expect(seenTools.main_ops).not.toContain('record_daily_note');
+    expect(seenTools.main_ops).not.toContain('list_pet_drafts');
+    expect(seenTools.main_ops).not.toContain('review_pet_draft');
+    expect(seenTools.main_ops).toContain('get_service_status');
+    expect(seenTools.main_ops).toContain('get_sys_metrics');
+    expect(seenTools.main_ops).toContain('exec_shell');
   });
 
   it('UI5-3: streaming uploads, magic-byte & quota guards, Range/206, pure-image messages, 3-layer vision & pet_snippets redline', async () => {

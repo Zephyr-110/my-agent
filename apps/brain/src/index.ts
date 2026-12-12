@@ -22,6 +22,7 @@ import { resolvePrincipal } from './gateway/auth-helpers.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
 import { UploadService } from './media/uploads.js';
+import { createUploadsGcJob } from './media/uploads-gc-job.js';
 import { BackupService } from './memory/backup.js';
 import { createBackupWatchdogJob } from './memory/backup-watchdog-job.js';
 import { AgentDatabase } from './memory/db.js';
@@ -33,10 +34,7 @@ import { createOpsMetricsBroadcastJob, OPS_WS_TOPIC } from './ops/metrics-broadc
 import { createDeliverFileTool } from './ops/deliver-file-tool.js';
 import { createOpsTools } from './ops/ops-tools.js';
 import { createReadOnlyFsTools } from './ops/read-only-fs-tools.js';
-import {
-  createOpsSkillsCatalogHook,
-  createOpsTurnSnippetHook,
-} from './ops/ops-turn-hooks.js';
+import { createOpsSkillsCatalogHook } from './ops/ops-turn-hooks.js';
 import { createScheduledTaskTools } from './ops/scheduled-task-tools.js';
 import { seedSkillsFromDir } from './ops/seed-skills.js';
 import { createShellApprovalExecutor } from './ops/shell-approval-executor.js';
@@ -164,7 +162,6 @@ export function bootstrapBrain(
         .filter(({ file_name }) => file_name === 'ops-actions-and-voice.md' || file_name === 'ops-memory-management.md')
         .map(({ body }) => body).join('\n\n'),
   });
-  runtime.registerTurnHook(createOpsTurnSnippetHook({ db, vault, llm }));
   const passkey = new PasskeyService(db);
   const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(db, runtime);
@@ -198,6 +195,7 @@ export function bootstrapBrain(
   heartbeat.registerJob(createBackupWatchdogJob(backup));
   heartbeat.registerJob(createHeartbeatChecklistJob({ llm, vault }));
   heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
+  heartbeat.registerJob(createUploadsGcJob(uploads));
 
   const deps: BrainAppDeps = {
     userId: OWNER_ID,

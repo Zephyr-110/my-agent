@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import type {
   BackupManifest,
   BackupManifestFile,
+  BackupManifestTenant,
   BackupSecretAudit,
   BackupStatusDto,
 } from '@my-agent/shared';
@@ -21,6 +22,9 @@ const execFileAsync = promisify(execFile);
 const OPENSSL_MAGIC = Buffer.from('Salted__', 'ascii');
 const OPENSSL_PBKDF2_ITERS = 100_000;
 const STALE_BACKUP_MS = 36 * 60 * 60 * 1000; // 36 hours
+export const TENANT_USER_ID_RE = /^usr_[0-9a-f]{32}$/;
+const TENANT_ENC_DB_RE = /^tenants\/(usr_[0-9a-f]{32})\/db\/agent\.db\.enc$/;
+const TENANT_PLAIN_DB_RE = /^tenants\/[^/]+\/db\/agent\.db$/;
 
 const FORBIDDEN_PUBLIC_REPO_PATTERNS: RegExp[] = [
   /github\.com[:/]+zephyr-110\/my-agent(?:\.git)?\/?$/i,
@@ -265,18 +269,27 @@ export function auditStagedBackup(params: {
       continue;
     }
 
-    if (f.rel === 'db/agent.db' || f.rel === 'db/agent.db.enc') {
+    if (
+      f.rel === 'db/agent.db' ||
+      f.rel === 'db/agent.db.enc' ||
+      TENANT_ENC_DB_RE.test(f.rel) ||
+      TENANT_PLAIN_DB_RE.test(f.rel)
+    ) {
       filesScanned += 1;
+      if (TENANT_PLAIN_DB_RE.test(f.rel)) {
+        findings.push(`${f.rel}: unencrypted tenant DB must never be staged in backup`);
+        continue;
+      }
       if (params.dbEncrypted && f.rel === 'db/agent.db') {
         findings.push('db/agent.db: unencrypted DB present while encryption mode enabled');
       }
-      if (f.rel === 'db/agent.db.enc') {
+      if (f.rel === 'db/agent.db.enc' || TENANT_ENC_DB_RE.test(f.rel)) {
         const head = fs.readFileSync(f.abs).subarray(0, 16);
         if (!head.subarray(0, 8).equals(OPENSSL_MAGIC)) {
-          findings.push('db/agent.db.enc: missing OpenSSL encrypted header');
+          findings.push(`${f.rel}: missing OpenSSL encrypted header`);
         }
         if (head.toString('ascii').startsWith('SQLite format 3')) {
-          findings.push('db/agent.db.enc: file appears to be plaintext SQLite');
+          findings.push(`${f.rel}: file appears to be plaintext SQLite`);
         }
       }
       continue;
@@ -332,7 +345,10 @@ export function auditStagedBackup(params: {
   };
 }
 
-function readDbCounts(dbPath: string, scrubTenantAuth = false): {
+function readDbCounts(
+  dbPath: string,
+  opts: { scrubTenantInvites?: boolean; scrubGuestAccounts?: boolean } = {}
+): {
   integrityOk: boolean;
   counts: {
     sessions: number;
@@ -353,12 +369,16 @@ function readDbCounts(dbPath: string, scrubTenantAuth = false): {
       snapDb.pragma('secure_delete = ON');
       snapDb.transaction(() => {
         if (hasTable.get('auth_sessions')) snapDb.exec('DELETE FROM auth_sessions');
-        if (scrubTenantAuth) {
-          if (hasTable.get('tenant_invites')) snapDb.exec('DELETE FROM tenant_invites');
-          if (hasTable.get('tenant_accounts')) snapDb.exec("DELETE FROM tenant_accounts WHERE id <> 'owner'");
+        if (opts.scrubTenantInvites && hasTable.get('tenant_invites')) {
+          snapDb.exec('DELETE FROM tenant_invites');
+        }
+        if (opts.scrubGuestAccounts && hasTable.get('tenant_accounts')) {
+          snapDb.exec("DELETE FROM tenant_accounts WHERE id <> 'owner'");
         }
       })();
-      if (scrubTenantAuth) snapDb.exec('VACUUM');
+      if (opts.scrubTenantInvites || opts.scrubGuestAccounts) {
+        snapDb.exec('VACUUM');
+      }
     }
 
     const countTable = (table: string): number => {
@@ -409,7 +429,34 @@ export interface RestoreDrillResult {
     social_posts: number;
   };
   manifest_counts: BackupManifest['counts'];
+  tenants_restored: number;
   errors: string[];
+}
+
+function resolveUsersRootDir(dataDir: string): string {
+  const resolved = path.resolve(dataDir);
+  if (
+    path.basename(resolved) === 'owner' &&
+    path.basename(path.dirname(resolved)) === 'users'
+  ) {
+    return path.dirname(resolved);
+  }
+  return path.join(resolved, 'users');
+}
+
+function discoverTenantUserIds(usersDir: string): string[] {
+  if (!fs.existsSync(usersDir)) return [];
+  return fs
+    .readdirSync(usersDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        !entry.isSymbolicLink() &&
+        entry.isDirectory() &&
+        TENANT_USER_ID_RE.test(entry.name) &&
+        fs.statSync(path.join(usersDir, entry.name, 'agent.db'), { throwIfNoEntry: false })?.isFile()
+    )
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export class BackupService {
@@ -573,8 +620,12 @@ export class BackupService {
       );
 
       // 3. WAL-safe online SQLite backup (zero downtime for live brain)
+      const dbEncrypted = Boolean(passphrase);
       await this.db.sqlite.backup(tmpSnapPath);
-      const { integrityOk, counts: dbCounts } = readDbCounts(tmpSnapPath, true);
+      const { integrityOk, counts: dbCounts } = readDbCounts(tmpSnapPath, {
+        scrubTenantInvites: true,
+        scrubGuestAccounts: !dbEncrypted,
+      });
       if (!integrityOk) {
         throw new Error('SQLite snapshot failed PRAGMA integrity_check');
       }
@@ -584,7 +635,8 @@ export class BackupService {
       fs.mkdirSync(dbOutDir, { recursive: true });
       const plainDbDest = path.join(dbOutDir, 'agent.db');
       const encDbDest = path.join(dbOutDir, 'agent.db.enc');
-      const dbEncrypted = Boolean(passphrase);
+      fs.rmSync(`${plainDbDest}-wal`, { force: true });
+      fs.rmSync(`${plainDbDest}-shm`, { force: true });
 
       if (dbEncrypted && passphrase) {
         const plainBuf = fs.readFileSync(tmpSnapPath);
@@ -596,6 +648,70 @@ export class BackupService {
         fs.rmSync(encDbDest, { force: true });
       }
 
+      // 4b. Multi-tenant encrypted backup (ONLY when BACKUP_PASSPHRASE is set; never plaintext in Git)
+      const tenantsOutDir = path.join(this.repoDir, 'tenants');
+      fs.rmSync(tenantsOutDir, { recursive: true, force: true });
+      const tenantSummaries: BackupManifestTenant[] = [];
+
+      if (dbEncrypted && passphrase) {
+        const usersDir = resolveUsersRootDir(this.config.dataDir);
+        const tenantIds = discoverTenantUserIds(usersDir);
+        for (const userId of tenantIds) {
+          const tenantDir = path.join(usersDir, userId);
+          const tenantDbPath = path.join(tenantDir, 'agent.db');
+          const tenantStageRoot = path.join(tenantsOutDir, userId);
+          const tenantTmpSnap = path.join(
+            this.config.backupDir,
+            `tmp-tenant-${userId}-${startedAt}-${crypto.randomBytes(4).toString('hex')}.db`
+          );
+          try {
+            const tenantMemCount = syncAllowlistedDir(
+              path.join(tenantDir, 'memories'),
+              path.join(tenantStageRoot, 'memories')
+            );
+            const tenantSkillCount = syncAllowlistedDir(
+              path.join(tenantDir, 'skills'),
+              path.join(tenantStageRoot, 'skills')
+            );
+
+            const srcTenantDb = new Database(tenantDbPath, { readonly: true, fileMustExist: true });
+            try {
+              await srcTenantDb.backup(tenantTmpSnap);
+            } finally {
+              srcTenantDb.close();
+            }
+
+            const { integrityOk: tenantIntegrityOk, counts: tenantDbCounts } = readDbCounts(
+              tenantTmpSnap,
+              { scrubTenantInvites: true, scrubGuestAccounts: false }
+            );
+            if (!tenantIntegrityOk) {
+              throw new Error(`Tenant SQLite snapshot (${userId}) failed PRAGMA integrity_check`);
+            }
+
+            const tenantDbOutDir = path.join(tenantStageRoot, 'db');
+            fs.mkdirSync(tenantDbOutDir, { recursive: true });
+            const encTenantBuf = encryptBufferOpenSsl(fs.readFileSync(tenantTmpSnap), passphrase);
+            fs.writeFileSync(path.join(tenantDbOutDir, 'agent.db.enc'), encTenantBuf);
+
+            tenantSummaries.push({
+              user_id: userId,
+              db_encrypted: true,
+              db_integrity_ok: tenantIntegrityOk,
+              counts: {
+                memory_files: tenantMemCount,
+                skill_files: tenantSkillCount,
+                sessions: tenantDbCounts.sessions,
+                messages: tenantDbCounts.messages,
+                tasks: tenantDbCounts.tasks,
+              },
+            });
+          } finally {
+            fs.rmSync(tenantTmpSnap, { force: true });
+          }
+        }
+      }
+
       // 5. Self-proving secret audit gate (BEFORE commit & push!)
       const liveSecrets = collectLiveSecrets(this.config);
       const secretAudit = auditStagedBackup({
@@ -605,9 +721,10 @@ export class BackupService {
         unencryptedDbPath: dbEncrypted ? null : plainDbDest,
       });
       if (!secretAudit.passed) {
-        // Remove staged DB copy so secrets never linger in backup repo
+        // Remove staged DB copies so secrets never linger in backup repo
         fs.rmSync(plainDbDest, { force: true });
         fs.rmSync(encDbDest, { force: true });
+        fs.rmSync(tenantsOutDir, { recursive: true, force: true });
         throw new Error(
           `Secret audit blocked backup (${secretAudit.findings.length} finding(s)): ${secretAudit.findings.slice(0, 5).join('; ')}`
         );
@@ -615,7 +732,12 @@ export class BackupService {
 
       // 6. Compute complete content manifest
       const stagedFiles = collectFilesRecursive(this.repoDir).filter(
-        (f) => f.rel !== 'BACKUP-MANIFEST.json' && f.rel !== '.gitignore' && f.rel !== '.gitattributes'
+        (f) =>
+          f.rel !== 'BACKUP-MANIFEST.json' &&
+          f.rel !== '.gitignore' &&
+          f.rel !== '.gitattributes' &&
+          !f.rel.endsWith('.db-wal') &&
+          !f.rel.endsWith('.db-shm')
       );
       const manifestFiles: BackupManifestFile[] = stagedFiles.map((f) => ({
         path: f.rel,
@@ -651,6 +773,7 @@ export class BackupService {
           index_lines: indexLines,
           ...dbCounts,
         },
+        tenants: tenantSummaries,
         files: manifestFiles,
         total_bytes: totalBytes,
         duration_ms: Math.max(1, Date.now() - startedAt),
@@ -817,12 +940,13 @@ export async function restoreFromBackup(params: {
       checksumsChecked += 1;
     }
 
-    // 2. Restore into clean targetDataDir
-    fs.mkdirSync(params.targetDataDir, { recursive: true });
-    const targetMemories = path.join(params.targetDataDir, 'memories');
-    const targetSkills = path.join(params.targetDataDir, 'skills');
-    const targetMediaTmp = path.join(params.targetDataDir, 'media_tmp');
-    const targetDb = path.join(params.targetDataDir, 'agent.db');
+    // 2. Restore owner into <targetDataDir>/users/owner/
+    const ownerTargetDir = path.join(params.targetDataDir, 'users', 'owner');
+    fs.mkdirSync(ownerTargetDir, { recursive: true });
+    const targetMemories = path.join(ownerTargetDir, 'memories');
+    const targetSkills = path.join(ownerTargetDir, 'skills');
+    const targetMediaTmp = path.join(ownerTargetDir, 'media_tmp');
+    const targetDb = path.join(ownerTargetDir, 'agent.db');
 
     const restoredMemories = syncAllowlistedDir(path.join(cloneTmp, 'memories'), targetMemories);
     const restoredSkills = syncAllowlistedDir(path.join(cloneTmp, 'skills'), targetSkills);
@@ -840,6 +964,73 @@ export async function restoreFromBackup(params: {
       fs.copyFileSync(plainDbSrc, targetDb);
     } else {
       throw new Error('No database snapshot found in backup (db/agent.db or db/agent.db.enc)');
+    }
+
+    // 2b. Restore multi-tenant directories into <targetDataDir>/users/<userId>/
+    let tenantsRestored = 0;
+    const manifestTenants = Array.isArray(manifest.tenants) ? manifest.tenants : [];
+    for (const tenant of manifestTenants) {
+      if (!TENANT_USER_ID_RE.test(tenant.user_id)) {
+        errors.push(`Rejected invalid tenant user_id in manifest: ${tenant.user_id}`);
+        continue;
+      }
+      const tenantSrcRoot = path.join(cloneTmp, 'tenants', tenant.user_id);
+      const tenantEncDb = path.join(tenantSrcRoot, 'db', 'agent.db.enc');
+      if (!fs.existsSync(tenantEncDb)) {
+        errors.push(`Missing encrypted tenant DB for ${tenant.user_id}`);
+        continue;
+      }
+      if (!params.passphrase) {
+        throw new Error(`Tenant database (${tenant.user_id}) is encrypted; passphrase required to restore`);
+      }
+
+      const tenantTargetDir = path.join(params.targetDataDir, 'users', tenant.user_id);
+      fs.mkdirSync(tenantTargetDir, { recursive: true });
+      const tenantTargetMem = path.join(tenantTargetDir, 'memories');
+      const tenantTargetSkills = path.join(tenantTargetDir, 'skills');
+      const tenantTargetDb = path.join(tenantTargetDir, 'agent.db');
+
+      const restoredTenantMems = syncAllowlistedDir(
+        path.join(tenantSrcRoot, 'memories'),
+        tenantTargetMem
+      );
+      const restoredTenantSkills = syncAllowlistedDir(
+        path.join(tenantSrcRoot, 'skills'),
+        tenantTargetSkills
+      );
+      fs.mkdirSync(path.join(tenantTargetDir, 'media_tmp'), { recursive: true });
+
+      const decryptedTenant = decryptBufferOpenSsl(
+        fs.readFileSync(tenantEncDb),
+        params.passphrase
+      );
+      fs.writeFileSync(tenantTargetDb, decryptedTenant);
+
+      const tenantCheck = readDbCounts(tenantTargetDb);
+      if (!tenantCheck.integrityOk) {
+        errors.push(`Restored tenant SQLite (${tenant.user_id}) failed PRAGMA integrity_check`);
+      }
+      if (restoredTenantMems !== tenant.counts.memory_files) {
+        errors.push(
+          `Tenant ${tenant.user_id} memory_files mismatch: restored=${restoredTenantMems}, manifest=${tenant.counts.memory_files}`
+        );
+      }
+      if (restoredTenantSkills !== tenant.counts.skill_files) {
+        errors.push(
+          `Tenant ${tenant.user_id} skill_files mismatch: restored=${restoredTenantSkills}, manifest=${tenant.counts.skill_files}`
+        );
+      }
+      if (tenantCheck.counts.sessions !== tenant.counts.sessions) {
+        errors.push(
+          `Tenant ${tenant.user_id} sessions mismatch: restored=${tenantCheck.counts.sessions}, manifest=${tenant.counts.sessions}`
+        );
+      }
+      if (tenantCheck.counts.messages !== tenant.counts.messages) {
+        errors.push(
+          `Tenant ${tenant.user_id} messages mismatch: restored=${tenantCheck.counts.messages}, manifest=${tenant.counts.messages}`
+        );
+      }
+      tenantsRestored += 1;
     }
 
     // 3. Verify INDEX.md readability & line count
@@ -917,6 +1108,7 @@ export async function restoreFromBackup(params: {
         social_posts: dbCheck.counts.social_posts,
       },
       manifest_counts: manifest.counts,
+      tenants_restored: tenantsRestored,
       errors,
     };
   } finally {

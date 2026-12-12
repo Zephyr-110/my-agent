@@ -1,4 +1,4 @@
-import { EtckeeperRollbackBodySchema, type PetDraftReviewStatus } from '@my-agent/shared';
+import { EtckeeperRollbackBodySchema } from '@my-agent/shared';
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { HandClientLike } from '../adapters/hand-client.js';
@@ -96,6 +96,32 @@ export function createOpsTools(deps: {
       execute: async () => deps.hand.sysMetrics(),
     },
     {
+      name: 'get_service_status',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description:
+            'Read-only structured status check for allowlisted systemd services via ops-hand (no L3 approval required). Omit units to query all allowlisted services (max 10 units).',
+          inputSchema: z.object({
+            units: z
+              .array(z.string().min(1))
+              .max(10)
+              .optional()
+              .describe(
+                'Optional allowlisted systemd unit names (max 10); omit to query all allowlisted services'
+              ),
+          }),
+        }),
+      execute: async (input, { task }) => {
+        const units = Array.isArray(input.units)
+          ? input.units.map((u) => String(u).trim()).filter(Boolean)
+          : undefined;
+        return deps.hand.serviceStatus(units && units.length > 0 ? units : undefined, {
+          taskId: task.id,
+        });
+      },
+    },
+    {
       name: 'etckeeper_commit',
       scope: 'ops',
       buildDefinition: () =>
@@ -184,74 +210,6 @@ export function createOpsTools(deps: {
           commits,
           ...(typeof data.exit_code === 'number' ? { exit_code: data.exit_code } : {}),
         };
-      },
-    },
-    {
-      name: 'record_daily_note',
-      scope: 'ops',
-      isAvailable: () => Boolean(deps.opsPetBridge),
-      buildDefinition: () =>
-        tool({
-          description:
-            'Record a user daily event in Ops memory (memories/daily/YYYY-MM-DD.md) and pass it through the public-memory.md Sanitization Gate so Pet can use the sanitized version in its next diary (private notes are blocked/abstracted and never copied verbatim).',
-          inputSchema: z.object({
-            content: z.string().min(1).describe('The daily event or note to record'),
-            sensitivity: z.enum(['auto', 'public_ok', 'private']).default('auto'),
-            share_to_pet: z.boolean().default(true),
-          }),
-        }),
-      execute: async (input, { task }) =>
-        deps.opsPetBridge!.recordOpsDailyNote({
-          content: String(input.content),
-          sensitivity: (input.sensitivity as 'auto' | 'public_ok' | 'private') ?? 'auto',
-          shareToPet: input.share_to_pet !== false,
-          sourceTag: `ops_tool:${task.id}`,
-        }),
-    },
-    {
-      name: 'list_pet_drafts',
-      scope: 'ops',
-      isAvailable: () => Boolean(deps.opsPetBridge),
-      buildDefinition: () =>
-        tool({
-          description:
-            'List Pet social drafts and the total matching count before limiting the list. Defaults to drafts awaiting Ops review and includes boundary probe flags.',
-          inputSchema: z.object({
-            status: z
-              .enum(['PENDING_OPS_REVIEW', 'OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED'])
-              .optional(),
-            limit: z.number().int().min(1).max(30).optional(),
-          }),
-        }),
-      execute: async (input) =>
-        deps.opsPetBridge!.listPetDraftsForOps(
-          (input.status ?? 'PENDING_OPS_REVIEW') as PetDraftReviewStatus,
-          Number(input.limit ?? 20)
-        ),
-    },
-    {
-      name: 'review_pet_draft',
-      scope: 'ops',
-      isAvailable: () => Boolean(deps.opsPetBridge),
-      buildDefinition: () =>
-        tool({
-          description:
-            'Submit an Ops review verdict and critique comment on a Pet draft (governed by public-memory.md; NEVER auto-publishes—owner still gives final publishing approval).',
-          inputSchema: z.object({
-            post_id: z.string().describe('The social_posts ID of the Pet draft'),
-            status: z.enum(['OPS_APPROVED', 'OPS_NEEDS_REVISION', 'OPS_REJECTED']),
-            comment: z.string().min(1).describe('Calm-persona review critique and boundary notes'),
-          }),
-        }),
-      execute: async (input) => {
-        const updated = deps.opsPetBridge!.reviewPetDraft({
-          postId: String(input.post_id),
-          status: input.status as 'OPS_APPROVED' | 'OPS_NEEDS_REVISION' | 'OPS_REJECTED',
-          comment: String(input.comment),
-          reviewer: 'ops_agent',
-        });
-        if (!updated) throw new Error(`Pet draft "${String(input.post_id)}" not found`);
-        return updated;
       },
     },
   ];

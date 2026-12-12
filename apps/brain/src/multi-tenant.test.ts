@@ -10,8 +10,10 @@ import { NotifyAdapter } from './adapters/notify.js';
 import { loadConfig } from './config.js';
 import { hashSessionToken } from './gateway/auth-helpers.js';
 import { attachWebSocketServer, bootstrapBrain, type BrainRuntimeContext } from './index.js';
+import { restoreFromBackup } from './memory/backup.js';
 import { AgentDatabase } from './memory/db.js';
 import { OPS_WS_TOPIC } from './ops/metrics-broadcast-job.js';
+import { AccountStore } from './tenants/accounts.js';
 import { migrateOwnerLayout } from './tenants/layout.js';
 import { TokenQuota, TokenQuotaError } from './tenants/quota.js';
 
@@ -669,5 +671,89 @@ describe('multi-tenant backend', () => {
     expect(
       (await built.executors.read_session!({ session_id: 'sess_main', limit: 10 }, 'tc_sess_read_owner')) as unknown[]
     ).toEqual([]);
+  });
+
+  it('encrypts and restores owner + tenant data with BACKUP_PASSPHRASE, and scrubs guests when unencrypted', async () => {
+    const test = fixture();
+    const ctx = test.boot();
+    cleanup.push(() => ctx.close());
+
+    const alice = await addUser(ctx, 'alice');
+    await invite(ctx); // Unused invite must always be scrubbed in snapshots
+    ctx.vault.writeMemory('owner-note.md', 'Owner disaster recovery note');
+    ctx.db.addMessage({ sessionId: 'sess_main', role: 'user', content: 'Owner message before backup' });
+
+    const aliceRuntime = ctx.findTenant(alice.userId)!;
+    aliceRuntime.vault.writeMemory('pet-daily/2026-12-12.md', '# 日记\n\n小猫今天学了备份恢复。');
+    aliceRuntime.db.addMessage({ sessionId: 'sess_pet', role: 'user', content: 'Alice message before backup' });
+    // Place an upload file in tenant uploads/ to verify uploads are never backed up
+    fs.mkdirSync(path.join(aliceRuntime.config.uploadsDir, 'chat'), { recursive: true });
+    fs.writeFileSync(path.join(aliceRuntime.config.uploadsDir, 'chat', 'skip-me.txt'), 'not backed up');
+
+    // 1. Without passphrase: non-owner tenant_accounts scrubbed, tenant DBs NOT backed up
+    const plainRes = await ctx.backup.runBackup({
+      trigger: 'test_plain',
+      passphraseOverride: null,
+    });
+    expect(plainRes.ok).toBe(true);
+    expect(plainRes.manifest?.db_encrypted).toBe(false);
+    expect(plainRes.manifest?.tenants).toEqual([]);
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'tenants'))).toBe(false);
+    const plainOwnerSnap = new Database(path.join(ctx.backup.repoDir, 'db', 'agent.db'), { readonly: true });
+    try {
+      expect(plainOwnerSnap.prepare('SELECT username FROM tenant_accounts').all()).toEqual([{ username: 'owner' }]);
+      expect(plainOwnerSnap.prepare('SELECT * FROM tenant_invites').all()).toEqual([]);
+    } finally {
+      plainOwnerSnap.close();
+    }
+
+    // 2. With passphrase: owner + tenant DBs encrypted (.enc), tenant_invites scrubbed, restore preserves auth & data
+    const pass = 'mt-backup-passphrase-2026';
+    const encRes = await ctx.backup.runBackup({
+      trigger: 'test_encrypted',
+      passphraseOverride: pass,
+    });
+    expect(encRes.ok).toBe(true);
+    expect(encRes.manifest?.db_encrypted).toBe(true);
+    expect(encRes.manifest?.tenants).toHaveLength(1);
+    expect(encRes.manifest?.tenants?.[0]?.user_id).toBe(alice.userId);
+    expect(encRes.manifest?.tenants?.[0]?.db_encrypted).toBe(true);
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'db', 'agent.db'))).toBe(false);
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'db', 'agent.db.enc'))).toBe(true);
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'tenants', alice.userId, 'db', 'agent.db'))).toBe(false);
+    expect(fs.existsSync(path.join(ctx.backup.repoDir, 'tenants', alice.userId, 'db', 'agent.db.enc'))).toBe(true);
+    expect(encRes.manifest?.files.some((f) => f.path.includes('skip-me.txt'))).toBe(false);
+
+    // 3. Restore to a brand-new empty directory
+    const restoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-mt-restore-'));
+    cleanup.push(() => fs.rmSync(restoreDir, { recursive: true, force: true }));
+    const restored = await restoreFromBackup({
+      source: ctx.backup.repoDir,
+      targetDataDir: restoreDir,
+      passphrase: pass,
+    });
+    expect(restored.errors).toEqual([]);
+    expect(restored.ok).toBe(true);
+    expect(restored.tenants_restored).toBe(1);
+
+    // Verify restored owner DB has empty invites/auth_sessions and working AccountStore.authenticate() for Alice
+    const restoredOwnerDb = new AgentDatabase(path.join(restoreDir, 'users', 'owner', 'agent.db'));
+    cleanup.push(() => restoredOwnerDb.close());
+    expect(restoredOwnerDb.sqlite.prepare('SELECT * FROM tenant_invites').all()).toEqual([]);
+    expect(restoredOwnerDb.sqlite.prepare('SELECT * FROM auth_sessions').all()).toEqual([]);
+    const restoredAccounts = new AccountStore(restoredOwnerDb);
+    const authedAlice = await restoredAccounts.authenticate('alice', password);
+    expect(authedAlice).toEqual({ id: alice.userId, username: 'alice' });
+
+    // Verify Alice's restored memory & messages
+    const restoredAliceDiary = fs.readFileSync(
+      path.join(restoreDir, 'users', alice.userId, 'memories', 'pet-daily', '2026-12-12.md'),
+      'utf8'
+    );
+    expect(restoredAliceDiary).toContain('小猫今天学了备份恢复');
+    const restoredAliceDb = new AgentDatabase(path.join(restoreDir, 'users', alice.userId, 'agent.db'));
+    cleanup.push(() => restoredAliceDb.close());
+    const aliceMsgs = restoredAliceDb.listMessages('sess_pet', 20);
+    expect(aliceMsgs.some((m) => m.content === 'Alice message before backup')).toBe(true);
   });
 });

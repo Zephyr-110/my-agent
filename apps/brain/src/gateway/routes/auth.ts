@@ -16,6 +16,18 @@ import {
   SESSION_COOKIE_NAME,
   shouldUseSecureCookie,
 } from '../auth-helpers.js';
+import {
+  createAuthRateControl,
+  extractClientIp,
+  MASTER_LOGIN_MAX_FAILURES,
+  MASTER_LOGIN_WINDOW_MS,
+  REGISTER_IP_MAX_FAILURES,
+  REGISTER_WINDOW_MS,
+  SCRYPT_RETRY_AFTER_SEC,
+  USER_LOGIN_ACCOUNT_MAX_FAILURES,
+  USER_LOGIN_IP_MAX_FAILURES,
+  USER_LOGIN_WINDOW_MS,
+} from '../rate-limit.js';
 
 export const UsernameSchema = z.string().trim().min(3).max(64).regex(/^[a-zA-Z0-9_-]+$/);
 const PasswordLoginSchema = z.strictObject({
@@ -28,6 +40,11 @@ export function registerPublicAuthRoutes(
   app: Hono<AuthEnv>, deps: BrainAppDeps, startedAt: number,
   accounts: AccountStore, provision: (id: string) => void, isActive: (id: string) => boolean,
 ): void {
+  const { limiter, scryptGate } = createAuthRateControl();
+  const rateLimited = (c: Context<AuthEnv>, retryAfterSec: number, message: string) => {
+    c.header('Retry-After', String(Math.max(1, Math.ceil(retryAfterSec))));
+    return c.json({ ok: false, error: { code: 'RATE_LIMITED', message } }, 429);
+  };
   // Unified health check (both /healthz for Rust Watchdog & /api/healthz per API doc)
   const healthHandler = (c: Context<AuthEnv>) => {
     const sqliteOk = deps.db.healthCheck();
@@ -50,6 +67,13 @@ export function registerPublicAuthRoutes(
 
   // --- Auth endpoints ---
   app.post('/api/auth/login', async (c) => {
+    const ip = extractClientIp(c);
+    const ipKey = `master:${ip}`;
+    const ipCheck = limiter.check(ipKey, MASTER_LOGIN_MAX_FAILURES, MASTER_LOGIN_WINDOW_MS);
+    if (!ipCheck.allowed) {
+      return rateLimited(c, ipCheck.retryAfterSec, 'Too many failed login attempts, please retry later');
+    }
+
     const parsed = LoginBodySchema.safeParse(await readRequestJson(c));
     if (!parsed.success) {
       return c.json(
@@ -58,43 +82,99 @@ export function registerPublicAuthRoutes(
       );
     }
     if (!isMasterTokenMatch(parsed.data.token, deps.config.masterToken)) {
+      limiter.recordFailure(ipKey, MASTER_LOGIN_WINDOW_MS);
       return c.json(
         { ok: false, error: { code: 'UNAUTHORIZED', message: 'Invalid Master Token' } },
         401
       );
     }
+    limiter.clear(ipKey);
     const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'master_token', OWNER_ID);
     return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } });
   });
 
   app.post('/api/auth/register', async (c) => {
+    const ip = extractClientIp(c);
+    const ipKey = `register:${ip}`;
+    const ipCheck = limiter.check(ipKey, REGISTER_IP_MAX_FAILURES, REGISTER_WINDOW_MS);
+    if (!ipCheck.allowed) {
+      return rateLimited(c, ipCheck.retryAfterSec, 'Too many failed registration attempts, please retry later');
+    }
+
     const parsed = RegistrationSchema.safeParse(await readRequestJson(c, null));
     if (!parsed.success) {
       return c.json({ ok: false, error: {
         code: 'BAD_REQUEST', message: 'A valid username, password and invite_code are required',
       } }, 400);
     }
+
+    const { username, password, invite_code } = parsed.data;
+    // Verify invite before entering the scrypt concurrency gate
+    if (!accounts.isInviteValid(invite_code)) {
+      limiter.recordFailure(ipKey, REGISTER_WINDOW_MS);
+      return c.json({
+        ok: false,
+        error: { code: 'INVALID_INVITE', message: 'Invite code is invalid, expired or already used' },
+      }, 400);
+    }
+
+    const releaseScrypt = scryptGate.tryAcquire();
+    if (!releaseScrypt) {
+      return rateLimited(c, SCRYPT_RETRY_AFTER_SEC, 'Authentication service is busy, please retry shortly');
+    }
+
     try {
-      const { username, password, invite_code } = parsed.data;
       const account = await accounts.register({ username, password, inviteCode: invite_code, provision });
       const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'password', account.id);
       return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } }, 201);
     } catch (error) {
       if (!(error instanceof RegistrationError)) throw error;
+      limiter.recordFailure(ipKey, REGISTER_WINDOW_MS);
       return c.json({ ok: false, error: { code: error.code, message: error.message } },
         error.code === 'USERNAME_TAKEN' ? 409 : 400);
+    } finally {
+      releaseScrypt();
     }
   });
 
   app.post('/api/auth/user/login', async (c) => {
+    const ip = extractClientIp(c);
+    const ipKey = `user-login-ip:${ip}`;
+    const ipCheck = limiter.check(ipKey, USER_LOGIN_IP_MAX_FAILURES, USER_LOGIN_WINDOW_MS);
+    if (!ipCheck.allowed) {
+      return rateLimited(c, ipCheck.retryAfterSec, 'Too many failed login attempts from this network, please retry later');
+    }
+
     const parsed = PasswordLoginSchema.safeParse(await readRequestJson(c, null));
     if (!parsed.success) {
       return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Username and password are required' } }, 400);
     }
-    const account = await accounts.authenticate(parsed.data.username, parsed.data.password);
+
+    const accountKey = `user-login-acct:${parsed.data.username.toLowerCase()}`;
+    const acctCheck = limiter.check(accountKey, USER_LOGIN_ACCOUNT_MAX_FAILURES, USER_LOGIN_WINDOW_MS);
+    if (!acctCheck.allowed) {
+      return rateLimited(c, acctCheck.retryAfterSec, 'Too many failed login attempts for this account, please retry later');
+    }
+
+    const releaseScrypt = scryptGate.tryAcquire();
+    if (!releaseScrypt) {
+      return rateLimited(c, SCRYPT_RETRY_AFTER_SEC, 'Authentication service is busy, please retry shortly');
+    }
+
+    let account;
+    try {
+      account = await accounts.authenticate(parsed.data.username, parsed.data.password);
+    } finally {
+      releaseScrypt();
+    }
+
     if (!account || !isActive(account.id)) {
+      limiter.recordFailure(accountKey, USER_LOGIN_WINDOW_MS);
+      limiter.recordFailure(ipKey, USER_LOGIN_WINDOW_MS);
       return c.json({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Invalid username or password' } }, 401);
     }
+
+    limiter.clear(accountKey);
     const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'password', account.id);
     return c.json({ ok: true, data: { session_token: sessionToken, session_id: sessionId } });
   });
