@@ -18,9 +18,10 @@ import {
   buildAllowedOriginSet,
   createBrainApp,
 } from './gateway/app.js';
-import { resolvePrincipal } from './gateway/auth-helpers.js';
+import { type Principal, resolvePrincipal } from './gateway/auth-helpers.js';
 import { PasskeyService } from './gateway/passkey.js';
 import { WsHub } from './gateway/ws-hub.js';
+import { WsTicketStore } from './gateway/ws-tickets.js';
 import { UploadService } from './media/uploads.js';
 import { createUploadsGcJob } from './media/uploads-gc-job.js';
 import { BackupService } from './memory/backup.js';
@@ -162,7 +163,8 @@ export function bootstrapBrain(
         .filter(({ file_name }) => file_name === 'ops-actions-and-voice.md' || file_name === 'ops-memory-management.md')
         .map(({ body }) => body).join('\n\n'),
   });
-  const passkey = new PasskeyService(db);
+  const passkey = new PasskeyService(db, { allowedOrigins: buildAllowedOriginSet(config) });
+  const wsTickets = new WsTicketStore();
   const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(db, runtime);
   heartbeat.registerJob(createOpsMetricsBroadcastJob({ hand, wsHub }));
@@ -214,6 +216,7 @@ export function bootstrapBrain(
     scheduledTasks,
     runtime,
     passkey,
+    wsTickets,
     wsHub,
     backup,
     uploads,
@@ -294,20 +297,33 @@ export function attachWebSocketServer(
       return;
     }
 
-    const tokenQuery = reqUrl.searchParams.get('token') ?? undefined;
+    // Never accept long-lived session/master tokens in URL query strings (leaks into proxy logs).
+    if (reqUrl.searchParams.has('token')) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const ticketQuery = reqUrl.searchParams.get('ticket')?.trim() || undefined;
     const authHeader = req.headers.authorization;
     const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
     const cookieHeader = req.headers.cookie ?? '';
     const cookieMatch = cookieHeader.match(/(?:^|;\s*)agent_session=([^;]+)/);
-    const cookieToken = cookieMatch?.[1];
+    const cookieToken = cookieMatch?.[1]?.trim();
 
-    let token: string | undefined;
-    let principal: ReturnType<typeof resolvePrincipal> = null;
-    for (const candidate of [tokenQuery, bearer, cookieToken]) {
-      principal = resolvePrincipal(candidate, ctx.config.masterToken, ctx.db);
-      if (principal) {
-        token = candidate;
-        break;
+    let principal: Principal | null = null;
+    if (ticketQuery) {
+      const consumed = ctx.wsTickets.consume(ticketQuery);
+      if (
+        consumed &&
+        (consumed.sessionId === null || ctx.db.isAuthSessionActive(consumed.sessionId, consumed.userId))
+      ) {
+        principal = consumed;
+      }
+    } else {
+      for (const candidate of [bearer, cookieToken]) {
+        principal = resolvePrincipal(candidate, ctx.config.masterToken, ctx.db);
+        if (principal) break;
       }
     }
     const tenant = principal && ctx.findTenant(principal.userId);
@@ -322,8 +338,8 @@ export function attachWebSocketServer(
     wss.handleUpgrade(req, socket, head, (ws) => {
       const clientId = makeId('ws');
       const stillAuthorized = () => {
-        const current = resolvePrincipal(token, ctx.config.masterToken, ctx.db);
-        if (current?.userId === userId && current.sessionId === sessionId) return true;
+        if (sessionId === null) return userId === OWNER_ID;
+        if (ctx.db.isAuthSessionActive(sessionId, userId)) return true;
         ws.close(1008, 'Session expired or revoked');
         return false;
       };

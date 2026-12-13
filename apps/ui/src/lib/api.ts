@@ -126,15 +126,26 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${path}` : path;
 }
 
-export function buildWsUrl(): string {
-  const token = getStoredToken();
+export function isCrossOriginApi(): boolean {
   const base = getStoredBaseUrl();
-  if (base) {
-    const wsBase = base.replace(/^http/i, 'ws');
-    return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
+  if (!base) return false;
+  if (typeof window === 'undefined' || !window.location?.origin) return true;
+  try {
+    return new URL(base).origin !== window.location.origin;
+  } catch {
+    return true;
   }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+}
+
+export function buildWsUrl(ticket?: string): string {
+  const base = getStoredBaseUrl();
+  const wsOrigin = base
+    ? base.replace(/^http/i, 'ws')
+    : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+  if (ticket) {
+    return `${wsOrigin}/ws?ticket=${encodeURIComponent(ticket)}`;
+  }
+  return `${wsOrigin}/ws`;
 }
 
 async function requestResponse<T, Meta extends object = object>(
@@ -209,6 +220,10 @@ export const api = {
 
   me(signal?: AbortSignal): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
     return request('/api/auth/me', { signal });
+  },
+
+  issueWsTicket(signal?: AbortSignal): Promise<{ ticket: string; expires_in_ms: number }> {
+    return request('/api/auth/ws-ticket', { method: 'POST', signal });
   },
 
   register(credentials: { username: string; password: string; invite_code: string }) {

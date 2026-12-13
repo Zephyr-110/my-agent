@@ -1,21 +1,7 @@
 import { useEffect, useState } from 'react';
-import { buildApiUrl, getStoredBaseUrl, getStoredToken } from './api';
+import { buildApiUrl, getStoredToken, isCrossOriginApi } from './api';
 
-/**
- * Returns true when API requests target a different origin than the current page
- * (e.g. Capacitor Android WebView https://localhost -> https://coco.zephyr110.com,
- * or a custom remote baseUrl). In those environments SameSite=Lax cookies are not
- * sent with <img>/<video>, so we fetch via Authorization: Bearer and serve a Blob URL.
- */
-export function isCrossOriginApi(): boolean {
-  const base = getStoredBaseUrl();
-  if (!base) return false;
-  try {
-    return new URL(base).origin !== window.location.origin;
-  } catch {
-    return true;
-  }
-}
+export { isCrossOriginApi };
 
 export interface AuthMediaState {
   url: string | null;

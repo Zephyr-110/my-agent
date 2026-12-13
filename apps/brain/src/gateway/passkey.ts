@@ -10,6 +10,14 @@ interface PendingChallenge {
 }
 
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;
+export const MAX_PENDING_CHALLENGES = 256;
+
+export class PasskeyOriginError extends Error {
+  constructor(message = 'Origin not allowed') {
+    super(message);
+    this.name = 'PasskeyOriginError';
+  }
+}
 
 /**
  * Zero-dependency WebAuthn / Passkey verification service using Node built-in `node:crypto`.
@@ -17,8 +25,20 @@ const CHALLENGE_TTL_MS = 2 * 60 * 1000;
  */
 export class PasskeyService {
   private readonly challenges = new Map<string, PendingChallenge>();
+  private readonly maxChallenges: number;
+  private readonly allowedOrigins: ReadonlySet<string> | null;
 
-  constructor(private readonly db: AgentDatabase) {}
+  constructor(
+    private readonly db: AgentDatabase,
+    opts: { maxChallenges?: number; allowedOrigins?: ReadonlySet<string> } = {}
+  ) {
+    this.maxChallenges = Math.max(1, opts.maxChallenges ?? MAX_PENDING_CHALLENGES);
+    this.allowedOrigins = opts.allowedOrigins ?? null;
+  }
+
+  pendingChallengeCount(): number {
+    return this.challenges.size;
+  }
 
   private pruneExpired(): void {
     const now = Date.now();
@@ -27,16 +47,37 @@ export class PasskeyService {
     }
   }
 
+  private storeChallenge(entry: PendingChallenge): void {
+    this.pruneExpired();
+    while (this.challenges.size >= this.maxChallenges) {
+      const oldestKey = this.challenges.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.challenges.delete(oldestKey);
+    }
+    this.challenges.set(entry.challenge, entry);
+  }
+
   private resolveRp(requestOrigin: string): { rpId: string; origin: string } {
-    const parsed = new URL(requestOrigin);
+    const trimmed = requestOrigin.trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new PasskeyOriginError('Invalid Origin');
+    }
+    if (parsed.origin === 'null' || parsed.origin !== trimmed) {
+      throw new PasskeyOriginError('Origin not allowed');
+    }
+    if (this.allowedOrigins && !this.allowedOrigins.has(parsed.origin)) {
+      throw new PasskeyOriginError('Origin not allowed');
+    }
     return { rpId: parsed.hostname, origin: parsed.origin };
   }
 
   createRegistrationOptions(requestOrigin: string) {
-    this.pruneExpired();
     const { rpId, origin } = this.resolveRp(requestOrigin);
     const challenge = crypto.randomBytes(32).toString('base64url');
-    this.challenges.set(challenge, {
+    this.storeChallenge({
       challenge,
       kind: 'register',
       rpId,
@@ -99,7 +140,6 @@ export class PasskeyService {
   }
 
   createLoginOptions(requestOrigin: string) {
-    this.pruneExpired();
     const { rpId, origin } = this.resolveRp(requestOrigin);
     const creds = this.db.listPasskeys();
     if (creds.length === 0) {
@@ -107,7 +147,7 @@ export class PasskeyService {
     }
 
     const challenge = crypto.randomBytes(32).toString('base64url');
-    this.challenges.set(challenge, {
+    this.storeChallenge({
       challenge,
       kind: 'login',
       rpId,

@@ -321,7 +321,9 @@ describe('multi-tenant backend', () => {
     await once(server, 'listening');
     const port = (server.address() as { port: number }).port;
     const connect = async (token: string) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+        headers: { Cookie: `agent_session=${token}` },
+      });
       const events: Array<{ type: string }> = [];
       ws.on('message', (raw) => events.push(JSON.parse(raw.toString())));
       await once(ws, 'open');

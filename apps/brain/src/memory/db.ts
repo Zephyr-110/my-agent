@@ -1666,6 +1666,13 @@ export class AgentDatabase {
     return row;
   }
 
+  isAuthSessionActive(sessionId: string, userId: string): boolean {
+    const row = this.sqlite
+      .prepare('SELECT 1 FROM auth_sessions WHERE id = ? AND user_id = ? AND expires_at > ?')
+      .get(sessionId, userId, nowMs());
+    return Boolean(row);
+  }
+
   private deleteExpiredAuthSessions(): void {
     this.sqlite.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(nowMs());
   }

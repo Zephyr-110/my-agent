@@ -5,8 +5,8 @@ use crate::guard::{
 use crate::protocol::{UdsRequest, UdsResponse, UdsStreamChunk};
 use crate::service_logs::query_service_logs;
 use crate::shell::{
-    EtckeeperParams, ShellExecParams, StreamOutputChunk, collect_metrics, exec_etckeeper,
-    exec_shell,
+    EtckeeperParams, ResolvedShellUser, ShellExecParams, StreamOutputChunk, collect_metrics,
+    exec_etckeeper, exec_shell, resolve_shell_user,
 };
 use serde::{Deserialize, Serialize};
 use std::process::Stdio;
@@ -173,12 +173,18 @@ async fn query_systemd_units(units: &[String]) -> SysServiceStatusData {
 pub struct HandServerState {
     pub config: HandConfig,
     pub guard: SecurityGuard,
+    pub shell_user: Option<ResolvedShellUser>,
 }
 
 impl HandServerState {
-    pub fn new(config: HandConfig) -> Self {
+    pub fn try_new(config: HandConfig) -> Result<Self, String> {
+        let shell_user = resolve_shell_user(config.shell_user.as_deref())?;
         let guard = SecurityGuard::from_config(&config);
-        Self { config, guard }
+        Ok(Self {
+            config,
+            guard,
+            shell_user,
+        })
     }
 
     pub async fn handle_request(
@@ -236,7 +242,7 @@ impl HandServerState {
                     timeout_ms,
                     self.config.max_output_bytes,
                     &self.guard,
-                    self.config.shell_user.as_deref(),
+                    self.shell_user.as_ref(),
                     stream_tx,
                 )
                 .await
@@ -547,7 +553,7 @@ ActiveEnterTimestampMonotonic=555
 
     #[tokio::test]
     async fn handle_request_rejects_disallowed_unit_with_forbidden() {
-        let state = HandServerState::new(HandConfig::default());
+        let state = HandServerState::try_new(HandConfig::default()).unwrap();
         let resp = state
             .handle_request(
                 UdsRequest {
@@ -566,9 +572,21 @@ ActiveEnterTimestampMonotonic=555
         assert_eq!(resp.error.as_ref().map(|e| e.code.as_str()), Some("FORBIDDEN"));
     }
 
+    #[test]
+    fn try_new_fails_closed_when_configured_shell_user_is_unresolvable() {
+        let cfg = HandConfig {
+            shell_user: Some("nonexistent_ops_hand_user_99999".to_string()),
+            ..HandConfig::default()
+        };
+        let err = HandServerState::try_new(cfg)
+            .err()
+            .expect("HandServerState::try_new must reject unresolvable shell_user");
+        assert!(err.contains("nonexistent_ops_hand_user_99999"));
+    }
+
     #[tokio::test]
     async fn handle_request_validates_service_logs_unit_and_params() {
-        let state = HandServerState::new(HandConfig::default());
+        let state = HandServerState::try_new(HandConfig::default()).unwrap();
 
         let forbidden = state
             .handle_request(

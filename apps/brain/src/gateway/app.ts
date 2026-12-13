@@ -60,7 +60,7 @@ export function createBrainApp(
   const startedAt = Date.now();
   const allowedOrigins = buildAllowedOriginSet(deps.config);
   const ownerRoutes = createTenantApp(deps);
-  registerOwnerPasskeyRoutes(ownerRoutes, deps);
+  registerOwnerPasskeyRoutes(ownerRoutes, deps, allowedOrigins);
   registerApprovalRoutes(ownerRoutes, deps);
   registerOpsRoutes(ownerRoutes, deps);
   registerSocialRoutes(ownerRoutes, deps);
@@ -94,7 +94,15 @@ export function createBrainApp(
   });
 
   // Public endpoints (health check + login/passkey login flows)
-  registerPublicAuthRoutes(app, deps, startedAt, accounts, provision, (id) => Boolean(findTenant(id)));
+  registerPublicAuthRoutes(
+    app,
+    deps,
+    startedAt,
+    accounts,
+    provision,
+    (id) => Boolean(findTenant(id)),
+    allowedOrigins,
+  );
 
   // Auth guard for all remaining /api/* routes
   app.use('/api/*', async (c, next) => {

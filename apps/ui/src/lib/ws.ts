@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WsClientMessage, WsServerEvent } from '@my-agent/shared';
-import { api, buildWsUrl } from './api';
+import { api, buildWsUrl, isCrossOriginApi } from './api';
 
 export type WsEventListener = (event: WsServerEvent) => void;
 export type WsSubscribeFn = (listener: WsEventListener) => () => void;
@@ -26,33 +26,69 @@ export function useAgentWebSocket(enabled: boolean, authenticated: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
+    let disposed = false;
     let handshakeTimer: number | undefined;
     let reconnectTimer: number | undefined;
     let pingTimer: number | undefined;
+    let ticketController: AbortController | null = null;
     let sessionCheck: AbortController | null = null;
     let handshakeTimeoutMs = 1250;
     let retryDelayMs = 250;
 
-    const connect = () => {
-      const ws = new WebSocket(buildWsUrl());
+    const scheduleReconnect = (checkSession: boolean) => {
+      if (disposed) return;
+      window.clearTimeout(handshakeTimer);
+      window.clearInterval(pingTimer);
+      if (checkSession && authenticatedRef.current && !sessionCheck) {
+        const check = new AbortController();
+        sessionCheck = check;
+        void api.me(check.signal).catch(() => {}).finally(() => {
+          if (sessionCheck === check) sessionCheck = null;
+        });
+      }
+      reconnectTimer = window.setTimeout(() => {
+        void connect();
+      }, retryDelayMs);
+      retryDelayMs = Math.min(retryDelayMs * 2, 2500);
+      handshakeTimeoutMs = Math.min(handshakeTimeoutMs * 2, 10_000);
+    };
+
+    const connect = async () => {
+      if (disposed) return;
+
+      let wsUrl: string;
+      if (isCrossOriginApi()) {
+        // Cross-origin / Capacitor Android WebView cannot attach SameSite=Lax cookies on WS upgrade.
+        // Mint a short-lived single-use ticket via authenticated POST instead of placing the
+        // long-lived session token in the URL query string.
+        ticketController?.abort();
+        const controller = new AbortController();
+        ticketController = controller;
+        try {
+          const { ticket } = await api.issueWsTicket(controller.signal);
+          if (disposed || ticketController !== controller) return;
+          ticketController = null;
+          wsUrl = buildWsUrl(ticket);
+        } catch {
+          if (disposed || ticketController !== controller) return;
+          ticketController = null;
+          scheduleReconnect(false);
+          return;
+        }
+      } else {
+        // Same-origin Web: authenticate purely via the HttpOnly agent_session cookie (no URL token).
+        wsUrl = buildWsUrl();
+      }
+
+      if (disposed) return;
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       const reconnect = (checkSession: boolean) => {
         if (wsRef.current !== ws) return;
         wsRef.current = null;
         setOpenSocket(null);
-        window.clearTimeout(handshakeTimer);
-        window.clearInterval(pingTimer);
-        if (checkSession && authenticatedRef.current && !sessionCheck) {
-          const check = new AbortController();
-          sessionCheck = check;
-          void api.me(check.signal).catch(() => {}).finally(() => {
-            if (sessionCheck === check) sessionCheck = null;
-          });
-        }
-        reconnectTimer = window.setTimeout(connect, retryDelayMs);
-        retryDelayMs = Math.min(retryDelayMs * 2, 2500);
-        handshakeTimeoutMs = Math.min(handshakeTimeoutMs * 2, 10_000);
+        scheduleReconnect(checkSession);
       };
 
       handshakeTimer = window.setTimeout(() => {
@@ -93,12 +129,15 @@ export function useAgentWebSocket(enabled: boolean, authenticated: boolean) {
       };
     };
 
-    connect();
+    void connect();
 
     return () => {
+      disposed = true;
       window.clearTimeout(handshakeTimer);
       window.clearTimeout(reconnectTimer);
       window.clearInterval(pingTimer);
+      ticketController?.abort();
+      ticketController = null;
       sessionCheck?.abort();
       const ws = wsRef.current;
       wsRef.current = null;

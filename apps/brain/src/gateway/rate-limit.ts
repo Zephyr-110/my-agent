@@ -14,6 +14,10 @@ export const USER_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 export const REGISTER_IP_MAX_FAILURES = 10;
 export const REGISTER_WINDOW_MS = 60 * 60 * 1000;
 
+export const PASSKEY_LOGIN_OPTIONS_MAX_REQUESTS = 10;
+export const PASSKEY_LOGIN_VERIFY_MAX_FAILURES = 10;
+export const PASSKEY_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
 /**
  * Extracts the real client IP behind local Caddy reverse proxy.
  * Caddy appends the real remote IP at the RIGHTMOST position of X-Forwarded-For;

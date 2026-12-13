@@ -208,7 +208,8 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
   }
   for (const o of envOrigins) {
     try {
-      defaultOrigins.add(new URL(o).origin);
+      const origin = new URL(o).origin;
+      defaultOrigins.add(origin !== 'null' ? origin : o);
     } catch {
       defaultOrigins.add(o);
     }

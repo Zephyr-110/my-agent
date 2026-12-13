@@ -11,16 +11,20 @@ import {
   isMasterTokenMatch,
   issueDeviceSession,
   readRequestJson,
-  resolveRequestOrigin,
   resolvePrincipal,
+  resolveValidatedOrigin,
   SESSION_COOKIE_NAME,
   shouldUseSecureCookie,
 } from '../auth-helpers.js';
+import { PasskeyOriginError } from '../passkey.js';
 import {
   createAuthRateControl,
   extractClientIp,
   MASTER_LOGIN_MAX_FAILURES,
   MASTER_LOGIN_WINDOW_MS,
+  PASSKEY_LOGIN_OPTIONS_MAX_REQUESTS,
+  PASSKEY_LOGIN_VERIFY_MAX_FAILURES,
+  PASSKEY_LOGIN_WINDOW_MS,
   REGISTER_IP_MAX_FAILURES,
   REGISTER_WINDOW_MS,
   SCRYPT_RETRY_AFTER_SEC,
@@ -39,6 +43,7 @@ const RegistrationSchema = PasswordLoginSchema.extend({ invite_code: z.string().
 export function registerPublicAuthRoutes(
   app: Hono<AuthEnv>, deps: BrainAppDeps, startedAt: number,
   accounts: AccountStore, provision: (id: string) => void, isActive: (id: string) => boolean,
+  allowedOrigins: ReadonlySet<string>,
 ): void {
   const { limiter, scryptGate } = createAuthRateControl();
   const rateLimited = (c: Context<AuthEnv>, retryAfterSec: number, message: string) => {
@@ -199,16 +204,45 @@ export function registerPublicAuthRoutes(
   });
 
   app.post('/api/auth/passkey/login/options', (c) => {
+    const ip = extractClientIp(c);
+    const ipKey = `passkey-options:${ip}`;
+    const ipCheck = limiter.check(ipKey, PASSKEY_LOGIN_OPTIONS_MAX_REQUESTS, PASSKEY_LOGIN_WINDOW_MS);
+    if (!ipCheck.allowed) {
+      return rateLimited(c, ipCheck.retryAfterSec, 'Too many passkey login requests, please retry later');
+    }
+    limiter.recordFailure(ipKey, PASSKEY_LOGIN_WINDOW_MS);
+
+    const origin = resolveValidatedOrigin(c, allowedOrigins);
+    if (!origin) {
+      return c.json({ ok: false, error: { code: 'FORBIDDEN', message: 'Origin not allowed' } }, 403);
+    }
+
     try {
-      const options = deps.passkey.createLoginOptions(resolveRequestOrigin(c));
+      const options = deps.passkey.createLoginOptions(origin);
       return c.json({ ok: true, data: options });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof PasskeyOriginError) {
+        return c.json({ ok: false, error: { code: 'FORBIDDEN', message: msg } }, 403);
+      }
       return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
     }
   });
 
   app.post('/api/auth/passkey/login/verify', async (c) => {
+    const ip = extractClientIp(c);
+    const ipKey = `passkey-verify:${ip}`;
+    const ipCheck = limiter.check(ipKey, PASSKEY_LOGIN_VERIFY_MAX_FAILURES, PASSKEY_LOGIN_WINDOW_MS);
+    if (!ipCheck.allowed) {
+      return rateLimited(c, ipCheck.retryAfterSec, 'Too many failed passkey login attempts, please retry later');
+    }
+
+    const origin = resolveValidatedOrigin(c, allowedOrigins);
+    if (!origin) {
+      limiter.recordFailure(ipKey, PASSKEY_LOGIN_WINDOW_MS);
+      return c.json({ ok: false, error: { code: 'FORBIDDEN', message: 'Origin not allowed' } }, 403);
+    }
+
     const body = (await readRequestJson(c)) as {
       credentialId?: string;
       clientDataJSON?: string;
@@ -221,6 +255,7 @@ export function registerPublicAuthRoutes(
       !body.authenticatorData ||
       !body.signature
     ) {
+      limiter.recordFailure(ipKey, PASSKEY_LOGIN_WINDOW_MS);
       return c.json(
         { ok: false, error: { code: 'BAD_REQUEST', message: 'Missing WebAuthn assertion fields' } },
         400
@@ -233,6 +268,7 @@ export function registerPublicAuthRoutes(
         authenticatorData: body.authenticatorData,
         signature: body.signature,
       });
+      limiter.clear(ipKey);
       const { sessionToken, sessionId } = issueDeviceSession(deps, c, 'passkey', OWNER_ID, verified.label);
       return c.json({
         ok: true,
@@ -243,6 +279,7 @@ export function registerPublicAuthRoutes(
         },
       });
     } catch (err) {
+      limiter.recordFailure(ipKey, PASSKEY_LOGIN_WINDOW_MS);
       const msg = err instanceof Error ? err.message : String(err);
       return c.json({ ok: false, error: { code: 'UNAUTHORIZED', message: msg } }, 401);
     }
@@ -260,6 +297,14 @@ export function registerProtectedAuthRoutes(app: Hono<AuthEnv>, deps: BrainAppDe
         role: userId === OWNER_ID ? 'owner' : 'user',
       },
     });
+  });
+
+  // Short-lived single-use WebSocket ticket for cross-origin / Capacitor Android clients
+  // that cannot attach SameSite=Lax HttpOnly cookies on WS upgrade.
+  app.post('/api/auth/ws-ticket', (c) => {
+    const principal = c.get('principal');
+    const { ticket, expiresInMs } = deps.wsTickets.issue(principal);
+    return c.json({ ok: true, data: { ticket, expires_in_ms: expiresInMs } });
   });
 
   // --- Per-Device Auth Session Management (Single-Device Revocation) ---
@@ -281,15 +326,31 @@ export function registerProtectedAuthRoutes(app: Hono<AuthEnv>, deps: BrainAppDe
   });
 }
 
-export function registerOwnerPasskeyRoutes(app: Hono, deps: BrainAppDeps): void {
+export function registerOwnerPasskeyRoutes(
+  app: Hono,
+  deps: BrainAppDeps,
+  allowedOrigins: ReadonlySet<string>,
+): void {
   app.get('/api/auth/passkey/credentials', (c) => {
     const creds = deps.db.listPasskeys().map(({ public_key_spki_b64: _pk, ...pub }) => pub);
     return c.json({ ok: true, data: creds });
   });
 
   app.post('/api/auth/passkey/register/options', (c) => {
-    const options = deps.passkey.createRegistrationOptions(resolveRequestOrigin(c));
-    return c.json({ ok: true, data: options });
+    const origin = resolveValidatedOrigin(c, allowedOrigins);
+    if (!origin) {
+      return c.json({ ok: false, error: { code: 'FORBIDDEN', message: 'Origin not allowed' } }, 403);
+    }
+    try {
+      const options = deps.passkey.createRegistrationOptions(origin);
+      return c.json({ ok: true, data: options });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof PasskeyOriginError) {
+        return c.json({ ok: false, error: { code: 'FORBIDDEN', message: msg } }, 403);
+      }
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: msg } }, 400);
+    }
   });
 
   app.post('/api/auth/passkey/register/verify', async (c) => {

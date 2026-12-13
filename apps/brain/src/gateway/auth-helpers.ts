@@ -22,6 +22,7 @@ import { OWNER_ID } from '../tenants/layout.js';
 import type { TokenQuota } from '../tenants/quota.js';
 import type { PasskeyService } from './passkey.js';
 import type { WsHub } from './ws-hub.js';
+import type { WsTicketStore } from './ws-tickets.js';
 
 export interface TenantAppDeps {
   userId: string;
@@ -46,6 +47,7 @@ export interface BrainAppDeps extends TenantAppDeps {
   pet: PetPersonaService;
   opsPetBridge: OpsPetBridgeService;
   passkey: PasskeyService;
+  wsTickets: WsTicketStore;
   backup: BackupService;
 }
 
@@ -111,10 +113,13 @@ export function resolvePrincipal(
 export function buildAllowedOriginSet(config: BrainConfig): Set<string> {
   const set = new Set<string>();
   for (const raw of config.corsAllowedOrigins) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
     try {
-      set.add(new URL(raw).origin);
+      const origin = new URL(trimmed).origin;
+      set.add(origin !== 'null' ? origin : trimmed);
     } catch {
-      if (raw.trim()) set.add(raw.trim());
+      set.add(trimmed);
     }
   }
   return set;
@@ -139,6 +144,36 @@ export function resolveRequestOrigin(c: {
   req: { header: (k: string) => string | undefined; url: string };
 }): string {
   return c.req.header('origin') || new URL(c.req.url).origin;
+}
+
+export function resolveValidatedOrigin(
+  c: { req: { header: (k: string) => string | undefined; url: string } },
+  allowedOrigins: ReadonlySet<string>
+): string | null {
+  const headerOrigin = c.req.header('origin')?.trim();
+  const candidate =
+    headerOrigin !== undefined
+      ? headerOrigin
+      : (() => {
+          try {
+            return new URL(c.req.url).origin;
+          } catch {
+            return '';
+          }
+        })();
+  if (!candidate || candidate === 'null') return null;
+
+  let normalized: string;
+  try {
+    const parsed = new URL(candidate);
+    normalized = parsed.origin !== 'null' ? parsed.origin : candidate;
+  } catch {
+    return null;
+  }
+
+  // Require exact origin serialization (no trailing path/slash) and allowlist membership.
+  if (normalized !== candidate) return null;
+  return allowedOrigins.has(normalized) ? normalized : null;
 }
 
 export function issueDeviceSession(

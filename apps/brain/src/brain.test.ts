@@ -423,7 +423,23 @@ describe('@my-agent/brain core architecture', () => {
   });
 
   it('verifies WebAuthn Passkey ECDSA P-256 registration, login, replay protection, and signCount rollback', async () => {
-    const loginRes = await ctx.app.request('/api/auth/login', {
+    const passkeyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-passkey-test-'));
+    const passkeyCtx = bootstrapBrain(
+      {
+        dataDir: passkeyDir,
+        dbPath: path.join(passkeyDir, 'agent.db'),
+        memoriesDir: path.join(passkeyDir, 'memories'),
+        skillsDir: path.join(passkeyDir, 'skills'),
+        mediaTmpDir: path.join(passkeyDir, 'media_tmp'),
+        brainEnvPath: path.join(passkeyDir, 'brain.env'),
+        publicBaseUrl: 'https://agent.example.com',
+        masterToken,
+        handHmacSecret: hmacSecret,
+      },
+      mockHand
+    );
+    try {
+    const loginRes = await passkeyCtx.app.request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: masterToken }),
@@ -436,7 +452,7 @@ describe('@my-agent/brain core architecture', () => {
     };
 
     // 1. Begin Passkey registration
-    const regOptRes = await ctx.app.request('/api/auth/passkey/register/options', {
+    const regOptRes = await passkeyCtx.app.request('/api/auth/passkey/register/options', {
       method: 'POST',
       headers: auth,
     });
@@ -462,7 +478,7 @@ describe('@my-agent/brain core architecture', () => {
       'utf8'
     ).toString('base64url');
 
-    const regVerifyRes = await ctx.app.request('/api/auth/passkey/register/verify', {
+    const regVerifyRes = await passkeyCtx.app.request('/api/auth/passkey/register/verify', {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
@@ -475,7 +491,7 @@ describe('@my-agent/brain core architecture', () => {
     expect(regVerifyRes.status).toBe(201);
 
     // 2. Public Passkey login flow
-    const statusRes = await ctx.app.request('/api/auth/passkey/status');
+    const statusRes = await passkeyCtx.app.request('/api/auth/passkey/status');
     const statusJson = (await statusRes.json()) as { data: { enabled: boolean; count: number } };
     expect(statusJson.data.enabled).toBe(true);
     expect(statusJson.data.count).toBe(1);
@@ -504,14 +520,15 @@ describe('@my-agent/brain core architecture', () => {
       };
     };
 
-    const loginOptRes = await ctx.app.request('/api/auth/passkey/login/options', {
+    const loginOptRes = await passkeyCtx.app.request('/api/auth/passkey/login/options', {
       method: 'POST',
       headers: { Origin: 'https://agent.example.com' },
     });
+    expect(loginOptRes.status).toBe(200);
     const { data: loginOpts } = (await loginOptRes.json()) as { data: { challenge: string } };
     const assertion1 = buildSignedAssertion(loginOpts.challenge, 5);
 
-    const verifyLogin1 = await ctx.app.request('/api/auth/passkey/login/verify', {
+    const verifyLogin1 = await passkeyCtx.app.request('/api/auth/passkey/login/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://agent.example.com' },
       body: JSON.stringify(assertion1),
@@ -519,7 +536,7 @@ describe('@my-agent/brain core architecture', () => {
     expect(verifyLogin1.status).toBe(200);
 
     // Replay of same challenge must fail
-    const replayRes = await ctx.app.request('/api/auth/passkey/login/verify', {
+    const replayRes = await passkeyCtx.app.request('/api/auth/passkey/login/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://agent.example.com' },
       body: JSON.stringify(assertion1),
@@ -527,17 +544,23 @@ describe('@my-agent/brain core architecture', () => {
     expect(replayRes.status).toBe(401);
 
     // SignCount rollback (4 <= 5) must fail
-    const loginOptRes2 = await ctx.app.request('/api/auth/passkey/login/options', {
+    const loginOptRes2 = await passkeyCtx.app.request('/api/auth/passkey/login/options', {
       method: 'POST',
       headers: { Origin: 'https://agent.example.com' },
     });
+    expect(loginOptRes2.status).toBe(200);
     const { data: loginOpts2 } = (await loginOptRes2.json()) as { data: { challenge: string } };
-    const rollbackRes = await ctx.app.request('/api/auth/passkey/login/verify', {
+    const rollbackRes = await passkeyCtx.app.request('/api/auth/passkey/login/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://agent.example.com' },
       body: JSON.stringify(buildSignedAssertion(loginOpts2.challenge, 4)),
     });
     expect(rollbackRes.status).toBe(401);
+    } finally {
+      passkeyCtx.heartbeat.stop();
+      passkeyCtx.db.close();
+      fs.rmSync(passkeyDir, { recursive: true, force: true });
+    }
   });
 
   it('builds valid RFC 5849 OAuth 1.0a headers and enforces runtime circuit breaker & pet tool isolation', async () => {
