@@ -38,10 +38,12 @@ import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
 import { createSmoothBottomFollower } from '../lib/scrollMotion';
 import {
+  createSessionScope,
   filterSessionsForChatMode,
   findPreferredSessionForMode,
   resolveChatSessionPresentation,
   sessionKindToChatMode,
+  updateSessionDraft,
 } from '../lib/sessionIsolation';
 import { setStoredChatPersonaMode } from '../lib/submissionQueue';
 import { MONTHLY_QUOTA_MESSAGE } from '../lib/tenant';
@@ -52,6 +54,7 @@ import {
 } from '../lib/uploadValidation';
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
+import { LoadError } from './LoadError';
 import { ChatImagePreviewContext } from './chat/imagePreviewContext';
 import { useComposerAttachments } from './chat/useComposerAttachments';
 import { ChatEmptyState } from './chat/ChatEmptyState';
@@ -177,19 +180,13 @@ export function ChatView({
   );
   const [internalActiveId, setInternalActiveId] = useState<string>(activeSessionId ?? '');
   const activeId = activeSessionId || internalActiveId;
-  const setActiveId = useCallback(
-    (next: string | ((prev: string) => string)) => {
-      setInternalActiveId((prev) => {
-        const resolved = typeof next === 'function' ? next(activeSessionId || prev) : next;
-        onActiveSessionIdChange?.(resolved);
-        return resolved;
-      });
-    },
-    [activeSessionId, onActiveSessionIdChange]
-  );
+  const setActiveId = useCallback((next: string) => {
+    setInternalActiveId(next);
+    onActiveSessionIdChange?.(next);
+  }, [onActiveSessionIdChange]);
 
   const [loadingInitial, setLoadingInitial] = useState(true);
-  const [loadingMessages, setLoadingMessages] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(Boolean(activeId));
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [livingCollapsedByPersona, setLivingCollapsedByPersona] = useState<
@@ -200,6 +197,7 @@ export function ChatView({
   }));
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [loadedSession, setLoadedSession] = useState<SessionDto | null>(null);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const [failedSessionId, setFailedSessionId] = useState<string | null>(null);
   const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
@@ -208,8 +206,12 @@ export function ChatView({
   const [streamDraft, setStreamDraft] = useState('');
   const [liveInterimNotes, setLiveInterimNotes] = useState<string[]>([]);
   const [liveTools, setLiveTools] = useState<ToolCallRecord[]>([]);
-  const [liveShell, setLiveShell] = useState<{ command: string; output: string } | null>(null);
-  const [input, setInput] = useState('');
+  const [liveShell, setLiveShell] = useState<{ taskId: string; command: string; output: string } | null>(null);
+  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  const input = drafts.get(activeId) ?? '';
+  const setInput = useCallback((update: string | ((previous: string) => string)) => {
+    setDrafts((prev) => updateSessionDraft(prev, activeId, update));
+  }, [activeId]);
   const [sending, setSending] = useState(false);
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const [modeToast, setModeToast] = useState<string | null>(null);
@@ -223,42 +225,50 @@ export function ChatView({
   const sendFeedbackTimerRef = useRef<number | null>(null);
   const sendBurstSeqRef = useRef(0);
 
-  const streamDraftRef = useRef('');
-  const pendingDeltaRef = useRef('');
+  const sessionRef = useRef(createSessionScope(activeId));
   const deltaRafRef = useRef<number | null>(null);
-  const hadLiveStreamRef = useRef(false);
-  const activeIdRef = useRef(activeId);
-  // A newer refresh or live status makes an in-flight task snapshot stale.
-  const taskRevisionRef = useRef(0);
   const initialChatModeRef = useRef(chatMode);
   const optimisticSeqRef = useRef(0);
 
-  const resetPendingDelta = useCallback(() => {
-    pendingDeltaRef.current = '';
+  const cancelDeltaFrame = useCallback(() => {
     if (deltaRafRef.current !== null) {
       window.cancelAnimationFrame(deltaRafRef.current);
       deltaRafRef.current = null;
     }
   }, []);
 
-  const flushPendingDelta = useCallback(() => {
-    if (deltaRafRef.current !== null) {
-      window.cancelAnimationFrame(deltaRafRef.current);
-      deltaRafRef.current = null;
-    }
-    const chunk = pendingDeltaRef.current;
-    if (!chunk) return;
-    pendingDeltaRef.current = '';
-    setStreamDraft((prev) => {
-      const next = prev + chunk;
-      streamDraftRef.current = next;
-      return next;
-    });
+  const resetLiveState = useCallback(() => {
+    setStreamDraft('');
+    setLiveInterimNotes([]);
+    setLiveTools([]);
+    setLiveShell(null);
   }, []);
 
-  useEffect(() => {
-    activeIdRef.current = activeId;
-  }, [activeId]);
+  const clearLiveTurn = useCallback(() => {
+    cancelDeltaFrame();
+    sessionRef.current.streamText = '';
+    sessionRef.current.hadLiveStream = false;
+    resetLiveState();
+  }, [cancelDeltaFrame, resetLiveState]);
+
+  // Never commit the previous session's history or live tail under the new ID.
+  const [viewSessionId, setViewSessionId] = useState(activeId);
+  if (viewSessionId !== activeId) {
+    setViewSessionId(activeId);
+    resetLiveState();
+    setMessages([]);
+    setLoadedSession(null);
+    setFailedSessionId(null);
+    setTasks(null);
+    setHasMore(false);
+    setHasUnreadNew(false);
+    setLoadingOlder(false);
+    setLoadingMessages(Boolean(activeId));
+  }
+  useLayoutEffect(() => {
+    sessionRef.current = createSessionScope(activeId);
+    return cancelDeltaFrame;
+  }, [activeId, cancelDeltaFrame]);
 
   const toastTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -340,10 +350,6 @@ export function ChatView({
     return () => {
       follower.cancel();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-      if (deltaRafRef.current !== null) {
-        window.cancelAnimationFrame(deltaRafRef.current);
-        deltaRafRef.current = null;
-      }
     };
   }, []);
 
@@ -355,13 +361,14 @@ export function ChatView({
 
   const reloadSessionData = useCallback(
     async (sid: string, options: { replace?: boolean; clearLive?: boolean } = {}) => {
-      if (!sid || activeIdRef.current !== sid) return;
-      const taskRevision = ++taskRevisionRef.current;
+      const scope = sessionRef.current;
+      if (!sid || scope.sessionId !== sid) return;
+      const taskRevision = ++scope.taskRevision;
       const data = await api.getSessionMessages(sid, 30);
-      if (activeIdRef.current !== sid) return;
+      if (sessionRef.current !== scope) return;
       setLoadedSession(data.session);
       setFailedSessionId(null);
-      const wasStreamingLive = hadLiveStreamRef.current;
+      const wasStreamingLive = scope.hadLiveStream;
       if (options.replace) {
         setMessages(data.messages);
         setHasMore(data.messages.length >= 30);
@@ -386,19 +393,16 @@ export function ChatView({
         });
       }
       setOptimisticMessages((prev) => reconcileOptimisticWithPersisted(prev, data.messages, sid));
-      const currentTaskSnapshot = taskRevisionRef.current === taskRevision;
-      if (currentTaskSnapshot) setTasks(data.tasks);
+      const currentTaskSnapshot = scope.taskRevision === taskRevision;
+      if (currentTaskSnapshot) {
+        scope.syncTasks(data.tasks);
+        setTasks(data.tasks);
+      }
       if (currentTaskSnapshot && options.clearLive !== false) {
-        resetPendingDelta();
-        hadLiveStreamRef.current = false;
-        streamDraftRef.current = '';
-        setStreamDraft('');
-        setLiveInterimNotes([]);
-        setLiveTools([]);
-        setLiveShell(null);
+        clearLiveTurn();
       }
     },
-    [resetPendingDelta]
+    [clearLiveTurn]
   );
 
   useEffect(() => {
@@ -411,20 +415,11 @@ export function ChatView({
         if (list.length > 0) {
           const desiredMode = initialChatModeRef.current ?? 'main';
           const preferred = findPreferredSessionForMode(list, desiredMode);
-          if (preferred) {
-            setActiveId((prev) =>
-              prev && list.some((s) => s.id === prev) ? prev : preferred.id
-            );
-          } else {
-            setLoadingMessages(false);
-          }
-        } else {
-          setLoadingMessages(false);
+          const currentId = sessionRef.current.sessionId;
+          if (preferred && !list.some((s) => s.id === currentId)) setActiveId(preferred.id);
         }
       })
-      .catch(() => {
-        if (!cancelled) setLoadingMessages(false);
-      })
+      .catch(() => {})
       .finally(() => {
         if (!cancelled) setLoadingInitial(false);
       });
@@ -436,7 +431,8 @@ export function ChatView({
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
-    const taskRevision = ++taskRevisionRef.current;
+    const scope = sessionRef.current;
+    const taskRevision = ++scope.taskRevision;
     pendingInitialAnchorRef.current = true;
     isAtBottomRef.current = true;
     savedScrollTopRef.current = null;
@@ -444,18 +440,9 @@ export function ChatView({
     loadingOlderRef.current = false;
     prevTailSigRef.current = '';
 
-    Promise.resolve()
-      .then(() => {
-        if (!cancelled) {
-          setLoadingMessages(true);
-          setTasks(null);
-          setHasUnreadNew(false);
-          setLoadingOlder(false);
-        }
-        return api.getSessionMessages(activeId, 30);
-      })
+    api.getSessionMessages(activeId, 30)
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || scope !== sessionRef.current) return;
         setLoadedSession(data.session);
         setFailedSessionId(null);
         setLocalSessions((prev) =>
@@ -468,27 +455,23 @@ export function ChatView({
         setOptimisticMessages((prev) =>
           reconcileOptimisticWithPersisted(prev, data.messages, activeId)
         );
-        if (taskRevisionRef.current === taskRevision) setTasks(data.tasks);
+        if (scope.taskRevision === taskRevision) {
+          scope.syncTasks(data.tasks);
+          setTasks(data.tasks);
+        }
         setHasMore(data.messages.length >= 30);
         setAnimatedMsgIds(new Set());
-        resetPendingDelta();
-        hadLiveStreamRef.current = false;
-        streamDraftRef.current = '';
-        setStreamDraft('');
-        setLiveInterimNotes([]);
-        setLiveTools([]);
-        setLiveShell(null);
       })
       .catch(() => {
-        if (!cancelled) { setFailedSessionId(activeId); setMessages([]); }
+        if (!cancelled && scope === sessionRef.current) setFailedSessionId(activeId);
       })
       .finally(() => {
-        if (!cancelled) setLoadingMessages(false);
+        if (!cancelled && scope === sessionRef.current) setLoadingMessages(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeId, onSessionsSync, resetPendingDelta]);
+  }, [activeId, historyAttempt, onSessionsSync]);
 
   useEffect(() => {
     const reconnected = connected && !wasConnectedRef.current;
@@ -540,26 +523,27 @@ export function ChatView({
     if (tasks && !loadingMessages && loadedSessionId === activeId) onActiveTaskDetected?.(activeTurnTask, activeId);
   }, [activeTurnTask, activeId, loadedSessionId, loadingMessages, onActiveTaskDetected, tasks]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const scope = sessionRef.current;
     return subscribeWs((event) => {
-      if (event.type === 'chat.delta' && event.payload.session_id === activeId) {
-        hadLiveStreamRef.current = true;
-        const isFirstChunk = !streamDraftRef.current && !pendingDeltaRef.current;
-        pendingDeltaRef.current += event.payload.delta_text;
-        if (isFirstChunk) {
-          flushPendingDelta();
+      const firstChunk = !scope.streamText;
+      if (!scope.acceptEvent(event, isOpsSession && !petName)) return;
+      if (event.type === 'chat.delta') {
+        if (firstChunk) {
+          setStreamDraft(scope.streamText);
         } else if (deltaRafRef.current === null) {
-          deltaRafRef.current = window.requestAnimationFrame(flushPendingDelta);
+          deltaRafRef.current = window.requestAnimationFrame(() => {
+            deltaRafRef.current = null;
+            setStreamDraft(scope.streamText);
+          });
         }
-      } else if (event.type === 'chat.tool_call' && event.payload.session_id === activeId) {
+      } else if (event.type === 'chat.tool_call') {
         if (event.payload.status === 'started') {
-          const combined = (streamDraftRef.current + pendingDeltaRef.current).trim();
-          resetPendingDelta();
-          if (combined) {
-            streamDraftRef.current = '';
-            setStreamDraft('');
-            setLiveInterimNotes((prev) => [...prev, combined]);
-          }
+          const combined = scope.streamText.trim();
+          cancelDeltaFrame();
+          scope.streamText = '';
+          setStreamDraft('');
+          if (combined) setLiveInterimNotes((prev) => [...prev, combined]);
         }
         setLiveTools((prev) => {
           const incoming: ToolCallRecord = {
@@ -578,15 +562,15 @@ export function ChatView({
           }
           return [...prev, incoming];
         });
-      } else if (!petName && event.type === 'ops.shell_output') {
+      } else if (event.type === 'ops.shell_output') {
         setLiveShell((prev) => ({
+          taskId: event.payload.task_id,
           command: event.payload.command,
-          output: `${prev?.output ?? ''}${event.payload.chunk}`.slice(-6000),
+          output: `${prev?.taskId === event.payload.task_id ? prev.output : ''}${event.payload.chunk}`.slice(-6000),
         }));
       } else if (event.type === 'approval.created') {
-        if (activeId) void reloadSessionData(activeId).catch(() => {});
-      } else if (event.type === 'task.status' && event.payload.session_id === activeId) {
-        taskRevisionRef.current += 1;
+        if (activeId) void reloadSessionData(activeId, { clearLive: false }).catch(() => {});
+      } else if (event.type === 'task.status') {
         const { task_id, status, step } = event.payload;
         setTasks((prev) => {
           if (!prev?.some((task) => task.id === task_id)) return prev;
@@ -605,7 +589,7 @@ export function ChatView({
         }
       }
     });
-  }, [activeId, flushPendingDelta, petName, reloadSessionData, resetPendingDelta, subscribeWs]);
+  }, [activeId, cancelDeltaFrame, isOpsSession, petName, reloadSessionData, subscribeWs]);
 
   const isStreamingTail = streamDraft.length > 0 || liveTools.length > 0 || Boolean(liveShell);
   useEffect(() => {
@@ -613,6 +597,7 @@ export function ChatView({
   }, [isStreamingTail]);
 
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
+  const historyFailed = failedSessionId === activeId;
   const isLoading = loadingInitial || loadingMessages || isSessionPending;
 
   // Synchronous pre-paint layout effect:
@@ -728,12 +713,13 @@ export function ChatView({
 
   const handleLoadOlder = useCallback(async () => {
     if (!activeId || messages.length === 0 || loadingOlderRef.current || !hasMore) return;
+    const scope = sessionRef.current;
     const oldest = messages[0]!;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
       const data = await api.getSessionMessages(activeId, 30, oldest.id);
-      if (activeIdRef.current !== activeId) return;
+      if (sessionRef.current !== scope) return;
       setHasMore(data.messages.length >= 30);
       if (data.messages.length > 0) {
         // Capture first visible message anchor immediately prior to prepend
@@ -745,7 +731,7 @@ export function ChatView({
         });
       }
     } finally {
-      if (activeIdRef.current === activeId) {
+      if (sessionRef.current === scope) {
         loadingOlderRef.current = false;
         setLoadingOlder(false);
       }
@@ -806,7 +792,7 @@ export function ChatView({
       const sent = await api.sendMessage(opt.sessionId, opt.content, opt.attachments);
       // Reconcile immediately: replace temporary optimistic bubble with canonical server message_id (zero duplicates)
       setOptimisticMessages((prev) => prev.filter((item) => item.localId !== opt.localId));
-      if (activeIdRef.current === opt.sessionId) {
+      if (sessionRef.current.sessionId === opt.sessionId) {
         const confirmed = promoteOptimisticToPersisted(opt, sent.message_id);
         setMessages((prev) =>
           prev.some((m) => m.id === confirmed.id) ? prev : [...prev, confirmed]
@@ -863,13 +849,7 @@ export function ChatView({
       setInput('');
       clearPendingAttachments();
     }
-    resetPendingDelta();
-    hadLiveStreamRef.current = false;
-    streamDraftRef.current = '';
-    setStreamDraft('');
-    setLiveInterimNotes([]);
-    setLiveTools([]);
-    setLiveShell(null);
+    clearLiveTurn();
 
     // Optimistic render on frame 0 (zero network wait) & snap instantaneously to bottom
     forceScrollBottomRef.current = true;
@@ -973,13 +953,7 @@ export function ChatView({
 
   const handleContinueTask = async (taskId: string) => {
     setContinuingId(taskId);
-    resetPendingDelta();
-    hadLiveStreamRef.current = false;
-    streamDraftRef.current = '';
-    setStreamDraft('');
-    setLiveInterimNotes([]);
-    setLiveTools([]);
-    setLiveShell(null);
+    clearLiveTurn();
     forceScrollBottomRef.current = true;
     isAtBottomRef.current = true;
     setHasUnreadNew(false);
@@ -1006,7 +980,7 @@ export function ChatView({
     if (!snippet) return;
     setInput((prev) => (prev.trim() ? `${prev}\n> ${snippet}\n` : `> ${snippet}\n\n`));
     textareaRef.current?.focus();
-  }, []);
+  }, [setInput]);
 
   // Auto-grow compact composer textarea from 1 line on mobile (capped cleanly at 136px)
   useLayoutEffect(() => {
@@ -1180,7 +1154,18 @@ export function ChatView({
 
                 {isLoading && <ChatHistorySkeleton />}
 
-                {!isLoading &&
+                {!isLoading && historyFailed && (
+                  <LoadError
+                    message="没能加载对话历史，请检查网络连接。"
+                    onRetry={() => {
+                      setLoadingMessages(true);
+                      setFailedSessionId(null);
+                      setHistoryAttempt((n) => n + 1);
+                    }}
+                  />
+                )}
+
+                {!isLoading && !historyFailed &&
                   messages.length === 0 &&
                   activeOptimisticMessages.length === 0 &&
                   !streamDraft &&
@@ -1557,7 +1542,7 @@ export function ChatView({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void handleSend();
                   }
@@ -1572,10 +1557,9 @@ export function ChatView({
                 className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto disabled:opacity-60 disabled:cursor-not-allowed"
               />
 
-              <div className="px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {!petName && <PersonaComposerSwitch currentMode={currentMode} onSwitch={handleSwitchMode} />}
-
+              <div className="composer-actions px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex flex-wrap items-center gap-1.5">
+                {!petName && <PersonaComposerSwitch currentMode={currentMode} onSwitch={handleSwitchMode} />}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     disabled={
@@ -1594,51 +1578,55 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={insertShellPrefix}
-                      className="btn-secondary ops-chat-pill h-9 md:h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      aria-label="/shell 命令"
+                      title="/shell 命令"
+                      className="composer-shell btn-secondary ops-chat-pill h-9 md:h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
                       <span>/shell</span>
                       <span className="hidden sm:inline">命令</span>
                     </button>
                   )}
+                </div>
+
+                <div className="ml-auto flex items-center gap-1.5 shrink-0">
                   {runningTask && (
                     <button
                       type="button"
                       onClick={() => void handleAbort(runningTask.id)}
-                      className="md:hidden btn-danger-outline ops-chat-pill h-9 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="composer-stop md:hidden btn-danger-outline ops-chat-pill h-9 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Square className="h-2.5 w-2.5 fill-current" />
                       中止
                     </button>
                   )}
+                  <span className="relative inline-flex shrink-0">
+                    {sessionPersona === 'pet' && sendBurstId > 0 && (
+                      <SendSparkles
+                        burstId={sendBurstId}
+                        onComplete={(id) => setSendBurstId((prev) => (prev === id ? 0 : prev))}
+                      />
+                    )}
+                    <button
+                      type="submit"
+                      disabled={
+                        Boolean(pausedNotice) ||
+                        (!input.trim() && readyAttachments.length === 0) ||
+                        sending ||
+                        isUploadingAttachments
+                      }
+                      data-loading={sending || isUploadingAttachments ? 'true' : undefined}
+                      data-send-bounce={sendFeedbackActive ? 'true' : undefined}
+                      aria-label="发送"
+                      className={`btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                        sendFeedbackActive ? 'send-btn-bounce' : ''
+                      }`}
+                    >
+                      <span>{isUploadingAttachments ? '上传中' : sending ? '发送中' : '发送'}</span>
+                      {sending || isUploadingAttachments ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                    </button>
+                  </span>
                 </div>
-
-                <span className="relative inline-flex shrink-0">
-                  {sessionPersona === 'pet' && sendBurstId > 0 && (
-                    <SendSparkles
-                      burstId={sendBurstId}
-                      onComplete={(id) => setSendBurstId((prev) => (prev === id ? 0 : prev))}
-                    />
-                  )}
-                  <button
-                    type="submit"
-                    disabled={
-                      Boolean(pausedNotice) ||
-                      (!input.trim() && readyAttachments.length === 0) ||
-                      sending ||
-                      isUploadingAttachments
-                    }
-                    data-loading={sending || isUploadingAttachments ? 'true' : undefined}
-                    data-send-bounce={sendFeedbackActive ? 'true' : undefined}
-                    aria-label="发送"
-                    className={`btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                      sendFeedbackActive ? 'send-btn-bounce' : ''
-                    }`}
-                  >
-                    <span>{isUploadingAttachments ? '上传中' : sending ? '发送中' : '发送'}</span>
-                    {sending || isUploadingAttachments ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
-                  </button>
-                </span>
               </div>
             </form>
           </div>

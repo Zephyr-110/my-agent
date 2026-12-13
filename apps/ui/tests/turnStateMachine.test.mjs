@@ -160,3 +160,10 @@ test('ignores subagent terminal/pause task.status on same parent session_id whil
   assert.equal(mainDone.activeTaskId, null);
   assert.equal(mainDone.lastFinishedTaskId, 'main-task');
 });
+
+test('a shell event cannot borrow the active session of another task', () => {
+  const running = taskStatus(INITIAL_TURN_MACHINE_STATE, 'PENDING');
+  const shell = (task_id) => ({ type: 'ws_event', event: { type: 'ops.shell_output', payload: { task_id } } });
+  assert.equal(reduceTurnState(running, shell('other-task')), running);
+  assert.equal(reduceTurnState(running, shell(taskId)).phase, 'working');
+});

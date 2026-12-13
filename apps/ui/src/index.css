@@ -555,6 +555,36 @@ body::before {
   cursor: wait;
 }
 
+/* Keep Stop and Send together. The drawer and living panel can leave less
+   room than a phone, so adapt to the toolbar content box, not the viewport. */
+.composer-actions {
+  container: composer / inline-size;
+}
+
+@container composer (width < 380px) {
+  .composer-shell {
+    width: 40px;
+    min-height: 40px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .composer-shell span { display: none; }
+}
+
+@container composer (width < 370px) {
+  .composer-actions:has(.composer-stop) [data-persona-switch] {
+    min-width: 40px;
+    height: 40px;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  .composer-actions:has(.composer-stop) [data-persona-switch] svg { display: none; }
+}
+
+@container composer (width < 340px) {
+  .composer-stop svg { display: none; }
+}
+
 /* Mobile-first (>=40px) touch targets */
 @media (max-width: 767px) {
   .btn-primary,

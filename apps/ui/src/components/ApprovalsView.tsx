@@ -15,6 +15,7 @@ import { api } from '../lib/api';
 import { formatDateTime24 } from '../lib/formatDisplay';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import type { AppTheme } from '../lib/theme';
+import { LoadError } from './LoadError';
 import { CopyIdTag } from './CopyIdTag';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
@@ -75,7 +76,8 @@ export function ApprovalsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [manualReload, setManualReload] = useState(0);
 
   useEffect(() => {
@@ -87,11 +89,14 @@ export function ApprovalsView({
       })
       .then((list) => {
         if (!cancelled) {
+          setLoadFailed(false);
           setAllItems(list);
           setFetchedAt(Date.now());
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -133,7 +138,7 @@ export function ApprovalsView({
     decision: 'approve' | 'edit_and_approve' | 'reject'
   ) => {
     setBusyId(item.id);
-    setFeedback('');
+    setFeedback(null);
     try {
       const editedPayload =
         decision === 'edit_and_approve'
@@ -147,15 +152,14 @@ export function ApprovalsView({
         reason: decision === 'reject' ? '在控制台拒绝' : undefined,
       });
       setEditingId(null);
-      setFeedback(
-        decision === 'reject'
-          ? `已拒绝「${item.title}」`
-          : `已通过「${item.title}」`
-      );
+      setFeedback({
+        error: false,
+        text: decision === 'reject' ? `已拒绝「${item.title}」` : `已通过「${item.title}」`,
+      });
       setManualReload((n) => n + 1);
       onChanged();
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : '操作失败，请稍后重试');
+    } catch {
+      setFeedback({ error: true, text: '审批操作失败，请刷新列表确认状态后重试。' });
     } finally {
       setBusyId(null);
     }
@@ -193,16 +197,23 @@ export function ApprovalsView({
               activeKey={filter}
               onChange={setFilter}
               items={[
-                { key: 'PENDING', label: '待审批', badge: loading ? '…' : pendingItems.length },
-                { key: 'ALL', label: '全部记录', badge: loading ? '…' : allItems.length },
+                { key: 'PENDING', label: '待审批', badge: loading ? '…' : loadFailed ? null : pendingItems.length },
+                { key: 'ALL', label: '全部记录', badge: loading ? '…' : loadFailed ? null : allItems.length },
               ]}
             />
           }
         />
 
         {feedback && (
-          <div className="rounded-[var(--radius-card)] bg-[var(--success-soft)] border border-[var(--success-border)] px-4 py-2.5 text-xs text-[var(--success)] font-medium">
-            {feedback}
+          <div
+            role={feedback.error ? 'alert' : 'status'}
+            className={`rounded-[var(--radius-card)] border px-4 py-2.5 text-xs font-medium ${
+              feedback.error
+                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+            }`}
+          >
+            {feedback.text}
           </div>
         )}
 
@@ -217,6 +228,8 @@ export function ApprovalsView({
               </div>
             </div>
           </div>
+        ) : loadFailed ? (
+          <LoadError message="没能加载审批列表，请检查网络连接。" onRetry={() => setManualReload((n) => n + 1)} />
         ) : visibleItems.length === 0 ? (
           <div
             className="muse-card px-6 py-12 flex flex-col items-center text-center"

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createSessionScope,
   filterSessionsForChatMode,
   findPreferredSessionForMode,
   isSessionInChatMode,
@@ -8,6 +9,7 @@ import {
   resolveSessionTarget,
   sessionKindToChatMode,
   sessionKindToPersona,
+  updateSessionDraft,
 } from '../src/lib/sessionIsolation.ts';
 
 const SAMPLE_SESSIONS = [
@@ -110,4 +112,63 @@ test('resolveSessionTarget and resolveChatSessionPresentation guard cross-mode f
   assert.equal(ready.sessionPersona, 'ops');
   assert.equal(ready.isOpsSession, true);
   assert.equal(ready.isSessionPending, false);
+});
+
+test('drafts follow the session ID, including edits and clearing after send', () => {
+  const first = updateSessionDraft(new Map(), 'ops-1', 'one');
+  assert.equal(first.has('ops-2'), false);
+  let drafts = updateSessionDraft(first, 'ops-2', 'two');
+  drafts = updateSessionDraft(drafts, 'pet', 'hello');
+  drafts = updateSessionDraft(drafts, 'ops-1', (text) => `/shell ${text}`);
+  assert.equal(drafts.get('ops-1'), '/shell one');
+  assert.equal(first.get('ops-1'), 'one');
+  drafts = updateSessionDraft(drafts, 'ops-2', '');
+  assert.equal(drafts.has('ops-2'), false);
+  assert.equal(drafts.get('pet'), 'hello');
+  assert.equal(drafts.get('ops-1'), '/shell one');
+});
+
+const delta = (session_id, delta_text) => ({
+  type: 'chat.delta', payload: { session_id, task_id: `task-${session_id}`, delta_text },
+});
+const shell = (task_id) => ({ type: 'ops.shell_output', payload: { task_id, chunk: 'output' } });
+
+test('switching isolates streams before history resolves, after failure and on a return visit', () => {
+  const first = createSessionScope('s-main');
+  first.acceptEvent(delta('s-main', 'old response'), true);
+  const pet = createSessionScope('s-pet-1');
+  assert.equal(pet.streamText, '');
+  assert.equal(pet.acceptEvent(delta('s-main', 'late'), false), false);
+  assert.equal(pet.acceptEvent({ type: 'chat.tool_call', payload: { session_id: 's-main' } }, false), false);
+  pet.acceptEvent(delta('s-pet-1', 'new'), false);
+  const transition = {
+    activeId: pet.sessionId, sessions: SAMPLE_SESSIONS, loadedSession: SAMPLE_SESSIONS[0], chatMode: 'pet',
+  };
+  assert.equal(resolveChatSessionPresentation({ ...transition, failedSessionId: null }).isSessionPending, true);
+  assert.equal(resolveChatSessionPresentation({ ...transition, failedSessionId: pet.sessionId }).isSessionPending, false);
+  assert.equal(pet.streamText, 'new');
+  const returning = createSessionScope('s-main');
+  first.acceptEvent(delta('s-main', 'late'), true);
+  assert.equal(returning.streamText, '');
+  assert.equal(returning.acceptEvent(shell('task-s-main'), true), false);
+});
+
+test('shell output requires a live task in this ops session, not just an ops persona', () => {
+  const scope = createSessionScope('a');
+  scope.syncTasks([
+    { id: 'one', session_id: 'a', status: 'RUNNING' },
+    { id: 'other', session_id: 'b', status: 'RUNNING' },
+    { id: 'done', session_id: 'a', status: 'COMPLETED' },
+  ]);
+  assert.equal(scope.acceptEvent(shell('one'), true), true);
+  assert.equal(scope.acceptEvent(shell('one'), false), false);
+  for (const id of ['other', 'done', 'direct']) assert.equal(scope.acceptEvent(shell(id), true), false);
+  const status = (session_id, status) => ({ type: 'task.status', payload: { task_id: 'two', session_id, status } });
+  scope.acceptEvent(status('b', 'RUNNING'), true);
+  assert.equal(scope.acceptEvent(shell('two'), true), false);
+  scope.acceptEvent(status('a', 'RUNNING'), true);
+  assert.equal(scope.acceptEvent(shell('two'), true), true);
+  scope.acceptEvent(status('a', 'COMPLETED'), true);
+  assert.equal(scope.acceptEvent(shell('two'), true), false);
+  assert.equal(scope.acceptEvent(shell('one'), true), true);
 });

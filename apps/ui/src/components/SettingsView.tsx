@@ -57,6 +57,7 @@ import {
 import type { SettingsSection } from '../lib/routes';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import type { DefaultPersonaMode, PetStateBackgroundMode } from '../lib/petStateBackground';
+import { LoadError } from './LoadError';
 import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
 import { UserManagement } from './settings/UserManagement';
 import { PageHeader, SegmentedTabs } from './PageHeader';
@@ -323,6 +324,8 @@ export function SettingsView({
   const [passkeys, setPasskeys] = useState<PasskeyCredentialMeta[]>([]);
   const [authSessions, setAuthSessions] = useState<AuthSessionMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modelsFailed, setModelsFailed] = useState(false);
+  const [securityFailed, setSecurityFailed] = useState(false);
   const [passkeyLabel, setPasskeyLabel] = useState('本机 Passkey');
   const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
@@ -435,40 +438,30 @@ export function SettingsView({
     });
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
+  // A device-list outage must not discard a successful model configuration.
+  const refreshAll = (signal?: AbortSignal) =>
+    Promise.allSettled([
       api.getModelSettings(),
       platform.allowsPasskeys ? api.listPasskeys() : [],
       api.listAuthSessions(),
-      api.listUploads('pet_background', 20).catch(() => []),
-    ])
-      .then(([modelsData, pks, sessions, bgUploads]) => {
-        if (cancelled) return;
-        applyModelData(modelsData);
-        setPasskeys(pks);
-        setAuthSessions(sessions);
-        setCustomBgs(bgUploads);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    ]).then(([models, passkeys, sessions]) => {
+      if (signal?.aborted) return;
+      setModelsFailed(models.status === 'rejected');
+      setSecurityFailed(passkeys.status === 'rejected' || sessions.status === 'rejected');
+      if (models.status === 'fulfilled') applyModelData(models.value);
+      if (passkeys.status === 'fulfilled') setPasskeys(passkeys.value);
+      if (sessions.status === 'fulfilled') setAuthSessions(sessions.value);
+      setLoading(false);
+    });
 
-  const refreshAll = async () => {
-    const [modelsData, pks, sessions] = await Promise.all([
-      api.getModelSettings(),
-      platform.allowsPasskeys ? api.listPasskeys() : [],
-      api.listAuthSessions(),
-    ]);
-    applyModelData(modelsData);
-    setPasskeys(pks);
-    setAuthSessions(sessions);
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshAll(controller.signal);
+    void api.listUploads('pet_background', 20).then((uploads) => {
+      if (!controller.signal.aborted) setCustomBgs(uploads);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const applyPreset = (preset: (typeof PROVIDER_PRESETS)[number]) => {
     setProvId(preset.id);
@@ -687,13 +680,13 @@ export function SettingsView({
                 {
                   key: 'providers',
                   label: '模型凭证',
-                  badge: loading ? '…' : providers.length,
+                  badge: loading ? '…' : modelsFailed ? null : providers.length,
                   icon: <KeyRound className="h-3.5 w-3.5" />,
                 },
                 {
                   key: 'routes',
                   label: '角色路由',
-                  badge: loading ? '…' : `${routes.length}/4`,
+                  badge: loading ? '…' : modelsFailed ? null : `${routes.length}/4`,
                   icon: <Route className="h-3.5 w-3.5" />,
                 },
                 {
@@ -704,7 +697,7 @@ export function SettingsView({
                 {
                   key: 'security',
                   label: '安全与设备',
-                  badge: loading ? '…' : authSessions.length,
+                  badge: loading ? '…' : securityFailed ? null : authSessions.length,
                   icon: <Fingerprint className="h-3.5 w-3.5" />,
                 },
                 { key: 'users', label: '用户管理' },
@@ -713,8 +706,18 @@ export function SettingsView({
           }
         />
 
+        {!loading && (modelsFailed || securityFailed) && (
+          <LoadError
+            message={modelsFailed ? '没能加载模型设置，请检查网络连接。' : '没能加载登录设备信息，请检查网络连接。'}
+            onRetry={() => {
+              setLoading(true);
+              void refreshAll();
+            }}
+          />
+        )}
+
         {/* Guardrail banner when provider exists but main_ops is still unbound */}
-        {!loading && hasSavedProvider && !hasMainOpsRoute && (
+        {!loading && !modelsFailed && hasSavedProvider && !hasMainOpsRoute && (
           <div className="rounded-[var(--radius-card)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-4 py-3 text-xs text-[var(--warning)] flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -748,9 +751,9 @@ export function SettingsView({
         {section === 'users' && isActive && <UserManagement />}
 
         {/* Section 1: Provider Pool + 0-Config 3-Step Wizard */}
-        {section === 'providers' && (
+        {section === 'providers' && !modelsFailed && (
           <div className="space-y-4">
-            {!loading && providers.length === 0 && (
+            {!loading && !securityFailed && providers.length === 0 && (
               <div className="muse-card p-[var(--density-card-pad)] space-y-3">
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   首次接入大模型 · 三步完成配置
@@ -1008,7 +1011,7 @@ export function SettingsView({
         )}
 
         {/* Section 2: 4 Role Routes — Human-First Titles + Single "全部保存" Button */}
-        {section === 'routes' && (
+        {section === 'routes' && !modelsFailed && (
           <div className="space-y-4">
             <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-[var(--text-secondary)]">
@@ -1504,7 +1507,7 @@ export function SettingsView({
               )}
             </div>}
 
-            <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
+            {!securityFailed && <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div>
                 <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5 tabular-nums">
                   <Laptop className="h-4 w-4 text-[var(--success)]" />
@@ -1616,7 +1619,7 @@ export function SettingsView({
                   })}
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         )}
       </div>

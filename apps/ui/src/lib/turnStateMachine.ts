@@ -309,6 +309,7 @@ export function reduceTurnState(
     }
 
     case 'ops.shell_output': {
+      if (state.activeTaskId !== event.payload.task_id) return state;
       return {
         ...state,
         phase: 'working',
