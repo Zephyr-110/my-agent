@@ -1,0 +1,6 @@
+{
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkUrl": "https://coco.zephyr110.com/downloads/coco.apk",
+  "notes": "支持应用内更新，优化登录与移动侧栏。"
+}

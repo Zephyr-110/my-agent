@@ -1,3 +1,4 @@
+import { ambientLoopOpacity } from '../src/lib/loginVideo.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -377,4 +378,14 @@ test('Enter skips login animation cleanly from every non-ready phase and preserv
   assert.equal(start.brandLogoOpacity, 1);
   assert.equal(end.brandLogoOpacity, 0);
   assert.equal(end.screenGlow.opacity, 0);
+});
+
+test('portrait loop holds the poster over the seek and fades the restarted video back in', () => {
+  assert.equal(ambientLoopOpacity(10, 9), 1);
+  assert.ok(Math.abs(ambientLoopOpacity(10, 9.6) - 0.5) < 0.001);
+  assert.equal(ambientLoopOpacity(10, 9.95), 0);
+  assert.equal(ambientLoopOpacity(10, 0), 0);
+  assert.equal(ambientLoopOpacity(10, 0.12), 0.5);
+  assert.equal(ambientLoopOpacity(10, 0.3), 1);
+  assert.equal(ambientLoopOpacity(NaN, 0), 1);
 });

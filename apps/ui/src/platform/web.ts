@@ -22,6 +22,10 @@ export const web: Platform = {
   get showLocalLoginHint() {
     return typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
   },
+  getAppVersion: async () => null,
+  getUpdateManifest: async () => null,
+  async downloadApk() {},
+  async installApk() {},
   defaultBaseUrl: () => '',
   onBackButton: () => () => {},
   setStatusBarTheme() {},

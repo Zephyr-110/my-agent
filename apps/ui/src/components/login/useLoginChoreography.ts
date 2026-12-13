@@ -37,7 +37,7 @@ interface UseLoginChoreographyOptions {
 /**
  * v9 login choreography state machine:
  * - Full visit (desktop & portrait mobile): starts in `ambient` (`ambient_loop.webm`) -> click/tap screen
- *   or any key triggers `turn` (120ms fade into `turn_segment.webm`) -> at ~4.5s starts 2.8s dolly `zoom` -> `boot` -> `ready`.
+ *   triggers `turn` (120ms fade into `turn_segment.webm`) -> at ~4.5s starts 2.8s dolly `zoom` -> `boot` -> `ready`.
  * - Return (Esc, click outside console, or 30s idle): 2.4s reverse dolly `returning` -> `ambient`, preserving password.
  * - Same-session revisit (`short`): <= 1.0s smooth push-in straight to `ready`.
  * - Zero dropped keys: every keystroke typed in ambient/turn/zoom is captured into the password input.
@@ -80,6 +80,10 @@ export function useLoginChoreography({
     phaseRef.current = effectivePhase;
   }, [effectivePhase, token]);
 
+  useEffect(() => {
+    if (effectivePhase === 'ready') focusTokenInput();
+  }, [effectivePhase, focusTokenInput]);
+
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) window.clearTimeout(id);
     timersRef.current = [];
@@ -99,7 +103,6 @@ export function useLoginChoreography({
     if (tokenRef.current.length > 0) {
       phaseRef.current = 'ready';
       setTimelinePhase('ready');
-      focusTokenInput();
       return;
     }
     phaseRef.current = 'boot';
@@ -107,9 +110,8 @@ export function useLoginChoreography({
     scheduleTimer(LOGIN_TIMINGS.bootDurationMs, () => {
       phaseRef.current = 'ready';
       setTimelinePhase('ready');
-      focusTokenInput();
     });
-  }, [focusTokenInput, scheduleTimer]);
+  }, [scheduleTimer]);
 
   const startDollyPush = useCallback(() => {
     if (exiting || authSucceeded || isStaticMode) return;
@@ -126,15 +128,24 @@ export function useLoginChoreography({
     startDollyPush();
   }, [startDollyPush]);
 
-  const triggerEnterLogin = useCallback(() => {
+  // Only the CRT hotspot plays the movie. CTA and physical typing take the short path.
+  const triggerEnterLogin = useCallback((source: 'quick' | 'computer' = 'quick') => {
     if (exiting || authSucceeded || isStaticMode) return;
     const cur = phaseRef.current;
     if (cur === 'turn' || cur === 'zoom' || cur === 'boot' || cur === 'ready' || cur === 'success') {
       return;
     }
     clearTimers();
-    focusTokenInput();
     pushStartedForTurnRef.current = false;
+    if (source === 'quick') {
+      phaseRef.current = 'zoom';
+      setTimelinePhase('zoom');
+      animateTo(1, LOGIN_TIMINGS.quickZoomMs, 'push', () => {
+        phaseRef.current = 'ready';
+        setTimelinePhase('ready');
+      });
+      return;
+    }
 
     // Interrupting a reverse pull-back pushes directly back into the terminal
     if (progressRef.current > 0.02) {
@@ -154,7 +165,7 @@ export function useLoginChoreography({
     authSucceeded,
     clearTimers,
     exiting,
-    focusTokenInput,
+    animateTo,
     isStaticMode,
     progressRef,
     scheduleTimer,
@@ -169,8 +180,7 @@ export function useLoginChoreography({
     snapTo(1);
     phaseRef.current = 'ready';
     setTimelinePhase('ready');
-    focusTokenInput();
-  }, [authSucceeded, clearTimers, exiting, focusTokenInput, isStaticMode, snapTo]);
+  }, [authSucceeded, clearTimers, exiting, isStaticMode, snapTo]);
 
   const triggerReturnToRoom = useCallback(() => {
     if (exiting || authSucceeded || isStaticMode || loading || phaseRef.current === 'returning') {
@@ -179,7 +189,7 @@ export function useLoginChoreography({
     clearTimers();
     setSkippedToReady(false);
     pushStartedForTurnRef.current = false;
-    if (!platform.allowsAutoFocus && document.activeElement instanceof HTMLElement) {
+    if (document.activeElement instanceof HTMLInputElement) {
       document.activeElement.blur();
     }
     phaseRef.current = 'returning';
@@ -187,9 +197,8 @@ export function useLoginChoreography({
     animateTo(0, LOGIN_TIMINGS.pullDurationMs, 'pull', () => {
       phaseRef.current = 'ambient';
       setTimelinePhase('ambient');
-      focusTokenInput();
     });
-  }, [animateTo, authSucceeded, clearTimers, exiting, focusTokenInput, isStaticMode, loading]);
+  }, [animateTo, authSucceeded, clearTimers, exiting, isStaticMode, loading]);
 
   // Mount choreography: short revisit glides <= 1s straight into ready; full visit stays alive in ambient
   useEffect(() => {
@@ -207,7 +216,6 @@ export function useLoginChoreography({
           scheduleTimer(bootRemain, () => {
             phaseRef.current = 'ready';
             setTimelinePhase('ready');
-            focusTokenInput();
           });
         });
       });
@@ -216,7 +224,7 @@ export function useLoginChoreography({
     }
 
     return clearTimers;
-  }, [animateTo, clearTimers, exiting, focusTokenInput, isStaticMode, scheduleTimer, variant]);
+  }, [animateTo, clearTimers, exiting, isStaticMode, scheduleTimer, variant]);
 
   // 30s idle auto-return back to ambient room (preserves typed password!)
   useEffect(() => {
@@ -265,7 +273,7 @@ export function useLoginChoreography({
       const active = document.activeElement;
       const inKnownInput = active === tokenInputRef.current || active === nodeUrlInputRef.current;
       if (!inKnownInput) {
-        if (platform.allowsAutoFocus) {
+        if (curPhase === 'ready' && platform.allowsAutoFocus) {
           tokenInputRef.current?.focus({ preventScroll: true });
         }
         if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {

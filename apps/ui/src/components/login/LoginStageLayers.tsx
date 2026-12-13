@@ -75,69 +75,71 @@ export function LoginStageLayers({
 
   return (
     <>
-      {/* Base poster: instant first paint, autoplay-blocked fallback & degraded static source */}
-      {!posterFailed && (
-        <img
-          src={posterUrl}
-          alt=""
-          aria-hidden="true"
-          decoding="async"
-          fetchPriority="high"
-          onError={onPosterError}
-          className="login-layer login-poster-layer"
-        />
-      )}
-
-      {/* Crisp 2560x1440 layered static composition (revealed smoothly on push-in across desktop & mobile) */}
-      {useAnimatedScene && (
-        <div
-          aria-hidden="true"
-          data-layers-ready={layersReady ? 'true' : 'false'}
-          data-skip-instant={skipInstant ? 'true' : undefined}
-          className="login-static-layers"
-        >
-          <img src={LOGIN_ASSET_URLS.roomBg} alt="" className="login-layer login-z-room" />
+      <div className="login-scene-media">
+        {/* Base poster: instant first paint, autoplay-blocked fallback & degraded static source */}
+        {!posterFailed && (
           <img
-            src={LOGIN_ASSET_URLS.fxLampGlow}
+            src={posterUrl}
             alt=""
-            className="login-layer login-glow-layer login-z-lamp"
+            aria-hidden="true"
+            decoding="async"
+            fetchPriority="high"
+            onError={onPosterError}
+            className="login-layer login-poster-layer"
           />
-          <img src={LOGIN_ASSET_URLS.midground} alt="" className="login-layer login-z-midground" />
+        )}
+
+        {/* Crisp 2560x1440 layered static composition (revealed smoothly on push-in across desktop & mobile) */}
+        {useAnimatedScene && (
           <div
-            ref={screenGlowRef}
-            data-glow-active={screenGlowActive ? 'true' : 'false'}
-            className="login-screen-glow-wrap login-z-screen-glow"
-            style={originStyle}
+            aria-hidden="true"
+            data-layers-ready={layersReady && (posterFailed || phase !== 'ambient') ? 'true' : 'false'}
+            data-skip-instant={skipInstant ? 'true' : undefined}
+            className="login-static-layers"
           >
+            <img src={LOGIN_ASSET_URLS.roomBg} alt="" className="login-layer login-z-room" />
             <img
-              src={LOGIN_ASSET_URLS.fxScreenGlow}
+              src={LOGIN_ASSET_URLS.fxLampGlow}
               alt=""
-              className="login-layer login-glow-layer"
+              className="login-layer login-glow-layer login-z-lamp"
+            />
+            <img src={LOGIN_ASSET_URLS.midground} alt="" className="login-layer login-z-midground" />
+            <div
+              ref={screenGlowRef}
+              data-glow-active={screenGlowActive ? 'true' : 'false'}
+              className="login-screen-glow-wrap login-z-screen-glow"
+              style={originStyle}
+            >
+              <img
+                src={LOGIN_ASSET_URLS.fxScreenGlow}
+                alt=""
+                className="login-layer login-glow-layer"
+              />
+            </div>
+            <img src={LOGIN_ASSET_URLS.koukouYarn} alt="" className="login-layer login-z-koukou" />
+            <img
+              ref={kukuLayerRef}
+              src={LOGIN_ASSET_URLS.kukuTurn}
+              alt=""
+              className="login-layer login-z-kuku"
+              style={originStyle}
             />
           </div>
-          <img src={LOGIN_ASSET_URLS.koukouYarn} alt="" className="login-layer login-z-koukou" />
-          <img
-            ref={kukuLayerRef}
-            src={LOGIN_ASSET_URLS.kukuTurn}
-            alt=""
-            className="login-layer login-z-kuku"
-            style={originStyle}
-          />
-        </div>
-      )}
+        )}
 
-      {/* Unified video deck: dual-video crossfade on desktop, single-video loop on portrait mobile */}
-      {useAnimatedScene && (
-        <LoginVideoDeck
-          phase={phase}
-          isPortraitMobile={isPortraitMobile}
-          showVideoLayer={showVideoLayer}
-          showTurnVideo={showTurnVideo}
-          skipInstant={skipInstant}
-          onTurnPushReady={onTurnPushReady}
-          onVideoError={onVideoError}
-        />
-      )}
+        {/* Unified video deck: dual-video crossfade on desktop, single-video loop on portrait mobile */}
+        {useAnimatedScene && (
+          <LoginVideoDeck
+            phase={phase}
+            isPortraitMobile={isPortraitMobile}
+            showVideoLayer={showVideoLayer}
+            showTurnVideo={showTurnVideo}
+            skipInstant={skipInstant}
+            onTurnPushReady={onTurnPushReady}
+            onVideoError={onVideoError}
+          />
+        )}
+      </div>
 
       {/* Ambient left-wall gallery (Coco lockup + framed Kuku & Koukou photo): inside stage canvas so both scale & fade together */}
       {!isStaticMode && (

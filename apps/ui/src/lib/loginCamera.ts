@@ -18,6 +18,7 @@ export const LOGIN_TIMINGS = {
   pushDurationMs: 2800,
   pullDurationMs: 2400,
   bootDurationMs: 320,
+  quickZoomMs: 360,
   shortZoomMs: 740,
   shortReadyMs: 920,
   idleDriftMs: 30_000,

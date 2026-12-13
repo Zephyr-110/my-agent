@@ -1288,6 +1288,39 @@ button:disabled,
   animation: overlay-fade-out 200ms ease both;
 }
 
+/* Keep the drawer opaque right through the system inset; the shade stays translucent. */
+.mobile-drawer {
+  --drawer-progress: 0;
+}
+.mobile-drawer[data-open='true'] {
+  --drawer-progress: 1;
+}
+.mobile-drawer[data-dragging='true'] {
+  --drawer-progress: var(--drag-progress);
+}
+.mobile-drawer-panel {
+  padding-top: max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
+  padding-bottom: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  transform: translate3d(calc((var(--drawer-progress) - 1) * 100%), 0, 0);
+  touch-action: pan-y;
+}
+.mobile-drawer-shade {
+  opacity: var(--drawer-progress);
+  touch-action: none;
+}
+@starting-style {
+  .mobile-drawer[data-dragging='false'] .mobile-drawer-panel { transform: translate3d(-100%, 0, 0); }
+  .mobile-drawer[data-dragging='false'] .mobile-drawer-shade { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-drawer[data-dragging='false'] .mobile-drawer-panel,
+  .mobile-drawer-list:not([data-pulling]) {
+    transition: transform 260ms var(--motion-ease-signature);
+  }
+  .mobile-drawer[data-dragging='false'] .mobile-drawer-shade { transition: opacity 200ms ease; }
+  .mobile-drawer-list { transform: translate3d(0, var(--pull, 0px), 0); }
+}
+
 .drawer-left-enter {
   animation: drawer-left-in 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
   will-change: transform, opacity;
@@ -1327,7 +1360,7 @@ body,
 #root {
   max-width: 100%;
   overflow-x: clip;
-  overscroll-behavior: none;
+  overscroll-behavior: none contain;
 }
 
 .page-pane {

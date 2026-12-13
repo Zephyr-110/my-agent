@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ambientLoopOpacity, watchFrames } from '../../lib/loginVideo';
 import { LOGIN_TIMINGS } from '../../lib/loginCamera';
 import {
   classifyVideoPlayError,
@@ -17,18 +18,8 @@ interface LoginVideoDeckProps {
   onVideoError: () => void;
 }
 
-/**
- * Unified 16:9 VP9 video deck inside `.login-stage-canvas` (landscape & portrait mobile):
- * - Desktop landscape (`desktop-dual-crossfade`): dual `<video>` 0.6s crossfade loop on `ambient_loop.webm`
- *   + preloaded `turn_segment.webm`.
- * - Portrait mobile (`portrait-single-loop`): single `<video loop>` for `ambient_loop.webm` + on-demand
- *   `turn_segment.webm` (`preload="metadata"`), keeping max 2 `<video>` elements and 1 active steady-state
- *   decoder (never 3 concurrent hardware decoders on Android/mobile SoCs).
- * - Android Chrome autoplay resilience: if `play()` is rejected (`NotAllowedError`), the deck stays
- *   transparent so the composition-locked poster underneath acts as fallback, and retries playback on the
- *   next user tap/click/key gesture without falsely triggering fatal video degradation.
- * - On instant Enter-skip (`skipInstant` or `phase === 'ready' | 'success'`), all videos pause synchronously.
- */
+/** One steady-state decoder in portrait, dual crossfade on desktop. The CRT movie
+ * loads on demand; blocked autoplay leaves the poster in place until a gesture. */
 export function LoginVideoDeck({
   phase,
   isPortraitMobile,
@@ -86,9 +77,6 @@ export function LoginVideoDeck({
         .then(() => {
           if (cancelled) return;
           setAutoplayBlocked(false);
-          if (el.readyState >= 2) {
-            setAmbientVisible(true);
-          }
         })
         .catch((err: unknown) => {
           if (cancelled) return;
@@ -102,9 +90,18 @@ export function LoginVideoDeck({
     if (isSingleLoopMode || !vidB) {
       activeAmbientIdxRef.current = 0;
       vidA.style.zIndex = '1';
-      vidA.style.opacity = '1';
+      // Dissolve the tail into the first-frame poster before the loop seek. No
+      // second decoder on portrait devices; hold the poster through a slow seek.
+      let firstFrame = true;
+      const stopWatching = watchFrames(vidA, time => {
+        vidA.style.opacity = String(vidA.seeking ? 0 : ambientLoopOpacity(vidA.duration, time));
+        if (firstFrame) setAmbientVisible(true);
+        firstFrame = false;
+        return true;
+      });
       playAmbientElement(vidA);
       return () => {
+        stopWatching();
         cancelled = true;
       };
     }
@@ -128,6 +125,10 @@ export function LoginVideoDeck({
       }
     }
 
+    const stopWatching = watchFrames(active, () => {
+      setAmbientVisible(true);
+      return false;
+    });
     playAmbientElement(active);
 
     let rafId = 0;
@@ -153,6 +154,10 @@ export function LoginVideoDeck({
           }
           next.muted = true;
           void next.play().catch(() => {});
+        }
+        if (next.seeking || next.readyState < 2 || next.currentTime === 0) {
+          rafId = window.requestAnimationFrame(tick);
+          return;
         }
         const alpha = Math.max(0, Math.min(1, 1 - remaining / fadeSec));
         next.style.zIndex = '2';
@@ -181,6 +186,7 @@ export function LoginVideoDeck({
     rafId = window.requestAnimationFrame(tick);
     return () => {
       cancelled = true;
+      stopWatching();
       window.cancelAnimationFrame(rafId);
     };
   }, [isSingleLoopMode, phase, shouldPlayAmbient, stopImmediately, turnFrameReady]);
@@ -190,22 +196,11 @@ export function LoginVideoDeck({
     if (!autoplayBlocked || stopImmediately || !shouldPlayAmbient) return;
 
     const retryPlayback = () => {
-      const target = isSingleLoopMode
-        ? ambientARef.current
-        : activeAmbientIdxRef.current === 0
-          ? ambientARef.current
-          : ambientBRef.current;
+      const target = isSingleLoopMode || activeAmbientIdxRef.current === 0 ? ambientARef.current : ambientBRef.current;
       if (!target) return;
       target.muted = true;
-      void target
-        .play()
-        .then(() => {
-          setAutoplayBlocked(false);
-          setAmbientVisible(true);
-        })
-        .catch(() => {
-          // Keep armed so subsequent click/tap can still unlock playback
-        });
+      // Keep armed on rejection so a later tap can still unlock playback.
+      void target.play().then(() => setAutoplayBlocked(false)).catch(() => {});
     };
 
     window.addEventListener('pointerdown', retryPlayback, true);
@@ -253,7 +248,6 @@ export function LoginVideoDeck({
     }
 
     turnTriggeredRef.current = false;
-    setTurnFrameReady(turnEl.readyState >= 2);
     try {
       turnEl.currentTime = 0;
     } catch {
@@ -266,6 +260,10 @@ export function LoginVideoDeck({
       onTurnPushReady();
     };
 
+    const stopWatching = watchFrames(turnEl, () => {
+      setTurnFrameReady(true);
+      return false;
+    });
     turnEl.muted = true;
     void turnEl.play().catch(() => {
       triggerPushOnce();
@@ -282,6 +280,7 @@ export function LoginVideoDeck({
     rafId = window.requestAnimationFrame(watchTurnProgress);
 
     return () => {
+      stopWatching();
       window.cancelAnimationFrame(rafId);
     };
   }, [onTurnPushReady, phase, stopImmediately]);
@@ -303,17 +302,11 @@ export function LoginVideoDeck({
         <video
           ref={ambientARef}
           src={LOGIN_ASSET_URLS.ambientLoopVideo}
-          poster={LOGIN_ASSET_URLS.poster16x9}
           muted
           playsInline
-          autoPlay
           loop={isSingleLoopMode}
           preload="metadata"
           data-login-video="ambient-a"
-          onPlaying={() => {
-            setAutoplayBlocked(false);
-            setAmbientVisible(true);
-          }}
           onError={onVideoError}
           className="login-layer login-video-ambient"
         />
@@ -321,15 +314,10 @@ export function LoginVideoDeck({
           <video
             ref={ambientBRef}
             src={LOGIN_ASSET_URLS.ambientLoopVideo}
-            poster={LOGIN_ASSET_URLS.poster16x9}
             muted
             playsInline
             preload="metadata"
             data-login-video="ambient-b"
-            onPlaying={() => {
-              setAutoplayBlocked(false);
-              setAmbientVisible(true);
-            }}
             onError={onVideoError}
             className="login-layer login-video-ambient"
           />
@@ -338,18 +326,11 @@ export function LoginVideoDeck({
       <video
         ref={turnVideoRef}
         src={LOGIN_ASSET_URLS.turnSegmentVideo}
-        poster={LOGIN_ASSET_URLS.poster16x9}
         muted
         playsInline
-        preload={phase === 'turn' || phase === 'zoom' ? 'auto' : 'none'}
+        preload={phase === 'turn' || turnFrameReady ? 'auto' : 'none'}
         data-login-video="turn"
         data-turn-visible={turnVisible ? 'true' : 'false'}
-        onLoadedData={() => {
-          if (phase === 'turn') setTurnFrameReady(true);
-        }}
-        onPlaying={() => {
-          if (phase === 'turn') setTurnFrameReady(true);
-        }}
         onError={() => {
           if (phase === 'turn') onTurnPushReady();
         }}

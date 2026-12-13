@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   advanceHorizontalSwipe,
   createSwipeTracker,
+  drawerProgress,
+  edgeStretch,
   isLeftEdgeSwipeStart,
 } from '../src/lib/mobileSwipe.ts';
 
@@ -88,4 +90,22 @@ test('left-edge right swipe opens drawer cleanly', () => {
   );
   assert.equal(result.action, 'trigger');
   assert.equal(result.lock, 'horizontal');
+});
+
+test('drag progress follows the finger, clamps at the stops and reverses before release', () => {
+  assert.equal(drawerProgress(false, 146, 292), 0.5);
+  assert.equal(drawerProgress(true, -136, 272), 0.5);
+  assert.equal(drawerProgress(true, -400, 292), 0);
+  assert.equal(drawerProgress(false, 400, 292), 1);
+  const start = createSwipeTracker({ x: 5, y: 80 });
+  const far = advanceHorizontalSwipe(start, { x: 185, y: 83 }, 'open');
+  assert.equal(far.action, 'trigger');
+  assert.equal(advanceHorizontalSwipe(far.state, { x: 19, y: 86 }, 'open').action, 'none');
+});
+
+test('edge stretch is symmetric, resisted and bounded', () => {
+  assert.equal(edgeStretch(0), 0);
+  assert.equal(edgeStretch(-30), -edgeStretch(30));
+  assert.ok(edgeStretch(30) > 0 && edgeStretch(30) < 30);
+  assert.ok(edgeStretch(2000) <= 36);
 });

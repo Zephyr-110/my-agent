@@ -1,3 +1,4 @@
+import { AppUpdates } from './components/settings/AppUpdates';
 import { platform } from './platform/index.ts';
 import { handleAppBack, useBackRoute } from './lib/appBack';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -32,12 +33,6 @@ const TenantHome = lazy(() =>
 import { api } from './lib/api';
 import { isPetSocialApproval, summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
-import {
-  advanceHorizontalSwipe,
-  createSwipeTracker,
-  isLeftEdgeSwipeStart,
-  type SwipeTrackerState,
-} from './lib/mobileSwipe';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
 import {
   INITIAL_HISTORY_DEPTH,
@@ -94,6 +89,10 @@ import { type AgentConnection, useAgentWebSocket } from './lib/ws';
 export type { AppTheme, TabKey };
 
 export function App() {
+  return platform.isNative ? <AppUpdates><AppContent /></AppUpdates> : <AppContent />;
+}
+
+function AppContent() {
   useEffect(() => platform.onBackButton(handleAppBack), []);
   const { role, checking, notice, ownerHandover, login, logout } = useAccountSession();
   const connection = useAgentWebSocket(checking || role !== null, role !== null);
@@ -286,50 +285,6 @@ function OwnerApp({
       cancelled = true;
     };
   }, [mobileSidebarOpen]);
-
-  // Mobile (<768px) left-edge right-swipe gesture to open sidebar drawer
-  useEffect(() => {
-    if (paletteOpen || mobileSidebarOpen) return;
-    let tracker: SwipeTrackerState | null = null;
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (window.innerWidth >= 768 || e.touches.length !== 1) return;
-      const t = e.touches[0]!;
-      tracker = isLeftEdgeSwipeStart(t.clientX)
-        ? createSwipeTracker({ x: t.clientX, y: t.clientY })
-        : null;
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (!tracker || e.touches.length !== 1) return;
-      const t = e.touches[0]!;
-      const step = advanceHorizontalSwipe(tracker, { x: t.clientX, y: t.clientY }, 'open');
-      tracker = step.state;
-      if (step.action === 'cancel') {
-        tracker = null;
-        return;
-      }
-      if (step.action === 'trigger') {
-        tracker = null;
-        setMobileSidebarOpen(true);
-      }
-    };
-
-    const clear = () => {
-      tracker = null;
-    };
-
-    window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
-    window.addEventListener('touchend', clear, { passive: true });
-    window.addEventListener('touchcancel', clear, { passive: true });
-    return () => {
-      window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('touchend', clear);
-      window.removeEventListener('touchcancel', clear);
-    };
-  }, [paletteOpen, mobileSidebarOpen]);
 
   // Auto-close mobile drawer if viewport expands into desktop breakpoint
   useEffect(() => {
@@ -1060,7 +1015,8 @@ function OwnerApp({
       {/* Mobile Left Navigation Sidebar Drawer (left-edge right-swipe + top-bar avatar button) */}
       <MobileSidebarDrawer
         open={mobileSidebarOpen}
-        onClose={() => setMobileSidebarOpen(false)}
+        onOpenChange={setMobileSidebarOpen}
+        gesturesEnabled={!paletteOpen}
         navItems={navItems}
         activeTab={tab}
         onNavigateTab={(next) => navigateTab(next)}

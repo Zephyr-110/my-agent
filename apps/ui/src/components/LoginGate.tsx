@@ -38,7 +38,7 @@ interface LoginGateProps {
 /**
  * Login Scene v9 (Animated Short-Fur Kuku & Koukou) + Homography Dolly into Fullscreen Terminal:
  * - Ambient: `ambient_loop.webm` cover playback with 0.6s dual-video crossfade loop + bottom-right vignette.
- * - Trigger: clicking slanted CRT quad or typing any key crossfades (120ms) into `turn_segment.webm`.
+ * - Trigger: clicking the slanted CRT quad crossfades (120ms) into `turn_segment.webm`.
  * - Dolly Push-in: at ~4.5s (after paw touches screen), 2.8s cubic-bezier(0.16,1,0.3,1) push-in
  *   crossfades video -> crisp 2560x1440 layered scene, slides Kuku right out of frame, expands
  *   `fx_screen_glow`, and straightens the terminal `matrix3d` homography into fullscreen login.
@@ -149,7 +149,6 @@ export function LoginGate({
 
   useEffect(() => {
     markLoginIntroSeenInSession();
-    if (!exiting && platform.allowsAutoFocus) tokenInputRef.current?.focus({ preventScroll: true });
     return () => {
       if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
     };
@@ -330,7 +329,7 @@ export function LoginGate({
             skipInstant={skippedToReady}
             screenGlowActive={screenGlowActive}
             canClickScreen={canClickScreen}
-            onClickScreen={triggerEnterLogin}
+            onClickScreen={() => triggerEnterLogin('computer')}
             onTurnPushReady={notifyTurnPushReady}
             onVideoError={() => setVideoFailed(true)}
             kukuLayerRef={rig.kukuLayerRef}
@@ -423,6 +422,7 @@ export function LoginGate({
       {/* Perspective-mapped fullscreen terminal plane (matrix3d homography -> identity at p=1) */}
       <div
         ref={rig.terminalPlaneRef}
+        inert={effectivePhase !== 'ready'}
         data-login-terminal-plane="true"
         data-static-mode={isStaticMode ? 'true' : undefined}
         data-terminal-landed={terminalLanded ? 'true' : undefined}

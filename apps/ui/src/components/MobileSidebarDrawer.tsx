@@ -1,13 +1,9 @@
 import { useBackOverlay } from '../lib/appBack';
-import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from 'react';
 import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
 import type { AppTheme } from '../lib/theme';
-import {
-  advanceHorizontalSwipe,
-  createSwipeTracker,
-  type SwipeTrackerState,
-} from '../lib/mobileSwipe';
+import { useMobileDrawerDrag } from '../lib/useMobileDrawerDrag';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
 import type { PetAvatarState } from '../lib/petState';
@@ -25,7 +21,8 @@ export interface MobileNavItem {
 
 interface MobileSidebarDrawerProps {
   open: boolean;
-  onClose: () => void;
+  onOpenChange: (open: boolean) => void;
+  gesturesEnabled: boolean;
   navItems: MobileNavItem[];
   activeTab: TabKey;
   onNavigateTab: (tab: TabKey) => void;
@@ -53,7 +50,8 @@ interface MobileSidebarDrawerProps {
  */
 export function MobileSidebarDrawer({
   open,
-  onClose,
+  onOpenChange,
+  gesturesEnabled,
   navItems,
   activeTab,
   onNavigateTab,
@@ -71,33 +69,9 @@ export function MobileSidebarDrawer({
   connected,
   onLogout,
 }: MobileSidebarDrawerProps) {
-  const swipeTrackerRef = useRef<SwipeTrackerState | null>(null);
-
-  const handleSwipeTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) return;
-    const t = e.touches[0]!;
-    swipeTrackerRef.current = createSwipeTracker({ x: t.clientX, y: t.clientY });
-  };
-
-  const handleSwipeTouchMove = (e: React.TouchEvent) => {
-    const tracker = swipeTrackerRef.current;
-    if (!tracker || e.touches.length !== 1) return;
-    const t = e.touches[0]!;
-    const step = advanceHorizontalSwipe(tracker, { x: t.clientX, y: t.clientY }, 'close');
-    swipeTrackerRef.current = step.state;
-    if (step.action === 'cancel') {
-      swipeTrackerRef.current = null;
-      return;
-    }
-    if (step.action === 'trigger') {
-      swipeTrackerRef.current = null;
-      onClose();
-    }
-  };
-
-  const handleSwipeTouchReset = () => {
-    swipeTrackerRef.current = null;
-  };
+  const sessionListRef = useRef<HTMLDivElement>(null);
+  const { layer, dragging } = useMobileDrawerDrag(open, gesturesEnabled, onOpenChange, sessionListRef);
+  const onClose = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   useEffect(() => {
     if (!open) return;
@@ -113,8 +87,7 @@ export function MobileSidebarDrawer({
 
   const activePersona = getPersonaIdentity(activeTheme);
   useBackOverlay(open, onClose);
-  const drawer = useAnimatedPresence(open, 260);
-  const sessionListRef = useRef<HTMLDivElement>(null);
+  const drawer = useAnimatedPresence(open || dragging, 260);
   const visibleSessions = useMemo(
     () => filterSessionsForChatMode(sessions, chatMode),
     [sessions, chatMode]
@@ -123,20 +96,16 @@ export function MobileSidebarDrawer({
   const sessionStagger = useOnceSeenStagger(sessionIds, drawer.mounted && !loadingSessions);
   const sessionFade = useScrollEdgeFade(sessionListRef, `${visibleSessions.length}:${drawer.mounted}`);
 
-  if (!drawer.mounted) return null;
+  if (!drawer.mounted) return <div ref={layer} hidden />;
 
   return (
-    <>
+    <div ref={layer} className="mobile-drawer" data-open={open} data-dragging={dragging}>
       <div
         aria-hidden="true"
         data-overlay-stage={drawer.stage}
         data-mobile-drawer-backdrop="true"
         onClick={onClose}
-        onTouchStart={handleSwipeTouchStart}
-        onTouchMove={handleSwipeTouchMove}
-        onTouchEnd={handleSwipeTouchReset}
-        onTouchCancel={handleSwipeTouchReset}
-        className={`overlay-backdrop-${drawer.stage} md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)] ${
+        className={`mobile-drawer-shade md:hidden fixed inset-0 z-40 bg-[var(--bg-overlay)] ${
           drawer.stage === 'exit' ? 'pointer-events-none' : ''
         }`}
       />
@@ -145,14 +114,9 @@ export function MobileSidebarDrawer({
         aria-modal="true"
         aria-label="主导航与会话边栏"
         data-overlay-stage={drawer.stage}
-        onTouchStart={handleSwipeTouchStart}
-        onTouchMove={handleSwipeTouchMove}
-        onTouchEnd={handleSwipeTouchReset}
-        onTouchCancel={handleSwipeTouchReset}
-        className={`drawer-left-${drawer.stage} md:hidden fixed inset-y-0 left-0 z-50 w-[292px] max-w-[85vw] bg-[var(--bg-sidebar)] border-r border-[var(--border)] flex flex-col shadow-2xl ${
+        className={`mobile-drawer-panel md:hidden fixed inset-y-0 left-0 z-[101] w-[292px] max-w-[85vw] bg-[var(--bg-sidebar)] border-r border-[var(--border)] flex flex-col shadow-2xl ${
           drawer.stage === 'exit' ? 'pointer-events-none' : ''
         }`}
-        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
         {/* Header: Brand (Icon + Coco) + Close */}
         <div
@@ -317,56 +281,58 @@ export function MobileSidebarDrawer({
             </button>
           </div>
 
-          <div
-            ref={sessionListRef}
-            data-mobile-solid-list="true"
-            data-scroll-fade={sessionFade}
-            data-session-drawer-mode={chatMode}
-            className="flex-1 overflow-y-auto p-2.5 space-y-1"
-          >
-            {visibleSessions.length === 0 && !loadingSessions ? (
-              <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
-                暂无{chatMode === 'pet' ? '抠抠' : '酷酷'}会话，点击上方新建
-              </div>
-            ) : (
-              visibleSessions.map((s) => {
-                const active = s.id === activeSessionId;
-                const staggerIdx = sessionStagger.get(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-press-surface="row"
-                    data-session-item-id={s.id}
-                    data-session-kind={s.kind}
-                    data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-                    style={
-                      staggerIdx !== undefined
-                        ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
-                        : undefined
-                    }
-                    onClick={() => {
-                      onSelectSession(s.id);
-                      onClose();
-                    }}
-                    className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                      staggerIdx !== undefined ? 'list-item-stagger' : ''
-                    } ${
-                      active
-                        ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
-                        : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs truncate">{s.title}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                        {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
+          <div className="flex-1 min-h-0 overflow-clip">
+            <div
+              ref={sessionListRef}
+              data-mobile-solid-list="true"
+              data-scroll-fade={sessionFade}
+              data-session-drawer-mode={chatMode}
+              className="mobile-drawer-list h-full overflow-y-auto p-2.5 space-y-1"
+            >
+              {visibleSessions.length === 0 && !loadingSessions ? (
+                <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                  暂无{chatMode === 'pet' ? '抠抠' : '酷酷'}会话，点击上方新建
+                </div>
+              ) : (
+                visibleSessions.map((s) => {
+                  const active = s.id === activeSessionId;
+                  const staggerIdx = sessionStagger.get(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      data-press-surface="row"
+                      data-session-item-id={s.id}
+                      data-session-kind={s.kind}
+                      data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
+                      style={
+                        staggerIdx !== undefined
+                          ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
+                          : undefined
+                      }
+                      onClick={() => {
+                        onSelectSession(s.id);
+                        onClose();
+                      }}
+                      className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
+                        staggerIdx !== undefined ? 'list-item-stagger' : ''
+                      } ${
+                        active
+                          ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                          : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs truncate">{s.title}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                          {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
 
@@ -408,6 +374,6 @@ export function MobileSidebarDrawer({
           </button>
         </div>
       </aside>
-    </>
+    </div>
   );
 }

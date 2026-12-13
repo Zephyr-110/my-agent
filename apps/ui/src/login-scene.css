@@ -74,9 +74,15 @@
 }
 
 /* Feather top empty wall edge of 16:9 media into portrait room wall (never touches lamp at 38% / CRT at 41.5%) */
-.login-stage-canvas[data-orientation='portrait'] .login-poster-layer,
-.login-stage-canvas[data-orientation='portrait'] .login-static-layers,
-.login-stage-canvas[data-orientation='portrait'] .login-video-deck {
+.login-scene-media {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+/* Feather the composite once, not every changing layer independently. */
+.login-stage-canvas[data-orientation='portrait'] .login-scene-media {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
@@ -391,9 +397,7 @@
   padding: 0 13px;
   border-radius: 9999px;
   border: 1px solid rgba(235, 224, 206, 0.16);
-  background-color: rgba(20, 17, 14, 0.36);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(20, 17, 14, 0.68);
   color: rgba(226, 218, 204, 0.78);
   font-family: inherit;
   font-size: 12px;
@@ -427,9 +431,7 @@
   padding: 0 14px;
   border-radius: 9999px;
   border: 1px solid rgba(235, 224, 206, 0.2);
-  background-color: rgba(20, 17, 14, 0.46);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(20, 17, 14, 0.72);
   color: rgba(238, 231, 218, 0.86);
   font-family: inherit;
   font-size: 12px;
@@ -509,8 +511,6 @@
   border-radius: 9999px;
   border: 1px solid rgba(242, 232, 214, 0.34);
   background-color: rgba(26, 22, 18, 0.82);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   color: #f4eee2;
   font-family: inherit;
   font-size: 14px;

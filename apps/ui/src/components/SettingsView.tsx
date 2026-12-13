@@ -1,3 +1,4 @@
+import { CheckForUpdates } from './settings/AppUpdates';
 import { platform } from '../platform/index.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -1422,6 +1423,7 @@ export function SettingsView({
         {/* Section 4: Passkeys & Humanized Device Sessions */}
         {section === 'security' && (
           <div className="space-y-4">
+            {platform.isNative && <CheckForUpdates />}
             {platform.allowsPasskeys && <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">

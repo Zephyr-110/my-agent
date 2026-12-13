@@ -60,3 +60,8 @@ test('web allowsAutoFocus disables autofocus on mobile widths and touch/coarse p
   };
   assert.equal(web.allowsAutoFocus, false);
 });
+
+test('web has no installed version or update source', async () => {
+  assert.equal(await web.getAppVersion(), null);
+  assert.equal(await web.getUpdateManifest(), null);
+});

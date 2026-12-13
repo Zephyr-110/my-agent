@@ -69,3 +69,12 @@ export function advanceHorizontalSwipe(
 
   return { state: nextState, action: 'none' };
 }
+
+/** Progress is visual only. Commit the final axis-locked swipe on release, never mid-drag. */
+export function drawerProgress(open: boolean, dx: number, panelWidth: number): number {
+  return Math.min(1, Math.max(0, (open ? 1 : 0) + dx / panelWidth));
+}
+
+export function edgeStretch(pull: number): number {
+  return 36 * Math.tanh(pull / 100);
+}

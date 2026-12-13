@@ -39,7 +39,7 @@ const BOOT_LINES = [
 /**
  * Fullscreen CRT terminal login form mapped onto the slanted monitor via matrix3d homography
  * during push-in/pull-back, straightening to zero perspective at fullscreen landing:
- * - Mounted & focusable from t=0 so keystrokes typed during ambient/turn/zoom are never dropped.
+ * - Inert until ready; choreography buffers physical keystrokes during the approach.
  * - Preserves 100% of existing auth semantics (Master Token, Passkey, --options server URL).
  * - Clicking outside `.login-crt-card` bubbles to the root return handler (Esc / outer click -> room).
  */
@@ -152,7 +152,6 @@ export function LoginTerminalScreen({
                 value={token}
                 onChange={(e) => onTokenChange(e.target.value)}
                 placeholder="输入 Master Token"
-                autoFocus={platform.allowsAutoFocus}
                 required
                 aria-invalid={Boolean(error)}
                 disabled={isSuccess}

@@ -92,6 +92,19 @@ APK 位于 `app/build/outputs/apk/debug/`。本地正式签名时，将 `KEYSTOR
 
 APK 首次使用 `https://coco.zephyr110.com`，构建前可设置 `VITE_DEFAULT_BASE_URL`（CI 使用同名 Actions variable）。登录页的自定义节点优先。部署时将 `https://localhost` 加入 Brain 的 `CORS_ALLOWED_ORIGINS` 并重启服务。安装后用账号密码或 Master Token 登录，检查聊天、后台任务、状态栏与物理返回键。推送沿用 ntfy。
 
+### Android 应用内更新
+
+首个支持应用内更新的包为 `versionCode 2` / `versionName "1.1.0"`（旧包为 `1` / `1.0`）。旧包需先手动覆盖安装一次。此后每次发版都要递增 `apps/ui/android/app/build.gradle` 中的两个值并沿用原签名；客户端仅按 `versionCode` 判断新旧。当前版本复用已安装的 Capacitor App 插件 `getInfo()`，无需在前端另存版本号。静态清单由 Android 原生 HTTP 读取，不依赖 WebView 的跨域权限或自定义登录节点。
+
+部署侧参考 [`deploy/version.example.json`](deploy/version.example.json)：先发布签名 APK，再更新 `https://coco.zephyr110.com/downloads/version.json`。两者版本必须一致；APK 使用同站 `/downloads/` 下的 HTTPS 直链，不走重定向。建议补充 `sha256` 字段，值为最终签名 APK 的 64 位十六进制 SHA-256。示例不打入网页产物。
+
+**待真机验收**（无头浏览器不能验证系统授权和安装器）：
+
+1. 安装支持更新的基线包。在测试发布渠道提供同包名、同签名、更高版本的 APK 和匹配的清单。冷启动约 4 秒后确认版本与说明，点「稍后再说」，切换页面确认不再自动弹窗。
+2. 在「后台 → 设置 → 安全与设备」核对当前版本，点「检查更新 → 立即更新」。确认显示下载中；断网重试及错误 `sha256` 均不得启动安装器。
+3. Android 8+ 首次安装时在系统设置允许 Coco「安装未知应用」，返回后应自动进入系统安装器。也测试拒绝后点「重试」，不重复下载已校验的包。
+4. 确认安装后重启，核对新版本与原登录状态，同版本不再提示。另检查竖屏登录背景连续循环、快捷入口与电脑动画、键盘时序、状态栏封顶和抽屉拖拽回弹。
+
 ## 2C4G Linux VPS 零编译部署
 
 禁止在 VPS 本地执行 `cargo build` 或 `vite build`：
