@@ -3,6 +3,7 @@ import { type UploadPurpose, UploadPurposeSchema } from '@my-agent/shared';
 import { UploadError } from '../../media/uploads.js';
 import { OWNER_ID } from '../../tenants/layout.js';
 import type { TenantAppDeps } from '../auth-helpers.js';
+import { parseBoundedInt } from './pagination.js';
 
 export interface UploadRouteHooks {
   onUploadDeleted?: ReadonlyArray<(uploadId: string) => void>;
@@ -69,7 +70,7 @@ export function registerUploadRoutes(
       }
       purpose = parsed.data;
     }
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
+    const limit = parseBoundedInt(c.req.query('limit'), 50, 1, 200);
     return c.json({ ok: true, data: deps.db.listUploads(purpose, limit) });
   });
 

@@ -8,6 +8,7 @@ import {
 import { OWNER_ID } from '../../tenants/layout.js';
 import { TOKEN_QUOTA_CODE, TokenQuotaError } from '../../tenants/quota.js';
 import { readRequestJson, type TenantAppDeps } from '../auth-helpers.js';
+import { parseBoundedInt } from './pagination.js';
 
 const CreatePetSessionBodySchema = CreateSessionBodySchema.extend({
   kind: SessionKindSchema.default('pet'),
@@ -56,7 +57,7 @@ export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
         404
       );
     }
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 30)));
+    const limit = parseBoundedInt(c.req.query('limit'), 30, 1, 100);
     const beforeId = c.req.query('before_id');
     const messages = deps.db.listMessages(id, limit, beforeId);
     const tasks = deps.db.listTasksBySession(id, 20);

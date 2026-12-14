@@ -297,6 +297,9 @@ pub async fn exec_shell(
             .arg("--norc")
             .arg("-c")
             .arg(&params.command);
+        // Isolate shell and all spawned descendants in their own process group so timeouts
+        // can reliably SIGKILL the entire tree (-pgid).
+        c.process_group(0);
 
         let explicit_cwd = params
             .cwd
@@ -424,9 +427,31 @@ pub async fn exec_shell(
 
     let status = match timeout(Duration::from_millis(timeout_ms), child.wait()).await {
         Ok(Ok(s)) => s,
-        Ok(Err(err)) => return Err(format!("Shell execution I/O error: {}", err)),
+        Ok(Err(err)) => {
+            out_task.abort();
+            err_task.abort();
+            let _ = out_task.await;
+            let _ = err_task.await;
+            return Err(format!("Shell execution I/O error: {}", err));
+        }
         Err(_) => {
+            #[cfg(unix)]
+            if let Some(pid) = child.id()
+                && let Ok(pgid) = libc::pid_t::try_from(pid)
+                && pgid > 0
+            {
+                // SAFETY: `child` was spawned with `process_group(0)`, so its PID equals its PGID.
+                // Signaling `-pgid` with SIGKILL terminates the shell and all background descendants.
+                unsafe {
+                    libc::kill(-pgid, libc::SIGKILL);
+                }
+            }
             let _ = child.kill().await;
+            let _ = child.wait().await;
+            out_task.abort();
+            err_task.abort();
+            let _ = out_task.await;
+            let _ = err_task.await;
             return Err(format!("Shell command timed out after {}ms", timeout_ms));
         }
     };
@@ -713,5 +738,114 @@ mod tests {
             .expect_err("unprivileged setgroups failure must fail closed");
             assert!(err.contains("Failed to spawn shell process"));
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn exec_shell_timeout_kills_background_process_group_and_finishes_readers() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+        let pid_file = std::env::temp_dir().join(format!(
+            "ops_hand_pgid_cleanup_{}_{}.pid",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&pid_file);
+
+        let (tx, mut rx) = mpsc::channel(32);
+        let err = exec_shell(
+            ShellExecParams {
+                command: format!(
+                    "sleep 30 & echo $! > '{}'; echo hi; sleep 30",
+                    pid_file.display()
+                ),
+                cwd: None,
+                env_extra: None,
+            },
+            400,
+            32 * 1024,
+            &guard,
+            None,
+            Some(tx),
+        )
+        .await
+        .expect_err("command with sleep 30 must time out");
+        assert!(err.contains("timed out"), "unexpected error: {}", err);
+
+        // Output reader tasks must be cleaned up promptly so the stream channel closes.
+        let mut streamed = String::new();
+        let closed_promptly = timeout(Duration::from_millis(500), async {
+            while let Some(chunk) = rx.recv().await {
+                streamed.push_str(&chunk.text);
+            }
+        })
+        .await
+        .is_ok();
+        assert!(
+            closed_promptly,
+            "stream channel must close promptly after timeout"
+        );
+        assert!(
+            streamed.contains("hi"),
+            "expected 'hi' in streamed output, got {:?}",
+            streamed
+        );
+
+        let bg_pid: libc::pid_t = std::fs::read_to_string(&pid_file)
+            .expect("background sleep pid file must exist")
+            .trim()
+            .parse()
+            .expect("background sleep pid must be an integer");
+        let _ = std::fs::remove_file(&pid_file);
+
+        // Poll briefly for init/subreaper to finish reaping the SIGKILLed background sleep.
+        let mut gone = false;
+        for _ in 0..50 {
+            let rc = unsafe { libc::kill(bg_pid, 0) };
+            if rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            gone,
+            "background sleep (pid {}) should have been terminated with its process group",
+            bg_pid
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn exec_shell_timeout_aborts_output_reader_tasks() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+        let (tx, mut rx) = mpsc::channel(32);
+        let err = exec_shell(
+            ShellExecParams {
+                command: "Write-Output hi; Start-Sleep -Seconds 30".to_string(),
+                cwd: None,
+                env_extra: None,
+            },
+            800,
+            32 * 1024,
+            &guard,
+            None,
+            Some(tx),
+        )
+        .await
+        .expect_err("command with Start-Sleep must time out");
+        assert!(err.contains("timed out"), "unexpected error: {}", err);
+
+        let closed_promptly = timeout(Duration::from_millis(500), async {
+            while rx.recv().await.is_some() {}
+        })
+        .await
+        .is_ok();
+        assert!(
+            closed_promptly,
+            "stream channel must close promptly after timeout"
+        );
     }
 }

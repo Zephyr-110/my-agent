@@ -20,10 +20,14 @@ import java.io.InputStream;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 
 @CapacitorPlugin(name = "ApkInstaller")
 public class ApkInstallerPlugin extends Plugin {
+    private static final long MAX_APK_BYTES = 100L * 1024L * 1024L;
+    private static final Pattern SHA256_HEX_PATTERN = Pattern.compile("^[0-9a-fA-F]{64}$");
+
     private final AtomicBoolean downloading = new AtomicBoolean();
     private volatile File verifiedApk;
 
@@ -38,14 +42,19 @@ public class ApkInstallerPlugin extends Plugin {
         new Thread(() -> {
             File apk = new File(getContext().getCacheDir(), "update.apk");
             try {
+                String expectedSha256 = call.getString("sha256");
+                if (expectedSha256 == null || !SHA256_HEX_PATTERN.matcher(expectedSha256).matches()) {
+                    throw new SecurityException("Missing or invalid APK sha256");
+                }
+                String allowedAuthority = BuildConfig.APK_DOWNLOAD_AUTHORITY;
                 URL url = new URL(call.getString("apkUrl", ""));
-                if (!"https".equals(url.getProtocol()) || !"coco.zephyr110.com".equals(url.getAuthority())
+                if (allowedAuthority == null || allowedAuthority.isEmpty()
+                        || !"https".equals(url.getProtocol()) || !allowedAuthority.equals(url.getAuthority())
                         || !url.getPath().startsWith("/downloads/") || !url.getPath().endsWith(".apk")) {
                     throw new SecurityException("Invalid APK URL");
                 }
                 byte[] digest = download(url, apk);
-                String sha256 = call.getString("sha256");
-                if (apk.length() == 0 || (sha256 != null && !sha256.equalsIgnoreCase(hex(digest)))) {
+                if (apk.length() == 0 || !expectedSha256.equalsIgnoreCase(hex(digest))) {
                     throw new SecurityException("Invalid APK content");
                 }
                 PackageManager pm = getContext().getPackageManager();
@@ -73,11 +82,20 @@ public class ApkInstallerPlugin extends Plugin {
         connection.setReadTimeout(30000);
         try {
             if (connection.getResponseCode() != 200) throw new java.io.IOException("APK unavailable");
+            long contentLength = connection.getContentLengthLong();
+            if (contentLength > MAX_APK_BYTES) {
+                throw new SecurityException("APK exceeds maximum allowed size");
+            }
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
                 byte[] buffer = new byte[65536];
+                long totalBytes = 0;
                 int count;
                 while ((count = input.read(buffer)) != -1) {
+                    totalBytes += count;
+                    if (totalBytes > MAX_APK_BYTES) {
+                        throw new SecurityException("APK exceeds maximum allowed size");
+                    }
                     output.write(buffer, 0, count);
                     digest.update(buffer, 0, count);
                 }

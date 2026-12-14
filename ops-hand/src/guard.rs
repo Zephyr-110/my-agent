@@ -473,7 +473,10 @@ impl SecurityGuard {
             return Err("Token nonce too short".to_string());
         }
 
-        let mut cache = self.used_nonces.lock().unwrap();
+        let mut cache = self
+            .used_nonces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.contains(&payload.nonce) {
             return Err("Approval token nonce already used (replay rejected)".to_string());
         }
@@ -482,22 +485,58 @@ impl SecurityGuard {
         Ok(())
     }
 
-    /// Produces a sanitized environment map stripping all configured secret prefixes.
+    /// Produces a sanitized environment map stripping all configured secret prefixes
+    /// and blocking dangerous execution-hijack variables from `env_extra`.
     pub fn sanitize_env(&self, extra: Option<&HashMap<String, String>>) -> HashMap<String, String> {
+        self.sanitize_env_with_base(std::env::vars(), extra)
+    }
+
+    fn sanitize_env_with_base<I>(
+        &self,
+        base: I,
+        extra: Option<&HashMap<String, String>>,
+    ) -> HashMap<String, String>
+    where
+        I: IntoIterator<Item = (String, String)>,
+    {
         let mut out = HashMap::new();
-        for (k, v) in std::env::vars() {
-            if !self.is_secret_env(&k) {
+        for (k, v) in base {
+            if !self.is_secret_env(&k) && !Self::is_blocked_inherited_env(&k) {
                 out.insert(k, v);
             }
         }
         if let Some(extra_map) = extra {
             for (k, v) in extra_map {
-                if !self.is_secret_env(k) {
+                if !self.is_secret_env(k) && !Self::is_blocked_extra_env(k) {
                     out.insert(k.clone(), v.clone());
                 }
             }
         }
         out
+    }
+
+    pub fn is_blocked_extra_env(key: &str) -> bool {
+        let upper = key.to_uppercase();
+        upper.starts_with("LD_")
+            || matches!(
+                upper.as_str(),
+                "BASH_ENV"
+                    | "ENV"
+                    | "PROMPT_COMMAND"
+                    | "PATH"
+                    | "IFS"
+                    | "SHELLOPTS"
+                    | "BASHOPTS"
+            )
+    }
+
+    fn is_blocked_inherited_env(key: &str) -> bool {
+        let upper = key.to_uppercase();
+        upper.starts_with("LD_")
+            || matches!(
+                upper.as_str(),
+                "BASH_ENV" | "ENV" | "PROMPT_COMMAND" | "IFS" | "SHELLOPTS" | "BASHOPTS"
+            )
     }
 
     pub fn is_secret_env(&self, key: &str) -> bool {
@@ -965,6 +1004,93 @@ mod tests {
                 None
             ),
             GuardDecision::Denied { ref code, .. } if code == "INVALID_PARAMS"
+        ));
+    }
+
+    #[test]
+    fn blocks_dangerous_env_extra_keys_from_sanitized_env() {
+        let guard = SecurityGuard::from_config(&HandConfig::default());
+        let mut extra = HashMap::new();
+        let blocked_keys = [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LD_AUDIT",
+            "ld_preload",
+            "BASH_ENV",
+            "bash_env",
+            "ENV",
+            "PROMPT_COMMAND",
+            "PATH",
+            "path",
+            "IFS",
+            "SHELLOPTS",
+            "BASHOPTS",
+        ];
+        for key in blocked_keys {
+            extra.insert(key.to_string(), "/tmp/evil".to_string());
+        }
+        extra.insert("OPENAI_API_KEY".to_string(), "sk-secret".to_string());
+        extra.insert("SAFE_APP_ENV".to_string(), "ok".to_string());
+
+        // With empty base env, none of the blocked keys (including PATH) appear in the output map.
+        let clean = guard.sanitize_env_with_base(std::iter::empty(), Some(&extra));
+        for key in blocked_keys {
+            assert!(
+                !clean.contains_key(key),
+                "blocked env_extra key '{}' must not appear in output map",
+                key
+            );
+        }
+        assert!(!clean.contains_key("OPENAI_API_KEY"));
+        assert_eq!(clean.get("SAFE_APP_ENV").map(String::as_str), Some("ok"));
+
+        // Against the real process environment, blocked keys are absent and PATH is never overwritten.
+        let live = guard.sanitize_env(Some(&extra));
+        for key in blocked_keys {
+            if key.eq_ignore_ascii_case("PATH") {
+                assert_ne!(
+                    live.get(key).map(String::as_str),
+                    Some("/tmp/evil"),
+                    "env_extra must not overwrite PATH"
+                );
+            } else {
+                assert!(
+                    !live.contains_key(key),
+                    "blocked env_extra key '{}' must not appear in live output map",
+                    key
+                );
+            }
+        }
+        assert_eq!(live.get("SAFE_APP_ENV").map(String::as_str), Some("ok"));
+    }
+
+    #[test]
+    fn recovers_from_poisoned_used_nonces_mutex() {
+        let cfg = HandConfig::default();
+        let guard = SecurityGuard::from_config(&cfg);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _lock = guard.used_nonces.lock().unwrap();
+            panic!("simulate panic while holding used_nonces lock");
+        }));
+        assert!(guard.used_nonces.is_poisoned());
+
+        let params = json!({ "command": "ufw allow 443/tcp" });
+        let payload = HmacTokenPayload {
+            req_id: "req_poison".to_string(),
+            action: "shell.exec".to_string(),
+            params_sha256: SecurityGuard::params_sha256(&params),
+            exp: Utc::now().timestamp() + 60,
+            nonce: "nonce_poison_recovery_01".to_string(),
+        };
+        let token = sign_token(&cfg.hmac_secret, &payload);
+
+        assert_eq!(
+            guard.check_request("shell.exec", &params, Some(&token)),
+            GuardDecision::Allowed
+        );
+        assert!(matches!(
+            guard.check_request("shell.exec", &params, Some(&token)),
+            GuardDecision::InvalidToken { .. }
         ));
     }
 }

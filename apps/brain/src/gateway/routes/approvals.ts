@@ -2,11 +2,12 @@ import type { Hono } from 'hono';
 import { type ApprovalStatus, DecideApprovalBodySchema } from '@my-agent/shared';
 import { ZodError } from 'zod';
 import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
+import { parseBoundedInt } from './pagination.js';
 
 export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
   app.get('/api/approvals', (c) => {
     const status = c.req.query('status') as ApprovalStatus | undefined;
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
+    const limit = parseBoundedInt(c.req.query('limit'), 50, 1, 200);
     const approvals = deps.db.listApprovals(status || undefined, limit);
     return c.json({ ok: true, data: approvals });
   });

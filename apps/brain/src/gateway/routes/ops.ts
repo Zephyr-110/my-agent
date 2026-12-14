@@ -11,6 +11,7 @@ import {
 import { runNightlyDreaming } from '../../memory/dreaming.js';
 import { createEtckeeperRollbackApproval } from '../../ops/etckeeper-rollback.js';
 import { readRequestJson, type BrainAppDeps } from '../auth-helpers.js';
+import { parseBoundedInt } from './pagination.js';
 
 export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   // --- 2.4 Ops Metrics & Audit ---
@@ -20,17 +21,13 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.get('/api/ops/audit-logs', (c) => {
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 50)));
-    const offset = Math.max(0, Number(c.req.query('offset') || 0));
+    const limit = parseBoundedInt(c.req.query('limit'), 50, 1, 200);
+    const offset = parseBoundedInt(c.req.query('offset'), 0, 0, Number.MAX_SAFE_INTEGER);
     return c.json({ ok: true, data: deps.db.listAuditLogs(limit, offset) });
   });
 
   app.get('/api/ops/tasks', (c) => {
-    const rawLimit = c.req.query('limit');
-    const parsedLimit = rawLimit !== undefined && rawLimit !== '' ? Number(rawLimit) : 30;
-    const limit = Number.isFinite(parsedLimit)
-      ? Math.min(100, Math.max(1, Math.trunc(parsedLimit)))
-      : 30;
+    const limit = parseBoundedInt(c.req.query('limit'), 30, 1, 100);
     return c.json({ ok: true, data: deps.db.listRecentTasks(limit) });
   });
 
@@ -48,7 +45,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.get('/api/ops/etckeeper/log', async (c) => {
-    const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || 15)));
+    const limit = parseBoundedInt(c.req.query('limit'), 15, 1, 50);
     try {
       const resp = await deps.hand.etckeeper({ op: 'log', limit });
       const data = resp.data as
@@ -129,7 +126,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
 
   app.get('/api/ops/pet-drafts', (c) => {
     const status = c.req.query('status') as PetDraftReviewStatus | undefined;
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 50)));
+    const limit = parseBoundedInt(c.req.query('limit'), 50, 1, 100);
     const { drafts, total, pending_total } = deps.opsPetBridge.listPetDraftsForOps(status || undefined, limit);
     return c.json({ ok: true, data: drafts, total, pending_total });
   });
@@ -202,7 +199,7 @@ export function registerOpsRoutes(app: Hono, deps: BrainAppDeps): void {
       }
       persona = parsed.data;
     }
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || 100)));
+    const limit = parseBoundedInt(c.req.query('limit'), 100, 1, 200);
     const tasks = deps.scheduledTasks.listTasks({ enabled, persona, limit });
     return c.json({ ok: true, data: tasks });
   });

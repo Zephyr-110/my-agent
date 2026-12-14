@@ -7,15 +7,22 @@ if (!hasSigningKey && signingEnv.values().any { it }) {
     throw new GradleException('Set all four Android signing variables or leave all four unset.')
 }
 
+def rawApkDownloadAuthority = (project.findProperty('apkDownloadAuthority') ?: System.getenv('APK_DOWNLOAD_AUTHORITY'))?.toString()?.trim()
+def apkDownloadAuthority = rawApkDownloadAuthority ? rawApkDownloadAuthority : 'coco.zephyr110.com'
+
 android {
     namespace = "dev.myagent.console"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId "dev.myagent.console"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 4
         versionName "1.3.0"
+        buildConfigField "String", "APK_DOWNLOAD_AUTHORITY", "\"${apkDownloadAuthority.replace('\\', '\\\\').replace('"', '\\"')}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

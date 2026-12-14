@@ -365,7 +365,15 @@ pub async fn run_server(state: Arc<HandServerState>) -> Result<(), String> {
         let listener = UnixListener::bind(sock_path)
             .map_err(|e| format!("Failed to bind UDS {}: {}", sock_path.display(), e))?;
         let perms = std::fs::Permissions::from_mode(state.config.socket_mode);
-        let _ = std::fs::set_permissions(sock_path, perms);
+        std::fs::set_permissions(sock_path, perms).map_err(|e| {
+            let _ = std::fs::remove_file(sock_path);
+            format!(
+                "Failed to set UDS permissions {:o} on {}: {}",
+                state.config.socket_mode,
+                sock_path.display(),
+                e
+            )
+        })?;
         tracing::info!("ops-hand listening on UDS {}", sock_path.display());
 
         if let Some(addr) = state.config.listen_tcp.clone() {

@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { type SocialPlatform, TriggerDailyBodySchema } from '@my-agent/shared';
 import { readRequestJson, type BrainAppDeps, type TenantAppDeps } from '../auth-helpers.js';
+import { parseBoundedInt } from './pagination.js';
 
 export function registerPetRoutes(app: Hono, deps: TenantAppDeps): void {
   app.get('/api/pet/snippets', (c) => {
@@ -18,7 +19,7 @@ export function registerSocialRoutes(app: Hono, deps: BrainAppDeps): void {
   });
 
   app.get('/api/pet/reviews', (c) => {
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 50)));
+    const limit = parseBoundedInt(c.req.query('limit'), 50, 1, 100);
     return c.json({ ok: true, data: deps.db.listPetDraftReviews(undefined, limit) });
   });
 
