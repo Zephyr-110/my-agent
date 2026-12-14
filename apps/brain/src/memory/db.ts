@@ -263,19 +263,20 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS scheduled_tasks (
-  id              TEXT PRIMARY KEY,
-  title           TEXT NOT NULL,
-  prompt          TEXT NOT NULL,
-  trigger         TEXT NOT NULL DEFAULT 'time' CHECK (trigger IN ('time', 'event')),
-  schedule_json   TEXT NOT NULL,
-  persona         TEXT NOT NULL CHECK (persona IN ('ops', 'pet')),
-  enabled         INTEGER NOT NULL DEFAULT 1,
-  next_run_at     INTEGER,
-  last_run_at     INTEGER,
-  last_status     TEXT NOT NULL DEFAULT 'never',
-  last_result_ref TEXT,
-  created_at      INTEGER NOT NULL,
-  updated_at      INTEGER NOT NULL
+  id                TEXT PRIMARY KEY,
+  title             TEXT NOT NULL,
+  prompt            TEXT NOT NULL,
+  trigger           TEXT NOT NULL DEFAULT 'time' CHECK (trigger IN ('time', 'event')),
+  schedule_json     TEXT NOT NULL,
+  persona           TEXT NOT NULL CHECK (persona IN ('ops', 'pet')),
+  target_session_id TEXT,
+  enabled           INTEGER NOT NULL DEFAULT 1,
+  next_run_at       INTEGER,
+  last_run_at       INTEGER,
+  last_status       TEXT NOT NULL DEFAULT 'never',
+  last_result_ref   TEXT,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due
@@ -297,6 +298,7 @@ export class AgentDatabase {
     this.sqlite.exec(SCHEMA_SQL);
     this.migrateTasksStatusConstraint();
     this.migrateTasksUsageColumns();
+    this.migrateScheduledTasksTargetSessionColumn();
     this.migrateMessagesAttachmentsColumn();
     this.migrateRoleRoutesVisionColumn();
     this.migrateApprovalsSuggestionColumns();
@@ -334,6 +336,15 @@ export class AgentDatabase {
     }
     if (!cols.some((c) => c.name === 'duration_ms')) {
       this.sqlite.exec('ALTER TABLE tasks ADD COLUMN duration_ms INTEGER;');
+    }
+  }
+
+  private migrateScheduledTasksTargetSessionColumn(): void {
+    const cols = this.sqlite
+      .prepare('PRAGMA table_info(scheduled_tasks)')
+      .all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'target_session_id')) {
+      this.sqlite.exec('ALTER TABLE scheduled_tasks ADD COLUMN target_session_id TEXT;');
     }
   }
 
@@ -1726,6 +1737,7 @@ export class AgentDatabase {
     trigger?: ScheduledTaskTrigger;
     schedule: ScheduledTaskSchedule;
     persona: ScheduledTaskPersona;
+    targetSessionId?: string | null;
     enabled?: boolean;
     nextRunAt: number | null;
   }): ScheduledTaskDto {
@@ -1733,12 +1745,13 @@ export class AgentDatabase {
     const now = nowMs();
     const trigger: ScheduledTaskTrigger = input.trigger ?? 'time';
     const enabled = input.enabled !== false;
+    const targetSessionId = input.targetSessionId?.trim() || null;
     this.sqlite
       .prepare(
         `INSERT INTO scheduled_tasks (
-          id, title, prompt, trigger, schedule_json, persona, enabled,
+          id, title, prompt, trigger, schedule_json, persona, target_session_id, enabled,
           next_run_at, last_run_at, last_status, last_result_ref, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'never', NULL, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'never', NULL, ?, ?)`
       )
       .run(
         id,
@@ -1747,6 +1760,7 @@ export class AgentDatabase {
         trigger,
         JSON.stringify(input.schedule),
         input.persona,
+        targetSessionId,
         enabled ? 1 : 0,
         enabled ? input.nextRunAt : null,
         now,
@@ -1757,7 +1771,12 @@ export class AgentDatabase {
 
   getScheduledTask(id: string): ScheduledTaskDto | null {
     const row = this.sqlite
-      .prepare('SELECT * FROM scheduled_tasks WHERE id = ?')
+      .prepare(
+        `SELECT st.*, s.title AS target_session_title
+         FROM scheduled_tasks st
+         LEFT JOIN sessions s ON s.id = st.target_session_id
+         WHERE st.id = ?`
+      )
       .get(id) as Record<string, unknown> | undefined;
     return row ? this.mapScheduledTaskRow(row) : null;
   }
@@ -1769,14 +1788,14 @@ export class AgentDatabase {
     const params: unknown[] = [];
 
     if (opts.enabled !== undefined) {
-      clauses.push('enabled = ?');
+      clauses.push('st.enabled = ?');
       params.push(opts.enabled ? 1 : 0);
     } else if (opts.enabledOnly) {
-      clauses.push('enabled = 1');
+      clauses.push('st.enabled = 1');
     }
 
     if (opts.persona) {
-      clauses.push('persona = ?');
+      clauses.push('st.persona = ?');
       params.push(opts.persona);
     }
 
@@ -1784,7 +1803,12 @@ export class AgentDatabase {
     const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 100)));
     const rows = this.sqlite
       .prepare(
-        `SELECT * FROM scheduled_tasks ${where} ORDER BY enabled DESC, COALESCE(next_run_at, 9223372036854775807) ASC, created_at DESC LIMIT ?`
+        `SELECT st.*, s.title AS target_session_title
+         FROM scheduled_tasks st
+         LEFT JOIN sessions s ON s.id = st.target_session_id
+         ${where}
+         ORDER BY st.enabled DESC, COALESCE(st.next_run_at, 9223372036854775807) ASC, st.created_at DESC
+         LIMIT ?`
       )
       .all(...params, limit) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapScheduledTaskRow(r));
@@ -1793,10 +1817,12 @@ export class AgentDatabase {
   listDueScheduledTasks(atMs: number, limit = 50, persona?: ScheduledTaskPersona): ScheduledTaskDto[] {
     const rows = this.sqlite
       .prepare(
-        `SELECT * FROM scheduled_tasks
-         WHERE enabled = 1 AND trigger = 'time' AND next_run_at IS NOT NULL AND next_run_at <= ?
-         ${persona ? 'AND persona = ?' : ''}
-         ORDER BY next_run_at ASC, created_at ASC
+        `SELECT st.*, s.title AS target_session_title
+         FROM scheduled_tasks st
+         LEFT JOIN sessions s ON s.id = st.target_session_id
+         WHERE st.enabled = 1 AND st.trigger = 'time' AND st.next_run_at IS NOT NULL AND st.next_run_at <= ?
+         ${persona ? 'AND st.persona = ?' : ''}
+         ORDER BY st.next_run_at ASC, st.created_at ASC
          LIMIT ?`
       )
       .all(atMs, ...(persona ? [persona] : []), limit) as Array<Record<string, unknown>>;
@@ -1810,6 +1836,7 @@ export class AgentDatabase {
       prompt?: string;
       schedule?: ScheduledTaskSchedule;
       persona?: ScheduledTaskPersona;
+      target_session_id?: string | null;
       enabled?: boolean;
       next_run_at?: number | null;
       last_run_at?: number | null;
@@ -1837,6 +1864,10 @@ export class AgentDatabase {
     if (patch.persona !== undefined) {
       fields.push('persona = ?');
       values.push(patch.persona);
+    }
+    if (patch.target_session_id !== undefined) {
+      fields.push('target_session_id = ?');
+      values.push(patch.target_session_id?.trim() || null);
     }
     if (patch.enabled !== undefined) {
       fields.push('enabled = ?');
@@ -1891,6 +1922,8 @@ export class AgentDatabase {
       trigger: (row.trigger === 'event' ? 'event' : 'time') as ScheduledTaskTrigger,
       schedule,
       persona: (row.persona === 'pet' ? 'pet' : 'ops') as ScheduledTaskPersona,
+      target_session_id: row.target_session_id ? String(row.target_session_id) : null,
+      target_session_title: row.target_session_title ? String(row.target_session_title) : null,
       enabled: Number(row.enabled) === 1,
       next_run_at:
         row.next_run_at !== null && row.next_run_at !== undefined

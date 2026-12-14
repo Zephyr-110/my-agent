@@ -78,23 +78,39 @@ export class HeartbeatScheduler {
       now,
       today: todayDateString(now),
       enqueueHeartbeatSession: (input: HeartbeatSessionEnqueueInput) => {
-        const sess = this.db.createSession({
-          kind: input.kind ?? 'heartbeat',
-          title: input.title,
-        });
+        const requestedKind = input.kind ?? 'heartbeat';
+        const expectedPersona: 'ops' | 'pet' = requestedKind === 'pet' ? 'pet' : 'ops';
+        const existingTarget = input.targetSessionId
+          ? this.db.getSession(input.targetSessionId)
+          : null;
+        const canReuseTarget =
+          existingTarget !== null &&
+          (expectedPersona === 'pet'
+            ? existingTarget.kind === 'pet'
+            : existingTarget.kind === 'main' || existingTarget.kind === 'heartbeat');
+
+        const sess = canReuseTarget
+          ? existingTarget
+          : this.db.createSession({
+              kind: requestedKind,
+              title: input.title,
+            });
         const enq = this.runtime.enqueueUserMessage({
           sessionId: sess.id,
           content: input.content,
           maxStepsOverride: input.maxSteps,
           deferExecution: input.deferExecution,
+          skipContinueShortcut: true,
         });
         return {
           sessionId: sess.id,
           messageId: enq.messageId,
           taskId: enq.taskId,
+          createdNewSession: !canReuseTarget,
         };
       },
       executeSessionTask: (taskId: string) => this.runtime.executeTask(taskId),
+      waitForSessionIdle: (sessionId: string) => this.runtime.waitForSessionIdle(sessionId),
     };
   }
 

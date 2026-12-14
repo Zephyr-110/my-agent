@@ -60,7 +60,10 @@ export function createPetRuntime(
       db, llm, notify, quota, scheduledTaskMaxSteps: config.scheduledTaskMaxSteps, petOnly: true,
     });
     const runtime = new RuntimeEngine(db, vault, llm, disabledHand, approvals, notify, wsHub, {
-      mainMaxSteps: config.mainMaxSteps, uploads, petOnly: true,
+      mainMaxSteps: config.mainMaxSteps,
+      softLimitAutoContinuations: config.softLimitAutoContinuations,
+      uploads,
+      petOnly: true,
     });
     runtime.registerTools([
       ...createBaseTools({ db, vault, llm, privatePet: true }).filter(

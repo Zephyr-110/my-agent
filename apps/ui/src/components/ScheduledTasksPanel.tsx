@@ -1,8 +1,9 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   Clock,
   Loader2,
+  MessageSquare,
   Pencil,
   Plus,
   PowerOff,
@@ -18,6 +19,7 @@ import type {
   ScheduledTaskLastStatus,
   ScheduledTaskPersona,
   ScheduledTaskSchedule,
+  SessionDto,
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { formatDateTime24 } from '../lib/formatDisplay';
@@ -41,7 +43,17 @@ interface FormState {
   delay_minutes: string;
   run_at_local: string;
   persona: ScheduledTaskPersona;
+  target_session_id: string;
   enabled: boolean;
+}
+
+function isSessionCompatibleWithPersona(
+  session: Pick<SessionDto, 'kind'>,
+  persona: ScheduledTaskPersona
+): boolean {
+  return persona === 'pet'
+    ? session.kind === 'pet'
+    : session.kind === 'main' || session.kind === 'heartbeat';
 }
 
 function pad2(n: number): string {
@@ -66,6 +78,7 @@ function defaultFormState(mode: 'ops' | 'pet'): FormState {
     delay_minutes: '30',
     run_at_local: toLocalDateTimeInput(Date.now() + 30 * 60_000),
     persona: mode === 'ops' ? 'ops' : 'pet',
+    target_session_id: '',
     enabled: true,
   };
 }
@@ -86,6 +99,7 @@ function formStateFromTask(task: ScheduledTaskDto): FormState {
         ? toLocalDateTimeInput(s.run_at)
         : toLocalDateTimeInput(Date.now() + 30 * 60_000),
     persona: task.persona,
+    target_session_id: task.target_session_id ?? '',
     enabled: task.enabled,
   };
 }
@@ -147,7 +161,8 @@ function describeLastStatus(status: ScheduledTaskLastStatus): { label: string; c
 
 function buildPayload(
   form: FormState,
-  mode: 'ops' | 'pet'
+  mode: 'ops' | 'pet',
+  preserveDeletedTargetId: string | null
 ): { error: string } | { payload: PetScheduledTaskCreate | OpsScheduledTaskCreate } {
   const title = form.title.trim();
   const prompt = form.prompt.trim();
@@ -156,11 +171,15 @@ function buildPayload(
   if (!prompt) return { error: '请填写执行提示词' };
   if (prompt.length > 4000) return { error: '执行提示词不能超过 4000 个字符' };
 
+  const trimmedTarget = form.target_session_id.trim();
+  const omitTarget = Boolean(preserveDeletedTargetId && trimmedTarget === preserveDeletedTargetId);
+
   const base: PetScheduledTaskCreate = {
     title,
     prompt,
     schedule_kind: form.schedule_kind,
     enabled: form.enabled,
+    ...(omitTarget ? {} : { target_session_id: trimmedTarget ? trimmedTarget : null }),
   };
 
   if (form.schedule_kind === 'daily_at') {
@@ -208,22 +227,44 @@ function buildPayload(
 export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPanelProps) {
   const isOps = mode === 'ops';
   const [tasks, setTasks] = useState<ScheduledTaskDto[]>([]);
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingOriginalTargetId, setEditingOriginalTargetId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => defaultFormState(mode));
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
+  const sessionTitleById = useMemo(
+    () => new Map(sessions.map((s) => [s.id, s.title])),
+    [sessions]
+  );
+
+  const activeFormPersona: ScheduledTaskPersona = isOps ? form.persona : 'pet';
+  const eligibleSessions = useMemo(
+    () => sessions.filter((s) => isSessionCompatibleWithPersona(s, activeFormPersona)),
+    [sessions, activeFormPersona]
+  );
+  const deletedEditingTargetId =
+    editingOriginalTargetId &&
+    !eligibleSessions.some((s) => s.id === editingOriginalTargetId)
+      ? editingOriginalTargetId
+      : null;
+
   const refreshTasks = useCallback(async () => {
     setRefreshing(true);
     setError('');
     try {
-      const list = isOps ? await api.listOpsScheduledTasks() : await api.listPetScheduledTasks();
+      const [list, sessionList] = await Promise.all([
+        isOps ? api.listOpsScheduledTasks() : api.listPetScheduledTasks(),
+        api.listSessions().catch(() => [] as SessionDto[]),
+      ]);
       setTasks(list);
+      setSessions(sessionList);
     } catch (err) {
       setError(err instanceof Error ? err.message : '定时任务加载失败');
     } finally {
@@ -237,9 +278,13 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
     let cancelled = false;
     const fetchInitial = async () => {
       try {
-        const list = isOps ? await api.listOpsScheduledTasks() : await api.listPetScheduledTasks();
+        const [list, sessionList] = await Promise.all([
+          isOps ? api.listOpsScheduledTasks() : api.listPetScheduledTasks(),
+          api.listSessions().catch(() => [] as SessionDto[]),
+        ]);
         if (!cancelled) {
           setTasks(list);
+          setSessions(sessionList);
           setError('');
         }
       } catch (err) {
@@ -258,6 +303,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
 
   const openCreateForm = () => {
     setEditingId(null);
+    setEditingOriginalTargetId(null);
     setForm(defaultFormState(mode));
     setFormError('');
     setFormOpen(true);
@@ -265,6 +311,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
 
   const openEditForm = (task: ScheduledTaskDto) => {
     setEditingId(task.id);
+    setEditingOriginalTargetId(task.target_session_id ?? null);
     setForm(formStateFromTask(task));
     setFormError('');
     setFormOpen(true);
@@ -273,13 +320,14 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
   const closeForm = () => {
     setFormOpen(false);
     setEditingId(null);
+    setEditingOriginalTargetId(null);
     setFormError('');
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
-    const built = buildPayload(form, mode);
+    const built = buildPayload(form, mode, deletedEditingTargetId);
     if ('error' in built) {
       setFormError(built.error);
       return;
@@ -447,9 +495,19 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                 <select
                   id="sched-persona-ops"
                   value={form.persona}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, persona: e.target.value as ScheduledTaskPersona }))
-                  }
+                  onChange={(e) => {
+                    const nextPersona = e.target.value as ScheduledTaskPersona;
+                    setForm((prev) => {
+                      const currentTarget = sessions.find((s) => s.id === prev.target_session_id);
+                      const keepTarget =
+                        currentTarget && isSessionCompatibleWithPersona(currentTarget, nextPersona);
+                      return {
+                        ...prev,
+                        persona: nextPersona,
+                        target_session_id: keepTarget ? prev.target_session_id : '',
+                      };
+                    });
+                  }}
                   className={inputClass}
                 >
                   <option value="ops">酷酷（ops 运维）</option>
@@ -457,6 +515,35 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                 </select>
               </div>
             )}
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor={`sched-target-session-${mode}`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
+                目标会话
+              </label>
+              <select
+                id={`sched-target-session-${mode}`}
+                value={form.target_session_id}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, target_session_id: e.target.value }))
+                }
+                className={inputClass}
+              >
+                <option value="">每次执行新建会话（[定时任务]）</option>
+                {deletedEditingTargetId && (
+                  <option value={deletedEditingTargetId}>
+                    原会话已删除（保持则执行时自动新建）
+                  </option>
+                )}
+                {eligibleSessions.map((sess) => (
+                  <option key={sess.id} value={sess.id}>
+                    {sess.title}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div>
@@ -751,6 +838,17 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                   <span className="inline-flex items-center gap-1">
                     <Clock className="h-3 w-3 text-[var(--text-muted)] shrink-0" />
                     <span>规则：{describeSchedule(task.schedule)}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 max-w-[260px]">
+                    <MessageSquare className="h-3 w-3 text-[var(--text-muted)] shrink-0" />
+                    <span className="truncate">
+                      目标会话：
+                      {!task.target_session_id
+                        ? '每次新建会话'
+                        : task.target_session_title ??
+                          sessionTitleById.get(task.target_session_id) ??
+                          '原会话已删除（执行时新建）'}
+                    </span>
                   </span>
                   <span>
                     下次运行：

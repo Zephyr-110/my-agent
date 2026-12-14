@@ -278,6 +278,7 @@ export const PetScheduledTaskCreateSchema = z.strictObject({
   run_at: z.union([z.string().max(64), z.number().int()]).optional(),
   delay_minutes: z.number().positive().max(525_600).optional(),
   enabled: z.boolean().optional(),
+  target_session_id: z.string().trim().min(1).max(120).nullable().optional(),
 });
 export type PetScheduledTaskCreate = z.infer<typeof PetScheduledTaskCreateSchema>;
 
@@ -299,6 +300,8 @@ export const ScheduledTaskDtoSchema = z.object({
   trigger: ScheduledTaskTriggerSchema.default('time'),
   schedule: ScheduledTaskScheduleSchema,
   persona: ScheduledTaskPersonaSchema,
+  target_session_id: z.string().nullable().default(null),
+  target_session_title: z.string().nullable().optional(),
   enabled: z.boolean(),
   next_run_at: z.number().nullable(),
   last_run_at: z.number().nullable(),

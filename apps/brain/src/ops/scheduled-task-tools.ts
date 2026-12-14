@@ -77,14 +77,25 @@ export function createScheduledTaskTools(deps: {
             .max(525_600)
             .optional()
             .describe('Minutes from now when schedule_kind="once" (e.g. 2 for 2 minutes later)'),
+          target_session_id: z
+            .string()
+            .trim()
+            .min(1)
+            .max(120)
+            .optional()
+            .describe(
+              lockedPet
+                ? 'Optional delivery session ID. Omit to deliver back into the current pet session by default; pass another pet session ID (e.g. "sess_...") to deliver there; pass "new" to create a fresh "[定时任务]" session on each run.'
+                : 'Optional delivery session ID. Omit to deliver back into the current session by default (when matching persona); pass an existing same-persona session ID (e.g. "sess_...") to deliver there; pass "new" to explicitly create a fresh "[定时任务]" session on each run.'
+            ),
           enabled: z.boolean().default(true).optional().describe('Whether task starts enabled'),
         };
         return tool({
           description: lockedPet
             ? 'Create a scheduled prompt task (supports daily_at, every_n_hours, or once via run_at/delay_minutes). ' +
-              'When due, executes the prompt in a fresh pet session.'
+              'By default delivers and executes in the current pet session; set target_session_id to another pet session ID to deliver there, or set target_session_id="new" to create a fresh session on each run.'
             : 'Create a scheduled prompt task (supports daily_at, every_n_hours, or once via run_at/delay_minutes). ' +
-              'When due, executes the prompt in a fresh session for the chosen persona (ops or pet) and pushes the result summary via ntfy.',
+              'By default delivers and executes in the current session (when matching persona); set target_session_id to another same-persona session ID to deliver there, or set target_session_id="new" to create a fresh session on each run. Pushes the result summary via ntfy.',
           inputSchema: lockedPet
             ? z.object(baseFields)
             : z.object({
@@ -95,8 +106,22 @@ export function createScheduledTaskTools(deps: {
               }),
         });
       },
-      execute: async (input, { isPetMode }) => {
+      execute: async (input, { task, isPetMode }) => {
         const lockedPet = Boolean(deps.petOnly || isPetMode);
+        const persona: 'ops' | 'pet' = lockedPet
+          ? 'pet'
+          : ((input.persona as 'ops' | 'pet' | undefined) ?? 'ops');
+        const rawTarget =
+          typeof input.target_session_id === 'string' ? input.target_session_id.trim() : undefined;
+        let targetSessionId: string | null;
+        if (rawTarget === 'new') {
+          targetSessionId = null;
+        } else if (rawTarget && rawTarget.length > 0) {
+          targetSessionId = rawTarget;
+        } else {
+          targetSessionId = deps.scheduledTasks.resolveDefaultTargetSessionId(task.session_id, persona);
+        }
+
         const created = deps.scheduledTasks.createTask({
           title: String(input.title ?? ''),
           prompt: String(input.prompt ?? ''),
@@ -110,7 +135,8 @@ export function createScheduledTaskTools(deps: {
               : undefined,
           delay_minutes:
             typeof input.delay_minutes === 'number' ? input.delay_minutes : undefined,
-          persona: lockedPet ? 'pet' : ((input.persona as 'ops' | 'pet' | undefined) ?? 'ops'),
+          persona,
+          target_session_id: targetSessionId,
           enabled: input.enabled !== false,
         });
         return {
@@ -168,11 +194,21 @@ export function createScheduledTaskTools(deps: {
           hours: z.number().int().min(1).max(168).optional(),
           run_at: z.union([z.string(), z.number()]).optional(),
           delay_minutes: z.number().positive().max(525_600).optional(),
+          target_session_id: z
+            .string()
+            .trim()
+            .min(1)
+            .max(120)
+            .nullable()
+            .optional()
+            .describe(
+              'Optional target session ID to deliver into, or "new"/null to create a fresh session on each run.'
+            ),
         };
         return tool({
           description: lockedPet
-            ? 'Update title, prompt, schedule, or enabled state of an existing scheduled task.'
-            : 'Update title, prompt, persona, schedule, or enabled state of an existing scheduled task.',
+            ? 'Update title, prompt, schedule, target_session_id, or enabled state of an existing scheduled task.'
+            : 'Update title, prompt, persona, target_session_id, schedule, or enabled state of an existing scheduled task.',
           inputSchema: lockedPet
             ? z.object(baseFields)
             : z.object({
@@ -187,10 +223,17 @@ export function createScheduledTaskTools(deps: {
         if (lockedPet) {
           assertPetTaskTarget(id);
         }
+        let targetSessionPatch: string | null | undefined;
+        if (input.target_session_id === null || input.target_session_id === 'new') {
+          targetSessionPatch = null;
+        } else if (typeof input.target_session_id === 'string') {
+          targetSessionPatch = input.target_session_id.trim();
+        }
         const updated = deps.scheduledTasks.updateTask(id, {
           title: typeof input.title === 'string' ? input.title : undefined,
           prompt: typeof input.prompt === 'string' ? input.prompt : undefined,
           persona: lockedPet ? undefined : (input.persona as 'ops' | 'pet' | undefined),
+          target_session_id: targetSessionPatch,
           enabled: typeof input.enabled === 'boolean' ? input.enabled : undefined,
           schedule_kind: input.schedule_kind as 'daily_at' | 'every_n_hours' | 'once' | undefined,
           hour: typeof input.hour === 'number' ? input.hour : undefined,

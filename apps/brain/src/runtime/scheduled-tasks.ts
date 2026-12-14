@@ -3,6 +3,7 @@ import type {
   ScheduledTaskLastStatus,
   ScheduledTaskPersona,
   ScheduledTaskSchedule,
+  SessionKind,
 } from '@my-agent/shared';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
@@ -10,8 +11,23 @@ import type { AgentDatabase } from '../memory/db.js';
 import type { TokenQuota } from '../tenants/quota.js';
 import type { ScheduledJobContext } from './scheduler.js';
 
-export const DEFAULT_SCHEDULED_TASK_MAX_STEPS = 8;
+export const DEFAULT_SCHEDULED_TASK_MAX_STEPS = 30;
 export const SCHEDULED_TASKS_TICK_INTERVAL_MS = 60_000;
+
+/**
+ * Enforces strict persona isolation for scheduled task delivery targets:
+ * - `pet` scheduled tasks may only target `pet` sessions.
+ * - `ops` scheduled tasks may only target `main` or `heartbeat` sessions (never `pet` or `subagent`).
+ */
+export function isSessionCompatibleWithPersona(
+  sessionKind: SessionKind,
+  persona: ScheduledTaskPersona
+): boolean {
+  if (persona === 'pet') {
+    return sessionKind === 'pet';
+  }
+  return sessionKind === 'main' || sessionKind === 'heartbeat';
+}
 
 /**
  * Computes the first `next_run_at` timestamp (epoch ms) for a newly created or re-enabled task.
@@ -148,11 +164,46 @@ export class ScheduledTaskRunner {
     return this.activeScheduledTaskId;
   }
 
+  resolveDefaultTargetSessionId(
+    sessionId: string | null | undefined,
+    persona: ScheduledTaskPersona
+  ): string | null {
+    const id = sessionId?.trim();
+    if (!id) return null;
+    const sess = this.deps.db.getSession(id);
+    if (!sess) return null;
+    return isSessionCompatibleWithPersona(sess.kind, persona) ? sess.id : null;
+  }
+
+  private validateTargetSession(
+    targetSessionId: string | null | undefined,
+    persona: ScheduledTaskPersona
+  ): string | null {
+    if (targetSessionId === undefined || targetSessionId === null) {
+      return null;
+    }
+    const id = targetSessionId.trim();
+    if (!id) return null;
+    const sess = this.deps.db.getSession(id);
+    if (!sess) {
+      throw new Error(`目标会话 "${id}" 不存在。`);
+    }
+    if (!isSessionCompatibleWithPersona(sess.kind, persona)) {
+      throw new Error(
+        persona === 'pet'
+          ? `跨人格目标会话被拒绝：pet 定时任务只能回 pet 会话，无法指定 ${sess.kind} 会话 "${id}"。`
+          : `跨人格目标会话被拒绝：ops 定时任务只能回 ops 会话，无法指定 ${sess.kind} 会话 "${id}"。`
+      );
+    }
+    return sess.id;
+  }
+
   createTask(
     input: {
       title: string;
       prompt: string;
       persona?: ScheduledTaskPersona;
+      target_session_id?: string | null;
       enabled?: boolean;
     } & ScheduleInputSpec,
     nowMs: number = Date.now()
@@ -163,6 +214,7 @@ export class ScheduledTaskRunner {
     if (!prompt) throw new Error('定时任务提示词 prompt 不能为空。');
 
     const persona: ScheduledTaskPersona = this.deps.petOnly ? 'pet' : input.persona ?? 'ops';
+    const targetSessionId = this.validateTargetSession(input.target_session_id, persona);
     const enabled = input.enabled !== false;
     const schedule = parseScheduleSpec(input, nowMs);
     const nextRunAt = enabled ? computeInitialNextRunAt(schedule, nowMs) : null;
@@ -173,6 +225,7 @@ export class ScheduledTaskRunner {
       trigger: 'time',
       schedule,
       persona,
+      targetSessionId,
       enabled,
       nextRunAt,
     });
@@ -184,6 +237,7 @@ export class ScheduledTaskRunner {
       title?: string;
       prompt?: string;
       persona?: ScheduledTaskPersona;
+      target_session_id?: string | null;
       enabled?: boolean;
     } & Partial<ScheduleInputSpec>,
     nowMs: number = Date.now()
@@ -191,6 +245,24 @@ export class ScheduledTaskRunner {
     const existing = this.deps.db.getScheduledTask(id);
     if (!existing || (this.deps.petOnly && existing.persona !== 'pet')) {
       throw new Error(`定时任务 "${id}" 不存在。`);
+    }
+
+    const nextPersona: ScheduledTaskPersona =
+      !this.deps.petOnly && patch.persona !== undefined ? patch.persona : existing.persona;
+
+    let validatedTarget: string | null | undefined;
+    if (patch.target_session_id !== undefined) {
+      validatedTarget = this.validateTargetSession(patch.target_session_id, nextPersona);
+    } else if (nextPersona !== existing.persona && existing.target_session_id) {
+      // Prevent changing persona while leaving an incompatible target_session_id attached
+      const existingSess = this.deps.db.getSession(existing.target_session_id);
+      if (existingSess && !isSessionCompatibleWithPersona(existingSess.kind, nextPersona)) {
+        throw new Error(
+          nextPersona === 'pet'
+            ? `跨人格目标会话被拒绝：切换为 pet 人格时，请同步更换或清空原 ${existingSess.kind} 目标会话 "${existingSess.id}"。`
+            : `跨人格目标会话被拒绝：切换为 ops 人格时，请同步更换或清空原 ${existingSess.kind} 目标会话 "${existingSess.id}"。`
+        );
+      }
     }
 
     let nextSchedule = existing.schedule;
@@ -212,6 +284,7 @@ export class ScheduledTaskRunner {
       ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
       ...(patch.prompt !== undefined ? { prompt: patch.prompt.trim() } : {}),
       ...(!this.deps.petOnly && patch.persona !== undefined ? { persona: patch.persona } : {}),
+      ...(validatedTarget !== undefined ? { target_session_id: validatedTarget } : {}),
       ...(scheduleChanged ? { schedule: nextSchedule } : {}),
       enabled: nextEnabled,
       next_run_at: nextRunAt,
@@ -268,12 +341,19 @@ export class ScheduledTaskRunner {
     }
   }
 
-  private isPersonaRoleReady(persona: ScheduledTaskPersona, prompt: string): boolean {
+  private isPersonaRoleReady(
+    persona: ScheduledTaskPersona,
+    prompt: string,
+    sessionKind?: SessionKind
+  ): boolean {
     if (persona === 'ops' && prompt.trim().startsWith('/shell ')) {
       return true;
     }
     if (persona === 'pet') {
       return this.deps.llm.hasConfiguredRole('pet_social');
+    }
+    if (sessionKind === 'main') {
+      return this.deps.llm.hasConfiguredRole('main_ops');
     }
     return (
       this.deps.llm.hasConfiguredRole('fast_worker') ||
@@ -310,21 +390,38 @@ export class ScheduledTaskRunner {
       enabled: nextEnabled,
     });
 
+    // If targeting an existing same-persona session, wait for any in-flight task in that session
+    // to finish before inserting the prompt so messages stay strictly ordered and never interleave.
+    const rawTargetId = scheduled.target_session_id?.trim() || null;
+    if (rawTargetId && ctx.waitForSessionIdle) {
+      const targetSession = this.deps.db.getSession(rawTargetId);
+      if (targetSession && isSessionCompatibleWithPersona(targetSession.kind, scheduled.persona)) {
+        await ctx.waitForSessionIdle(targetSession.id);
+      }
+    }
+
     const sessionKind = scheduled.persona === 'pet' ? 'pet' : 'heartbeat';
     const sessionTitle = `[定时任务] ${scheduled.title} (${ctx.today})`;
     const enq = ctx.enqueueHeartbeatSession({
       title: sessionTitle,
       content: scheduled.prompt,
       kind: sessionKind,
+      targetSessionId: rawTargetId,
       maxSteps: this.maxSteps,
       deferExecution: true,
     });
+    const resolvedSessionKind = this.deps.db.getSession(enq.sessionId)?.kind ?? sessionKind;
 
     const resultRef = `session:${enq.sessionId}:task:${enq.taskId}`;
 
     // Verify target LLM role readiness so unconfigured models fail loudly instead of returning setup guidance as "completed"
-    if (!this.isPersonaRoleReady(scheduled.persona, scheduled.prompt)) {
-      const targetRole = scheduled.persona === 'pet' ? 'pet_social' : 'fast_worker / main_ops';
+    if (!this.isPersonaRoleReady(scheduled.persona, scheduled.prompt, resolvedSessionKind)) {
+      const targetRole =
+        scheduled.persona === 'pet'
+          ? 'pet_social'
+          : resolvedSessionKind === 'main'
+            ? 'main_ops'
+            : 'fast_worker / main_ops';
       const errMsg = `定时任务「${scheduled.title}」执行失败：未配置人格「${scheduled.persona}」所需的模型路由（${targetRole}）。`;
       this.deps.db.updateTask(enq.taskId, {
         status: 'FAILED',
@@ -335,7 +432,9 @@ export class ScheduledTaskRunner {
         role: 'assistant',
         content: errMsg,
       });
-      this.deps.db.updateSessionSummary(enq.sessionId, errMsg);
+      if (enq.createdNewSession) {
+        this.deps.db.updateSessionSummary(enq.sessionId, errMsg);
+      }
       this.deps.db.updateScheduledTask(scheduled.id, {
         last_status: 'failed',
         last_result_ref: resultRef,
@@ -358,8 +457,10 @@ export class ScheduledTaskRunner {
     }
 
     const finishedTask = this.deps.db.getTask(enq.taskId);
-    const messages = this.deps.db.listMessages(enq.sessionId, 20);
-    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+    const messages = this.deps.db.listMessages(enq.sessionId, 30);
+    const enqIdx = messages.findIndex((m) => m.id === enq.messageId);
+    const turnMessages = enqIdx >= 0 ? messages.slice(enqIdx + 1) : messages;
+    const lastAssistantMsg = [...turnMessages].reverse().find((m) => m.role === 'assistant');
 
     let finalStatus: ScheduledTaskLastStatus;
     if (uncaughtError) {
@@ -383,7 +484,8 @@ export class ScheduledTaskRunner {
       (finalStatus === 'completed' ? '定时任务已完成。' : '定时任务执行失败。');
     const summary = rawSummary.slice(0, 500);
 
-    // Ensure a visible result/failure summary exists in the session messages and session.summary
+    // Ensure a visible result/failure summary exists in the session messages.
+    // Only overwrite session.summary for newly created `[定时任务]` sessions (preserve existing L2 summaries).
     if (!lastAssistantMsg) {
       this.deps.db.addMessage({
         sessionId: enq.sessionId,
@@ -391,10 +493,12 @@ export class ScheduledTaskRunner {
         content: finalStatus === 'failed' ? `定时任务执行失败：${summary}` : summary,
       });
     }
-    this.deps.db.updateSessionSummary(
-      enq.sessionId,
-      `[定时任务:${scheduled.id} status=${finalStatus}] ${summary}`
-    );
+    if (enq.createdNewSession) {
+      this.deps.db.updateSessionSummary(
+        enq.sessionId,
+        `[定时任务:${scheduled.id} status=${finalStatus}] ${summary}`
+      );
+    }
 
     this.deps.db.updateScheduledTask(scheduled.id, {
       last_status: finalStatus,

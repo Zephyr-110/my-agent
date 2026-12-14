@@ -855,7 +855,7 @@ describe('@my-agent/brain core architecture', () => {
     });
     await new Promise((r) => setTimeout(r, 80));
     expect(ctx.db.getTask(echoEnq.taskId)?.status).toBe('COMPLETED');
-    expect(ctx.db.getTask(echoEnq.taskId)?.max_steps).toBe(30);
+    expect(ctx.db.getTask(echoEnq.taskId)?.max_steps).toBe(60);
     expect(seenOutputs).toEqual([
       'executed: echo 1',
       'executed: echo 2',

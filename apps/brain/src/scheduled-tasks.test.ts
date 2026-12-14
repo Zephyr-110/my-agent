@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ScheduledTaskDto } from '@my-agent/shared';
 import type { NtfyNotification } from './adapters/notify.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
+import { AgentDatabase } from './memory/db.js';
 import {
   DEFAULT_SCHEDULED_TASK_MAX_STEPS,
   computeInitialNextRunAt,
@@ -585,5 +587,313 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
         })
       ).status
     ).toBe(404);
+  });
+
+  it('delivers scheduled tasks to target session by default or explicit override, falls back if deleted, enforces persona isolation, migrates legacy DBs, and serializes same-session execution', async () => {
+    const { ctx, cleanup } = createTempBrain();
+    cleanups.push(cleanup);
+
+    ctx.notify.send = async () => true;
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      const lastMsg = input.messages[input.messages.length - 1];
+      const text = typeof lastMsg?.content === 'string' ? lastMsg.content : '';
+      return {
+        text: `已执行：${text}`,
+        toolCalls: [],
+        providerId: 'mock',
+        modelId: 'mock-model',
+      };
+    };
+
+    // Preserve pre-existing L2 session summary on sess_main to ensure target delivery never overwrites it
+    ctx.db.updateSessionSummary('sess_main', '主会话既有 L2 摘要');
+
+    const opsTaskRec = ctx.db.createTask({
+      sessionId: 'sess_main',
+      mode: 'ops',
+      goal: 'create schedule from main',
+      maxSteps: 10,
+      status: 'PENDING',
+    });
+    const petTaskRec = ctx.db.createTask({
+      sessionId: 'sess_pet',
+      mode: 'pet_social',
+      goal: 'create schedule from pet',
+      maxSteps: 10,
+      status: 'PENDING',
+    });
+    const runtimeAny = ctx.runtime as unknown as {
+      buildToolsForTask: (
+        task: typeof opsTaskRec,
+        isPetMode: boolean
+      ) => {
+        executors: Record<string, (input: Record<string, unknown>, id: string) => Promise<unknown>>;
+      };
+    };
+    const opsTools = runtimeAny.buildToolsForTask(opsTaskRec, false).executors;
+    const petTools = runtimeAny.buildToolsForTask(petTaskRec, true).executors;
+
+    const baseMs = new Date(2026, 11, 14, 10, 0, 0, 0).getTime();
+
+    // 1. Default target = dispatching session (ops -> sess_main, pet -> sess_pet)
+    const defaultOpsRes = (await opsTools.create_scheduled_task!(
+      {
+        title: '默认回派活会话',
+        prompt: '汇报主会话巡检',
+        schedule_kind: 'once',
+        run_at: baseMs + 10_000,
+      },
+      'tc_def_ops'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(defaultOpsRes.task.target_session_id).toBe('sess_main');
+    expect(defaultOpsRes.task.target_session_title).toBe(ctx.db.getSession('sess_main')?.title);
+
+    const sessionsBefore = ctx.db.listSessions().length;
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 10_000))).toBe(true);
+    expect(ctx.db.listSessions().length).toBe(sessionsBefore); // No new session created
+    const afterDefaultOps = ctx.db.getScheduledTask(defaultOpsRes.task.id)!;
+    expect(afterDefaultOps.last_status).toBe('completed');
+    expect(afterDefaultOps.last_result_ref).toMatch(/^session:sess_main:task:tsk_/);
+    const mainMsgs = ctx.db.listMessages('sess_main', 10);
+    expect(mainMsgs.some((m) => m.role === 'user' && m.content === '汇报主会话巡检')).toBe(true);
+    expect(mainMsgs.some((m) => m.role === 'assistant' && m.content.includes('已执行：汇报主会话巡检'))).toBe(true);
+    expect(ctx.db.getSession('sess_main')?.summary).toBe('主会话既有 L2 摘要');
+
+    const defaultPetRes = (await petTools.create_scheduled_task!(
+      {
+        title: '宠物默认回派活会话',
+        prompt: '提醒喝温水',
+        schedule_kind: 'once',
+        run_at: baseMs + 20_000,
+      },
+      'tc_def_pet'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(defaultPetRes.task.target_session_id).toBe('sess_pet');
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 20_000))).toBe(true);
+    expect(ctx.db.getScheduledTask(defaultPetRes.task.id)?.last_result_ref).toMatch(/^session:sess_pet:task:tsk_/);
+
+    // 2. Explicit target = another same-persona session, and explicit "new" creates a fresh session
+    const secondOpsSession = ctx.db.createSession({ kind: 'main', title: '巡检专用会话' });
+    const targetedRes = (await opsTools.create_scheduled_task!(
+      {
+        title: '指定专用会话',
+        prompt: '投递到巡检专用会话',
+        schedule_kind: 'once',
+        run_at: baseMs + 30_000,
+        target_session_id: secondOpsSession.id,
+      },
+      'tc_target_other'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(targetedRes.task.target_session_id).toBe(secondOpsSession.id);
+    expect(targetedRes.task.target_session_title).toBe('巡检专用会话');
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 30_000))).toBe(true);
+    expect(ctx.db.getScheduledTask(targetedRes.task.id)?.last_result_ref).toMatch(
+      new RegExp(`^session:${secondOpsSession.id}:task:tsk_`)
+    );
+    expect(
+      ctx.db
+        .listMessages(secondOpsSession.id, 10)
+        .some((m) => m.role === 'assistant' && m.content.includes('投递到巡检专用会话'))
+    ).toBe(true);
+
+    const explicitNewRes = (await opsTools.create_scheduled_task!(
+      {
+        title: '显式新建会话',
+        prompt: '每次开新窗口',
+        schedule_kind: 'once',
+        run_at: baseMs + 40_000,
+        target_session_id: 'new',
+      },
+      'tc_explicit_new'
+    )) as { ok: boolean; task: ScheduledTaskDto };
+    expect(explicitNewRes.task.target_session_id).toBeNull();
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 40_000))).toBe(true);
+    const newSessId = ctx.db.getScheduledTask(explicitNewRes.task.id)!.last_result_ref!.split(':')[1]!;
+    expect(newSessId).not.toBe('sess_main');
+    expect(ctx.db.getSession(newSessId)?.title).toContain('[定时任务] 显式新建会话');
+
+    // 3. Deleting the target session before execution falls back cleanly to a fresh `[定时任务]` session
+    const disposableSess = ctx.db.createSession({ kind: 'main', title: '即将被删除的会话' });
+    const fallbackTask = ctx.scheduledTasks.createTask(
+      {
+        title: '目标被删自动兜底',
+        prompt: '目标删了也要稳稳执行',
+        schedule_kind: 'once',
+        run_at: baseMs + 50_000,
+        persona: 'ops',
+        target_session_id: disposableSess.id,
+      },
+      baseMs
+    );
+    ctx.db.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(disposableSess.id);
+    expect(ctx.db.getSession(disposableSess.id)).toBeNull();
+    expect(ctx.db.getScheduledTask(fallbackTask.id)?.target_session_title).toBeNull();
+
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 50_000))).toBe(true);
+    const afterFallback = ctx.db.getScheduledTask(fallbackTask.id)!;
+    expect(afterFallback.last_status).toBe('completed');
+    const fallbackSessId = afterFallback.last_result_ref!.split(':')[1]!;
+    expect(fallbackSessId).not.toBe(disposableSess.id);
+    expect(ctx.db.getSession(fallbackSessId)?.kind).toBe('heartbeat');
+    expect(ctx.db.getSession(fallbackSessId)?.title).toContain('[定时任务] 目标被删自动兜底');
+
+    // 4. Cross-persona target session is strictly rejected across service, tools, and REST API
+    await expect(
+      opsTools.create_scheduled_task!(
+        {
+          title: 'ops 越权指 pet',
+          prompt: 'bad',
+          schedule_kind: 'once',
+          delay_minutes: 5,
+          persona: 'ops',
+          target_session_id: 'sess_pet',
+        },
+        'tc_cross_1'
+      )
+    ).rejects.toThrow(/跨人格|ops/);
+
+    await expect(
+      petTools.create_scheduled_task!(
+        {
+          title: 'pet 越权指 ops',
+          prompt: 'bad',
+          schedule_kind: 'once',
+          delay_minutes: 5,
+          target_session_id: 'sess_main',
+        },
+        'tc_cross_2'
+      )
+    ).rejects.toThrow(/跨人格|pet/);
+
+    expect(() =>
+      ctx.scheduledTasks.updateTask(defaultOpsRes.task.id, { persona: 'pet' })
+    ).toThrow(/跨人格/);
+
+    const authHeaders = {
+      Authorization: 'Bearer sched-master-token',
+      'Content-Type': 'application/json',
+    };
+    const crossApiRes = await ctx.app.request('/api/ops/scheduled-tasks', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: 'API 跨人格',
+        prompt: 'x',
+        schedule_kind: 'once',
+        delay_minutes: 5,
+        persona: 'ops',
+        target_session_id: 'sess_pet',
+      }),
+    });
+    expect(crossApiRes.status).toBe(400);
+
+    // 5. Same-session queueing: scheduled task waits behind an active task in the same session
+    let activeInSession = 0;
+    let maxConcurrentInSession = 0;
+    let releaseFirst!: () => void;
+    const firstTurnEntered = new Promise<void>((resolve) => {
+      ctx.llm.streamSingleStep = async (_role, input) => {
+        activeInSession += 1;
+        maxConcurrentInSession = Math.max(maxConcurrentInSession, activeInSession);
+        const lastMsg = input.messages[input.messages.length - 1];
+        const text = typeof lastMsg?.content === 'string' ? lastMsg.content : '';
+        if (text === '用户正在跑的长请求') {
+          resolve();
+          await new Promise<void>((done) => {
+            releaseFirst = done;
+          });
+        }
+        activeInSession -= 1;
+        return {
+          text: `回复：${text}`,
+          toolCalls: [],
+          providerId: 'mock',
+          modelId: 'mock-model',
+        };
+      };
+    });
+
+    const queueSess = ctx.db.createSession({ kind: 'main', title: '串行排队验证会话' });
+    const userEnq = ctx.runtime.enqueueUserMessage({
+      sessionId: queueSess.id,
+      content: '用户正在跑的长请求',
+      deferExecution: true,
+    });
+    const userExecPromise = ctx.runtime.executeTask(userEnq.taskId);
+    await firstTurnEntered;
+
+    const queuedSched = ctx.scheduledTasks.createTask(
+      {
+        title: '同会话排队任务',
+        prompt: '排在用户请求后面的定时任务',
+        schedule_kind: 'once',
+        run_at: baseMs + 60_000,
+        persona: 'ops',
+        target_session_id: queueSess.id,
+      },
+      baseMs
+    );
+    const schedPromise = ctx.heartbeat.runJobById(
+      SCHEDULED_TASKS_JOB_ID,
+      new Date(baseMs + 60_000)
+    );
+
+    // Yield microtasks/macrotask while user task is still blocked -> scheduled task must still be waiting
+    await new Promise((r) => setTimeout(r, 40));
+    expect(maxConcurrentInSession).toBe(1);
+    expect(ctx.db.listMessages(queueSess.id, 10).map((m) => m.content)).toEqual(['用户正在跑的长请求']);
+
+    releaseFirst();
+    await Promise.all([userExecPromise, schedPromise]);
+
+    expect(maxConcurrentInSession).toBe(1);
+    expect(ctx.db.getScheduledTask(queuedSched.id)?.last_status).toBe('completed');
+    expect(ctx.db.listMessages(queueSess.id, 10).map((m) => `${m.role}:${m.content}`)).toEqual([
+      'user:用户正在跑的长请求',
+      'assistant:回复：用户正在跑的长请求',
+      'user:排在用户请求后面的定时任务',
+      'assistant:回复：排在用户请求后面的定时任务',
+    ]);
+
+    // 6. Legacy SQLite DB lacking `target_session_id` migrates idempotently and preserves NULL behavior
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-legacy-sched-'));
+    cleanups.push(() => fs.rmSync(legacyDir, { recursive: true, force: true }));
+    const legacyDbPath = path.join(legacyDir, 'agent.db');
+    const raw = new Database(legacyDbPath);
+    raw.exec(`
+      CREATE TABLE scheduled_tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        trigger TEXT NOT NULL DEFAULT 'time',
+        schedule_json TEXT NOT NULL,
+        persona TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at INTEGER,
+        last_run_at INTEGER,
+        last_status TEXT NOT NULL DEFAULT 'never',
+        last_result_ref TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO scheduled_tasks (
+        id, title, prompt, trigger, schedule_json, persona, enabled, next_run_at, created_at, updated_at
+      ) VALUES (
+        'sched_legacy_1', '旧库定时任务', '检查旧库兼容', 'time', '{"kind":"once","run_at":1700000000000}', 'ops', 1, 1700000000000, 1700000000000, 1700000000000
+      );
+    `);
+    raw.close();
+
+    const migratedDb = new AgentDatabase(legacyDbPath);
+    const legacyTask = migratedDb.getScheduledTask('sched_legacy_1');
+    expect(legacyTask?.target_session_id).toBeNull();
+    expect(legacyTask?.target_session_title).toBeNull();
+    migratedDb.close();
+
+    // Opening a second time is idempotent
+    const reopenedDb = new AgentDatabase(legacyDbPath);
+    expect(reopenedDb.getScheduledTask('sched_legacy_1')?.target_session_id).toBeNull();
+    reopenedDb.close();
   });
 });

@@ -45,6 +45,7 @@ export interface BrainConfig {
   mainMaxSteps: number;
   subagentMaxSteps: number;
   scheduledTaskMaxSteps: number;
+  softLimitAutoContinuations: number;
   llmStepTimeoutMs: number;
   webSearchProvider: string;
   webSearchApiKey: string | null;
@@ -303,13 +304,21 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
       parseBoundedInt(process.env.DREAMING_SUMMARY_MAX_CHARS, 600, 0, 2_000),
     mainMaxSteps:
       overrides.mainMaxSteps ??
-      parseStepLimit(process.env.MAIN_MAX_TURNS ?? process.env.MAIN_MAX_STEPS, 30),
+      parseStepLimit(process.env.MAIN_MAX_TURNS ?? process.env.MAIN_MAX_STEPS, 60),
     subagentMaxSteps:
       overrides.subagentMaxSteps ??
       parseStepLimit(process.env.SUBAGENT_MAX_TURNS ?? process.env.SUBAGENT_MAX_STEPS, 50),
     scheduledTaskMaxSteps:
       overrides.scheduledTaskMaxSteps ??
-      parseBoundedInt(process.env.SCHEDULED_TASK_MAX_STEPS, 8, 1, 50),
+      parseBoundedInt(
+        process.env.SCHEDULED_TASK_MAX_TURNS ?? process.env.SCHEDULED_TASK_MAX_STEPS,
+        30,
+        1,
+        200
+      ),
+    softLimitAutoContinuations:
+      overrides.softLimitAutoContinuations ??
+      parseBoundedInt(process.env.SOFT_LIMIT_AUTO_CONTINUATIONS, 2, 0, 5),
     llmStepTimeoutMs:
       overrides.llmStepTimeoutMs ?? parsePositiveMs(process.env.LLM_STEP_TIMEOUT_MS, 45_000),
     webSearchProvider:
