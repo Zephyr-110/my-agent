@@ -31,6 +31,7 @@ export function createHeartbeatChecklistJob(deps: {
         ctx.enqueueHeartbeatSession({
           title: `HEARTBEAT 周期任务 ${ctx.today}`,
           content: `请按 HEARTBEAT.md 推进以下未完成的跨天事项并汇报进展：\n${openItems.join('\n')}`,
+          source: 'heartbeat',
         });
         return true;
       } catch {

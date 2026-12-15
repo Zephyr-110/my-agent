@@ -1,4 +1,5 @@
 import type { Attachment, MessageDto } from '@my-agent/shared';
+import { isWakeupMessage } from './wakeupMessages.ts';
 
 export type OptimisticMessageStatus = 'sending' | 'failed';
 
@@ -52,7 +53,7 @@ export function reconcileOptimisticWithPersisted(
   sessionId: string
 ): OptimisticUserMessage[] {
   if (optimistic.length === 0 || persisted.length === 0) return optimistic;
-  const recentServerUsers = persisted.filter((m) => m.role === 'user');
+  const recentServerUsers = persisted.filter((m) => m.role === 'user' && !isWakeupMessage(m));
   if (recentServerUsers.length === 0) return optimistic;
 
   const claimedServerIds = new Set<string>();

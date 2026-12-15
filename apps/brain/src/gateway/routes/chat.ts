@@ -116,6 +116,7 @@ export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
       sessionId: id,
       content: parsed.data.content,
       attachments: verifiedAttachments,
+      source: 'user',
     });
     return c.json(
       { ok: true, data: { message_id: result.messageId, task_id: result.taskId } },

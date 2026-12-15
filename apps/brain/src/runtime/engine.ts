@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { ModelMessage, ToolSet } from 'ai';
 import {
   type Attachment,
+  type MessageSource,
   type TaskMode,
   UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE,
   canonicalJson,
@@ -343,6 +344,7 @@ export class RuntimeEngine {
     maxStepsOverride?: number;
     deferExecution?: boolean;
     skipContinueShortcut?: boolean;
+    source?: MessageSource;
   }): { messageId: string; taskId: string } {
     const session = this.db.getSession(input.sessionId);
     if (!session) {
@@ -357,6 +359,7 @@ export class RuntimeEngine {
       role: 'user',
       content: input.content,
       attachments,
+      source: input.source,
     });
 
     if (

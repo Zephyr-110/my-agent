@@ -409,6 +409,7 @@ export class ScheduledTaskRunner {
       targetSessionId: rawTargetId,
       maxSteps: this.maxSteps,
       deferExecution: true,
+      source: 'scheduled_task',
     });
     const resolvedSessionKind = this.deps.db.getSession(enq.sessionId)?.kind ?? sessionKind;
 

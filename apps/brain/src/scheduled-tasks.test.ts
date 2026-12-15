@@ -896,4 +896,203 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(reopenedDb.getScheduledTask('sched_legacy_1')?.target_session_id).toBeNull();
     reopenedDb.close();
   });
+
+  it('tags scheduled/heartbeat wake-up messages without stripping LLM context and backfills legacy SQLite rows', async () => {
+    const { ctx, cleanup } = createTempBrain();
+    cleanups.push(cleanup);
+
+    ctx.notify.send = async () => true;
+    ctx.llm.hasConfiguredRole = () => true;
+
+    const seenPrompts: string[] = [];
+    ctx.llm.streamSingleStep = async (_role, input) => {
+      const lastMsg = input.messages[input.messages.length - 1];
+      const text = typeof lastMsg?.content === 'string' ? lastMsg.content : '';
+      seenPrompts.push(text);
+      return {
+        text: `已收到并处理：${text}`,
+        toolCalls: [],
+        providerId: 'mock',
+        modelId: 'mock-model',
+      };
+    };
+
+    // 1. Human message posted via chat HTTP route gets source='user'
+    const authHeaders = {
+      Authorization: 'Bearer sched-master-token',
+      'Content-Type': 'application/json',
+    };
+    const humanPost = await ctx.app.request('/api/chat/sessions/sess_main/messages', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ content: '早上好酷酷' }),
+    });
+    expect(humanPost.status).toBe(202);
+    const humanPostJson = (await humanPost.json()) as {
+      ok: boolean;
+      data: { message_id: string; task_id: string };
+    };
+    await new Promise<void>((r) => setImmediate(r));
+    await ctx.runtime.waitForSessionIdle('sess_main');
+    expect(ctx.db.getMessage(humanPostJson.data.message_id)?.source).toBe('user');
+
+    // 2. Scheduled task delivered into sess_main writes source='scheduled_task' and stays in LLM context
+    const baseMs = new Date(2026, 11, 15, 9, 0, 0, 0).getTime();
+    ctx.scheduledTasks.createTask(
+      {
+        title: '晨间提醒',
+        prompt: '提醒主人喝一杯温水',
+        schedule_kind: 'once',
+        run_at: baseMs + 60_000,
+        persona: 'ops',
+        target_session_id: 'sess_main',
+      },
+      baseMs
+    );
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(baseMs + 60_000))).toBe(
+      true
+    );
+    expect(seenPrompts).toContain('提醒主人喝一杯温水');
+
+    const getRes = await ctx.app.request('/api/chat/sessions/sess_main/messages?limit=20', {
+      headers: { Authorization: 'Bearer sched-master-token' },
+    });
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as {
+      ok: boolean;
+      data: { messages: Array<{ role: string; content: string; source?: string }> };
+    };
+    const humanMsg = getBody.data.messages.find(
+      (m) => m.role === 'user' && m.content === '早上好酷酷'
+    );
+    const wakeupMsg = getBody.data.messages.find(
+      (m) => m.role === 'user' && m.content === '提醒主人喝一杯温水'
+    );
+    const assistantMsg = getBody.data.messages.find(
+      (m) => m.role === 'assistant' && m.content.includes('已收到并处理：提醒主人喝一杯温水')
+    );
+    expect(humanMsg?.source).toBe('user');
+    expect(wakeupMsg?.source).toBe('scheduled_task');
+    expect(assistantMsg).toBeDefined();
+    expect(assistantMsg?.source).toBeUndefined();
+
+    // 3. Heartbeat checklist job writes source='heartbeat'
+    ctx.vault.writeMemory('HEARTBEAT.md', '# HEARTBEAT\n- [ ] 检查每日磁盘余量\n');
+    const periodicRes = await ctx.heartbeat.runPeriodicBusinessTick(new Date(baseMs + 120_000));
+    expect(periodicRes.heartbeatTasksQueued).toBe(true);
+    const hbSession = ctx.db.listSessions().find((s) => s.kind === 'heartbeat');
+    expect(hbSession).toBeDefined();
+    await new Promise<void>((r) => setImmediate(r));
+    await ctx.runtime.waitForSessionIdle(hbSession!.id);
+    const hbWakeup = ctx.db.listMessages(hbSession!.id, 10).find((m) => m.role === 'user');
+    expect(hbWakeup?.source).toBe('heartbeat');
+    expect(hbWakeup?.content).toContain('请按 HEARTBEAT.md 推进以下未完成的跨天事项并汇报进展：');
+
+    // 4. Legacy SQLite DB (pre-source column) idempotently backfills historical wake-up messages
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-legacy-wakeup-'));
+    cleanups.push(() => fs.rmSync(legacyDir, { recursive: true, force: true }));
+    const legacyDbPath = path.join(legacyDir, 'agent.db');
+    const raw = new Database(legacyDbPath);
+    raw.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tool_calls TEXT,
+        attachments TEXT,
+        is_compacted INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        parent_task_id TEXT,
+        mode TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        status TEXT NOT NULL,
+        step_count INTEGER NOT NULL DEFAULT 0,
+        max_steps INTEGER NOT NULL DEFAULT 30,
+        last_error_sig TEXT,
+        same_error_count INTEGER NOT NULL DEFAULT 0,
+        checkpoint_json TEXT,
+        result_summary TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE scheduled_tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        trigger TEXT NOT NULL DEFAULT 'time',
+        schedule_json TEXT NOT NULL,
+        persona TEXT NOT NULL,
+        target_session_id TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at INTEGER,
+        last_run_at INTEGER,
+        last_status TEXT NOT NULL DEFAULT 'never',
+        last_result_ref TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      -- Main session with: human message BEFORE task, recurring wake-up run #1, edited-prompt wake-up run #2 (linked by last_result_ref)
+      INSERT INTO sessions VALUES ('sess_main', 'main', '主对话', NULL, 1000, 50000);
+      INSERT INTO scheduled_tasks VALUES (
+        'sched_hist_1', '每日巡检', '旧版巡检提示词', 'time',
+        '{"kind":"daily_at","hour":9,"minute":0}', 'ops', 'sess_main', 1, 90000, 40000,
+        'completed', 'session:sess_main:task:tsk_run2', 10000, 40000
+      );
+      INSERT INTO messages VALUES ('msg_human_before', 'sess_main', 'user', '旧版巡检提示词', NULL, NULL, 0, 5000);
+      INSERT INTO messages VALUES ('msg_sched_run1', 'sess_main', 'user', '旧版巡检提示词', NULL, NULL, 0, 20000);
+      INSERT INTO messages VALUES ('msg_asst_run1', 'sess_main', 'assistant', '巡检一切正常', NULL, NULL, 0, 21000);
+      INSERT INTO messages VALUES ('msg_sched_run2', 'sess_main', 'user', '改过名字的巡检提示词', NULL, NULL, 0, 40000);
+      INSERT INTO tasks VALUES ('tsk_run2', 'sess_main', NULL, 'ops', '改过名字的巡检提示词', 'COMPLETED', 1, 30, NULL, 0, NULL, 'ok', 40005, 41000);
+      INSERT INTO messages VALUES ('msg_human_after', 'sess_main', 'user', '谢谢，辛苦了', NULL, NULL, 0, 45000);
+
+      -- Dedicated [定时任务] pet session with initial wake-up + later human follow-up
+      INSERT INTO sessions VALUES ('sess_pet_sched', 'pet', '[定时任务] 喝水提醒 (2026-12-14)', NULL, 60000, 80000);
+      INSERT INTO messages VALUES ('msg_pet_wakeup', 'sess_pet_sched', 'user', '提醒主人喝水', NULL, NULL, 0, 60010);
+      INSERT INTO messages VALUES ('msg_pet_reply', 'sess_pet_sched', 'assistant', '快去喝水呀', NULL, NULL, 0, 61000);
+      INSERT INTO messages VALUES ('msg_pet_followup', 'sess_pet_sched', 'user', '好哒我喝完啦', NULL, NULL, 0, 80000);
+
+      -- Legacy heartbeat prompt in an arbitrary session
+      INSERT INTO messages VALUES ('msg_hb_legacy', 'sess_main', 'user', '请按 HEARTBEAT.md 推进以下未完成的跨天事项并汇报进展：\n- [ ] 任务A', NULL, NULL, 0, 46000);
+    `);
+    raw.close();
+
+    const migrated = new AgentDatabase(legacyDbPath);
+    // All rows preserved (zero deletions)
+    expect(migrated.listMessages('sess_main', 20)).toHaveLength(6);
+    expect(migrated.listMessages('sess_pet_sched', 20)).toHaveLength(3);
+
+    // Historical wake-ups accurately tagged
+    expect(migrated.getMessage('msg_sched_run1')?.source).toBe('scheduled_task');
+    expect(migrated.getMessage('msg_sched_run2')?.source).toBe('scheduled_task');
+    expect(migrated.getMessage('msg_pet_wakeup')?.source).toBe('scheduled_task');
+    expect(migrated.getMessage('msg_hb_legacy')?.source).toBe('heartbeat');
+
+    // Human messages (including pre-task matching text & later follow-up) and assistant replies untouched
+    expect(migrated.getMessage('msg_human_before')?.source).toBeUndefined();
+    expect(migrated.getMessage('msg_human_after')?.source).toBeUndefined();
+    expect(migrated.getMessage('msg_asst_run1')?.source).toBeUndefined();
+    expect(migrated.getMessage('msg_pet_reply')?.source).toBeUndefined();
+    expect(migrated.getMessage('msg_pet_followup')?.source).toBeUndefined();
+    migrated.close();
+
+    // Reopening is idempotent
+    const reopened = new AgentDatabase(legacyDbPath);
+    expect(reopened.getMessage('msg_sched_run1')?.source).toBe('scheduled_task');
+    expect(reopened.getMessage('msg_human_before')?.source).toBeUndefined();
+    reopened.close();
+  });
 });

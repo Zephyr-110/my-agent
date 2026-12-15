@@ -52,6 +52,11 @@ import {
   formatFileSize,
   UI_UPLOAD_MAX_ATTACHMENTS_PER_MESSAGE,
 } from '../lib/uploadValidation';
+import {
+  filterVisibleChatMessages,
+  findRetryPromptForMessage,
+  isWakeupMessage,
+} from '../lib/wakeupMessages';
 import type { WsSubscribeFn } from '../lib/ws';
 import { ImageLightbox, MessageAttachmentsList } from './ChatAttachments';
 import { LoadError } from './LoadError';
@@ -379,7 +384,7 @@ export function ChatView({
           // Only animate brand-new non-streamed assistant replies (streamed bubbles already entered live)
           if (!wasStreamingLive) {
             const newlyArrivedAssistantIds = data.messages
-              .filter((m) => m.role !== 'user' && !prevIds.has(m.id))
+              .filter((m) => m.role !== 'user' && !isWakeupMessage(m) && !prevIds.has(m.id))
               .map((m) => m.id);
             if (newlyArrivedAssistantIds.length > 0) {
               setAnimatedMsgIds((old) => {
@@ -596,6 +601,7 @@ export function ChatView({
     isStreamingRef.current = isStreamingTail;
   }, [isStreamingTail]);
 
+  const visibleMessages = useMemo(() => filterVisibleChatMessages(messages), [messages]);
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
   const historyFailed = failedSessionId === activeId;
   const isLoading = loadingInitial || loadingMessages || isSessionPending;
@@ -609,7 +615,7 @@ export function ChatView({
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    const latestMsgId = messages.length > 0 ? messages[messages.length - 1]!.id : '';
+    const latestMsgId = visibleMessages.length > 0 ? visibleMessages[visibleMessages.length - 1]!.id : '';
     const optimisticSig = activeOptimisticMessages
       .map((m) => `${m.localId}:${m.status}`)
       .join(',');
@@ -669,7 +675,7 @@ export function ChatView({
   }, [
     isLoading,
     isStreamingTail,
-    messages,
+    visibleMessages,
     activeOptimisticMessages,
     streamDraft,
     liveInterimNotes,
@@ -1166,7 +1172,7 @@ export function ChatView({
                 )}
 
                 {!isLoading && !historyFailed &&
-                  messages.length === 0 &&
+                  visibleMessages.length === 0 &&
                   activeOptimisticMessages.length === 0 &&
                   !streamDraft &&
                   liveTools.length === 0 &&
@@ -1182,17 +1188,12 @@ export function ChatView({
                   )}
 
                 {!isLoading &&
-                  messages.map((m, msgIndex) => {
-                    const isLatestAssistant = msgIndex === messages.length - 1 && m.role !== 'user';
-                    let retryPrompt: string | null = null;
-                    if (isOpsSession && isLatestAssistant) {
-                      for (let i = msgIndex - 1; i >= 0; i -= 1) {
-                        if (messages[i]!.role === 'user' && messages[i]!.content.trim()) {
-                          retryPrompt = messages[i]!.content;
-                          break;
-                        }
-                      }
-                    }
+                  visibleMessages.map((m, msgIndex) => {
+                    const isLatestAssistant = msgIndex === visibleMessages.length - 1 && m.role !== 'user';
+                    const retryPrompt =
+                      isOpsSession && isLatestAssistant
+                        ? findRetryPromptForMessage(messages, m.id)
+                        : null;
                     return (
                       <ChatMessageItem
                         petName={petName}

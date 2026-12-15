@@ -11,6 +11,7 @@ import type {
   LlmRoleRouteDto,
   MessageDto,
   MessageRole,
+  MessageSource,
   OpsAuditLogDto,
   PetDraftReviewDto,
   PetDraftReviewStatus,
@@ -99,6 +100,7 @@ CREATE TABLE IF NOT EXISTS messages (
   content      TEXT NOT NULL,
   tool_calls   TEXT,
   attachments  TEXT,
+  source       TEXT,
   is_compacted INTEGER NOT NULL DEFAULT 0,
   created_at   INTEGER NOT NULL
 );
@@ -300,6 +302,7 @@ export class AgentDatabase {
     this.migrateTasksUsageColumns();
     this.migrateScheduledTasksTargetSessionColumn();
     this.migrateMessagesAttachmentsColumn();
+    this.migrateMessagesSourceColumn();
     this.migrateRoleRoutesVisionColumn();
     this.migrateApprovalsSuggestionColumns();
     this.migrateAuthSessionsUserBinding();
@@ -363,6 +366,135 @@ export class AgentDatabase {
     if (!cols.some((c) => c.name === 'attachments')) {
       this.sqlite.exec('ALTER TABLE messages ADD COLUMN attachments TEXT;');
     }
+  }
+
+  private migrateMessagesSourceColumn(): void {
+    const cols = this.sqlite.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'source')) {
+      this.sqlite.exec('ALTER TABLE messages ADD COLUMN source TEXT;');
+    }
+    this.backfillLegacyWakeupMessageSources();
+  }
+
+  /**
+   * Idempotently tags pre-existing system-injected wake-up messages (`source IS NULL`)
+   * without deleting rows or mutating `content`, so legacy scheduled/heartbeat wake-ups
+   * stay intact in LLM context while the UI can filter them out cleanly.
+   */
+  private backfillLegacyWakeupMessageSources(): void {
+    const tx = this.sqlite.transaction(() => {
+      // 1. Exact task-linked scheduled task runs (`last_result_ref = session:<sid>:task:<tid>`)
+      const linkedRefs = this.sqlite
+        .prepare(
+          "SELECT last_result_ref FROM scheduled_tasks WHERE last_result_ref LIKE 'session:%:task:%'"
+        )
+        .all() as Array<{ last_result_ref: string }>;
+      const findTaskStmt = this.sqlite.prepare(
+        'SELECT session_id, goal, created_at FROM tasks WHERE id = ?'
+      );
+      const findLinkedMsgStmt = this.sqlite.prepare(
+        `SELECT id FROM messages
+         WHERE session_id = ?
+           AND role = 'user'
+           AND source IS NULL
+           AND attachments IS NULL
+           AND substr(content, 1, 500) = ?
+           AND created_at <= ?
+           AND created_at >= ?
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 1`
+      );
+      const markSourceStmt = this.sqlite.prepare(
+        'UPDATE messages SET source = ? WHERE id = ? AND source IS NULL'
+      );
+
+      for (const row of linkedRefs) {
+        const match = row.last_result_ref.match(/^session:([^:]+):task:([^:]+)$/);
+        if (!match) continue;
+        const [, sessionId, taskId] = match;
+        const task = findTaskStmt.get(taskId) as
+          | { session_id: string; goal: string; created_at: number }
+          | undefined;
+        if (!task || task.session_id !== sessionId) continue;
+        const msg = findLinkedMsgStmt.get(
+          sessionId,
+          task.goal,
+          task.created_at,
+          task.created_at - 5000
+        ) as { id: string } | undefined;
+        if (msg) {
+          markSourceStmt.run('scheduled_task', msg.id);
+        }
+      }
+
+      // 2. Repeated historical runs of scheduled_tasks in their target or dedicated sessions
+      this.sqlite.exec(`
+        UPDATE messages
+        SET source = 'scheduled_task'
+        WHERE role = 'user'
+          AND source IS NULL
+          AND attachments IS NULL
+          AND EXISTS (
+            SELECT 1 FROM scheduled_tasks st
+            JOIN sessions s ON s.id = messages.session_id
+            WHERE messages.content = st.prompt
+              AND messages.created_at >= st.created_at
+              AND (
+                st.target_session_id = messages.session_id
+                OR s.kind = 'heartbeat'
+                OR s.title LIKE '[定时任务] %'
+              )
+          );
+      `);
+
+      // 3. Initial wake-up message created synchronously with dedicated heartbeat / [定时任务] sessions
+      this.sqlite.exec(`
+        UPDATE messages
+        SET source = CASE
+          WHEN EXISTS (
+            SELECT 1 FROM sessions s
+            WHERE s.id = messages.session_id AND s.title LIKE '[定时任务] %'
+          )
+          THEN 'scheduled_task'
+          ELSE 'heartbeat'
+        END
+        WHERE role = 'user'
+          AND source IS NULL
+          AND attachments IS NULL
+          AND id IN (
+            SELECT m.id
+            FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE (s.kind = 'heartbeat' OR s.title LIKE '[定时任务] %')
+              AND m.role = 'user'
+              AND m.attachments IS NULL
+              AND m.created_at >= s.created_at
+              AND m.created_at <= s.created_at + 5000
+              AND NOT EXISTS (
+                SELECT 1 FROM messages prev
+                WHERE prev.session_id = m.session_id
+                  AND prev.role = 'user'
+                  AND (
+                    prev.created_at < m.created_at
+                    OR (prev.created_at = m.created_at AND prev.rowid < m.rowid)
+                  )
+              )
+          );
+      `);
+
+      // 4. Built-in heartbeat checklist / host health-check wake-up prompts
+      this.sqlite.exec(`
+        UPDATE messages
+        SET source = 'heartbeat'
+        WHERE role IN ('user', 'system')
+          AND source IS NULL
+          AND (
+            content LIKE '请按 HEARTBEAT.md 推进以下未完成的跨天事项并汇报进展：%'
+            OR content LIKE '2C4G 宿主机指标越界：%请只读排查当前高占用进程并给出处置建议%'
+          );
+      `);
+    });
+    tx();
   }
 
   private migrateRoleRoutesVisionColumn(): void {
@@ -500,6 +632,7 @@ export class AgentDatabase {
     content: string;
     toolCalls?: unknown;
     attachments?: Attachment[];
+    source?: MessageSource;
   }): MessageDto {
     const id = input.id ?? makeId('msg');
     const now = nowMs();
@@ -509,6 +642,7 @@ export class AgentDatabase {
         : null;
     const attachments = input.attachments ?? [];
     const attachmentsJson = attachments.length > 0 ? JSON.stringify(attachments) : null;
+    const sourceValue = input.source ?? null;
     const ftsText =
       input.content.trim().length > 0
         ? input.content
@@ -517,9 +651,18 @@ export class AgentDatabase {
     const tx = this.sqlite.transaction(() => {
       this.sqlite
         .prepare(
-          'INSERT INTO messages (id, session_id, role, content, tool_calls, attachments, is_compacted, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)'
+          'INSERT INTO messages (id, session_id, role, content, tool_calls, attachments, source, is_compacted, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)'
         )
-        .run(id, input.sessionId, input.role, input.content, toolCallsJson, attachmentsJson, now);
+        .run(
+          id,
+          input.sessionId,
+          input.role,
+          input.content,
+          toolCallsJson,
+          attachmentsJson,
+          sourceValue,
+          now
+        );
       this.sqlite
         .prepare('INSERT INTO messages_fts (message_id, session_id, content) VALUES (?, ?, ?)')
         .run(id, input.sessionId, ftsText);
@@ -536,6 +679,7 @@ export class AgentDatabase {
       content: input.content,
       tool_calls: input.toolCalls ?? null,
       attachments,
+      ...(input.source ? { source: input.source } : {}),
       is_compacted: false,
       created_at: now,
     };
@@ -696,6 +840,11 @@ export class AgentDatabase {
         attachments = [];
       }
     }
+    const rawSource = row.source;
+    const source: MessageSource | undefined =
+      rawSource === 'user' || rawSource === 'scheduled_task' || rawSource === 'heartbeat'
+        ? rawSource
+        : undefined;
     return {
       id: String(row.id),
       session_id: String(row.session_id),
@@ -703,6 +852,7 @@ export class AgentDatabase {
       content: String(row.content),
       tool_calls: toolCalls,
       attachments,
+      ...(source ? { source } : {}),
       is_compacted: Number(row.is_compacted) === 1,
       created_at: Number(row.created_at),
     };

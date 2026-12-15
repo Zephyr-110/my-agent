@@ -101,6 +101,7 @@ export class HeartbeatScheduler {
           maxStepsOverride: input.maxSteps,
           deferExecution: input.deferExecution,
           skipContinueShortcut: true,
+          source: input.source ?? 'heartbeat',
         });
         return {
           sessionId: sess.id,

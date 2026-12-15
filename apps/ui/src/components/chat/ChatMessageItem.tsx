@@ -1,6 +1,7 @@
 import type { MessageDto, SessionDto } from '@my-agent/shared';
 import { getPersonaIdentity } from '../../lib/persona';
 import type { AppTheme } from '../../lib/theme';
+import { isWakeupMessage } from '../../lib/wakeupMessages';
 import { MessageAttachmentsList } from '../ChatAttachments';
 import { CopyButton } from '../CopyButton';
 import { SegmentedBubbles, SegmentedMarkdown } from '../MarkdownBody';
@@ -41,6 +42,10 @@ export function ChatMessageItem({
   onQuoteReply,
   onRetryPrompt,
 }: ChatMessageItemProps) {
+  if (isWakeupMessage(m)) {
+    return null;
+  }
+
   const isOps = persona === 'ops';
   const identity = getPersonaIdentity(persona);
   const isUser = m.role === 'user';

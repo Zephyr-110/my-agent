@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MessageDtoSchema,
+  MessageSourceSchema,
   OpsScheduledTaskCreateSchema,
   OpsScheduledTaskUpdateSchema,
   PetScheduledTaskCreateSchema,
@@ -220,5 +222,26 @@ describe('@my-agent/shared contracts', () => {
     });
     expect(data.redacted).toBe(true);
     expect(data.line_count).toBe(2);
+  });
+
+  it('validates MessageDtoSchema with optional wake-up source markers', () => {
+    const base = {
+      id: 'msg_1',
+      session_id: 'sess_main',
+      role: 'user' as const,
+      content: '检查状态',
+      tool_calls: null,
+      attachments: [],
+      is_compacted: false,
+      created_at: 1_700_000_000_000,
+    };
+
+    expect(MessageDtoSchema.parse(base).source).toBeUndefined();
+    expect(MessageDtoSchema.parse({ ...base, source: 'user' }).source).toBe('user');
+    expect(MessageDtoSchema.parse({ ...base, source: 'scheduled_task' }).source).toBe(
+      'scheduled_task'
+    );
+    expect(MessageDtoSchema.parse({ ...base, source: 'heartbeat' }).source).toBe('heartbeat');
+    expect(MessageSourceSchema.safeParse('unknown').success).toBe(false);
   });
 });

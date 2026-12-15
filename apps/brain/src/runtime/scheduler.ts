@@ -1,3 +1,5 @@
+import type { MessageSource } from '@my-agent/shared';
+
 export interface HeartbeatSessionEnqueueInput {
   title: string;
   content: string;
@@ -5,6 +7,7 @@ export interface HeartbeatSessionEnqueueInput {
   targetSessionId?: string | null;
   maxSteps?: number;
   deferExecution?: boolean;
+  source?: MessageSource;
 }
 
 export interface HeartbeatSessionEnqueueResult {

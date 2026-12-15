@@ -6,6 +6,7 @@ import {
   LlmProtocolSchema,
   LlmRoleSchema,
   MessageRoleSchema,
+  MessageSourceSchema,
   RiskLevelSchema,
   SessionKindSchema,
   TaskModeSchema,
@@ -136,6 +137,7 @@ export const MessageDtoSchema = z.object({
   content: z.string(),
   tool_calls: z.unknown().nullable(),
   attachments: z.array(AttachmentSchema).default([]),
+  source: MessageSourceSchema.optional(),
   is_compacted: z.boolean(),
   created_at: z.number(),
 });

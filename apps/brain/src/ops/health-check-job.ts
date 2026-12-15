@@ -64,6 +64,7 @@ export function createOpsHealthCheckJob(deps: {
         ctx.enqueueHeartbeatSession({
           title: `心跳异常排查 ${ctx.today}`,
           content: `${alertMsg}。请只读排查当前高占用进程并给出处置建议，不要擅自执行高危操作。`,
+          source: 'heartbeat',
         });
       }
 

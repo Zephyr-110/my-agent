@@ -6,6 +6,9 @@ export type SessionKind = z.infer<typeof SessionKindSchema>;
 export const MessageRoleSchema = z.enum(['user', 'assistant', 'system', 'tool']);
 export type MessageRole = z.infer<typeof MessageRoleSchema>;
 
+export const MessageSourceSchema = z.enum(['user', 'scheduled_task', 'heartbeat']);
+export type MessageSource = z.infer<typeof MessageSourceSchema>;
+
 export const TaskModeSchema = z.enum(['ops', 'assistant', 'pet_social', 'dream']);
 export type TaskMode = z.infer<typeof TaskModeSchema>;
 
