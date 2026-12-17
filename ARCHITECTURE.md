@@ -2,7 +2,7 @@
 
 ## 1. 系统一览
 
-Coco 是一套自托管的个人 AI 助手。抠抠（Koukou）负责陪伴聊天，主人侧还保留社媒草稿流程。酷酷（Kuku）是主人的运维管家，能查主机状态、执行受控运维操作、发起审批。项目当前定位为自用兼作品展示，处于维护模式。这是本工单给出的维护口径，运行时由下文的账号、会话和能力边界控制。人格定义见 [persona-identity.ts](apps/brain/src/memory/persona-identity.ts)，产品入口见 [README.md](README.md)。
+Coco 是一套自托管的个人 AI 助手。抠抠（Koukou）负责陪伴聊天，主人侧还保留社媒草稿流程。酷酷（Kuku）是主人的运维管家，能查主机状态、执行受控运维操作、发起审批。Coco 当前定位为自用兼作品展示，处于维护模式，恢复功能扩展由主人决定。人格定义见 [persona-identity.ts](apps/brain/src/memory/persona-identity.ts)，产品入口见 [README.md](README.md)，维护边界见 [ops-project-maintenance.md](seeds/skills/ops-project-maintenance.md)。
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,10 @@ flowchart LR
         Hand -->|"降权"| Shell["agent-ops Shell"]
         Hand -.->|"本地 /healthz 探活"| Brain
     end
+    Brain -->|"公网 API（按角色选择主备）"| Providers["模型服务商（盒子外）"]
 ```
+
+Brain 通过公网 API 调用盒子外的模型服务商，`LlmRouter` 按角色解析主目标和已配置的备用目标，遇到可回退错误时尝试备用。见 [llm.ts](apps/brain/src/adapters/llm.ts)。
 
 ## 2. 仓库布局
 
@@ -46,6 +49,7 @@ flowchart LR
 
 - **主记忆与专题。** 主人 Vault 是 `users/owner/memories/` 下的 Markdown。酷酷每轮加载 `酷酷身份.md` 和 `MEMORY.md`，加上今昨日记尾段和有界的 Dreaming 摘要。主记忆由概要与「主题索引」组成，代码上限 6,000 字符，溢出概要可入 `主记忆补充.md`；专题包括 `运维手册.md`、`主人档案.md`、`项目状态.md` 与 `daily/`。`INDEX.md` 仍维护独立的 200 行文件索引。旧记忆迁至 `归档/旧记忆/`，旧路径读取有归档回退，归档写入受限。见 [vault.ts](apps/brain/src/memory/vault.ts)、[ops-memory.ts](apps/brain/src/memory/ops-memory.ts)。
 - **显式读写。** 注册名是 `memory_search`、`read_memory`、`write_memory`。`memory_search` 在 Markdown 内容上建临时 SQLite FTS 索引并处理短词，跨会话历史另用 `search_sessions` 和 `read_session`。Vault 文件写入会维护索引，Ops 也能用 `read_memory` 读 `skills/ops/` 手册。主人抠抠的 `read_memory` 通过公开路径白名单，包含 `PET_SOUL.md`、`public-memory.md`、`persona/`、`profile/`；其工具集没有记忆搜索、写入或跨会话搜索。普通租户的宠物可在自己的独立 Vault 中搜索、读写。见 [memory-search.ts](apps/brain/src/memory/memory-search.ts)、[base-tools.ts](apps/brain/src/runtime/base-tools.ts)、[pet-runtime.ts](apps/brain/src/tenants/pet-runtime.ts)。
+- **权限差异。** 主人 Vault 同时存放公开层和酷酷的私有运维记忆。为隔离两者，主人抠抠的记忆工具只读公开层，搜索和写入留给酷酷。跨人格运维素材须脱敏后才进入宠物素材池。普通租户的 Vault 按账号独立装配，`privatePet` 模式把搜索和写入工具限定在该租户自己的 Vault。见 [index.ts](apps/brain/src/index.ts)、[base-tools.ts](apps/brain/src/runtime/base-tools.ts)、[pet-boundary.ts](apps/brain/src/boundary/pet-boundary.ts)、[pet-runtime.ts](apps/brain/src/tenants/pet-runtime.ts)。
 - **工作记忆与 Dreaming。** `maybeCompactSession` 默认在 24 条未压缩消息时保留最近 10 条，先提取事实写入 `daily/YYYY-MM-DD.md`，再更新 `sessions.summary` 并标记旧消息已压缩。夜间作业默认按主机本地时间 03 时检查，整理今昨两天日记，可更新运维手册与 `ops/dream-latest.md`，经脱敏生成素材，再重建索引、清理超过 7 天的临时媒体、更新 `snapshots/about-you.json` 和尝试备份。见 [compaction.ts](apps/brain/src/memory/compaction.ts)、[dreaming-job.ts](apps/brain/src/memory/dreaming-job.ts)、[dreaming.ts](apps/brain/src/memory/dreaming.ts)。
 - **跨人格素材。** Ops 日记共享、`write_memory` 提取的日记末条和 Dreaming 均通过 `crossPetSanitizationGate` 写入 `pet_snippets`。`public-memory.md` 提供可配置红线，`sanitizer.ts` 拦截凭证、明显私密内容与高敏个人身份信息，脱敏处理运维标识，个人敏感细节需通过无原文泄漏校验后才能转述。草稿反向走 `PetCapabilityPort`、客观边界探针、运维审阅和主人审批。当前启动装配没有注册用于转发普通对话摘要的 `createOpsTurnSnippetHook`。见 [pet-boundary.ts](apps/brain/src/boundary/pet-boundary.ts)、[ops-pet-bridge.ts](apps/brain/src/runtime/ops-pet-bridge.ts)、[sanitizer.ts](apps/brain/src/memory/sanitizer.ts)、[index.ts](apps/brain/src/index.ts)。
 - **技能播种。** 仓库有 8 个 `seeds/skills/*.md` 模板，Brain 启动从探测到的目录或 `SEED_SKILLS_DIR` 复制到主人的 `skills/ops/`。同名文件一律保留，发新版模板、同步产物和重启均不会刷新已有运行时手册。更新现有技能时须经授权比对并合并运行副本。宠物技能独立由 `seedPetSkills` 初始化。见 [seed-skills.ts](apps/brain/src/ops/seed-skills.ts)、[skills-seed.test.ts](apps/brain/src/skills-seed.test.ts)、[seed-pet-skills.ts](apps/brain/src/persona/seed-pet-skills.ts)。
@@ -72,7 +76,7 @@ flowchart LR
 ## 7. 网关与控制台
 
 - **HTTP。** Hono 的公共入口包括 `/healthz`、`/api/healthz` 和登录、注册、Passkey 登录接口。其余 `/api/*` 先解析 Bearer 或 `agent_session` Cookie，再分派到租户。共享路由覆盖 `chat`、`uploads`、`vault`、宠物资料和定时任务；主人另有 `approvals`、`ops`、模型配置、社媒、Passkey 管理和 `admin`。在 `user_id` 查询参数指定租户会被拒绝。见 [gateway/app.ts](apps/brain/src/gateway/app.ts)、[gateway/routes/](apps/brain/src/gateway/routes/)。
-- **登录与 WS。** 主人使用 Master Token 或 WebAuthn Passkey，普通账号使用邀请注册和密码；登录会话可撤销。Passkey 绑定允许的 Origin、RP ID 和短时 challenge。Web 同源 WS 用 HttpOnly Cookie；跨域 Android 先 POST `/api/auth/ws-ticket`，再以 30 秒单次 ticket 升级 `/ws`。升级端校验 Origin（若提供）和主体，拒绝 `?token=`。订阅运维指标限主人。见 [auth.ts](apps/brain/src/gateway/routes/auth.ts)、[passkey.ts](apps/brain/src/gateway/passkey.ts)、[ws-tickets.ts](apps/brain/src/gateway/ws-tickets.ts)、[index.ts](apps/brain/src/index.ts)。
+- **登录与 WS。** 主人使用 Master Token 或 WebAuthn Passkey，普通账号使用邀请注册和密码，登录会话可撤销。Passkey 绑定允许的 Origin、RP ID 和短时 challenge。升级端校验 Origin（若提供）和主体，并拒绝 URL 查询参数 `token`，因为长期会话凭据或 Master Token 放进 URL 会泄漏到代理日志。同源 Web 通过 HttpOnly `agent_session` Cookie 升级，跨域 Android 先经已认证的 `POST /api/auth/ws-ticket` 获取 30 秒单次票据，再用 `ticket` 参数升级 `/ws`。支持自设请求头的客户端也可用 `Authorization: Bearer` 请求头。订阅运维指标限主人。见 [auth.ts](apps/brain/src/gateway/routes/auth.ts)、[passkey.ts](apps/brain/src/gateway/passkey.ts)、[ws-tickets.ts](apps/brain/src/gateway/ws-tickets.ts)、[index.ts](apps/brain/src/index.ts)、[ws.ts](apps/ui/src/lib/ws.ts)。
 - **静态 UI 与 Android。** Caddy 从 `/opt/my-agent/www` 提供 Vite SPA 和深链接回退；开发时 Vite 代理 `/api`、`/ws`。Brain 的 `UI_DIST_DIR` 仍可被解析，当前 Hono 入口没有接入静态路由。Android 工作流构建同一前端、运行 Capacitor 同步，再由 Gradle 打包；手动触发或推 tag，签名齐备时产出 release APK，tag 可附加签名包，缺签名时产出 debug artifact。应用内更新经原生读取 `/downloads/version.json`，比较 `versionCode`，限定下载来源并在提供 `sha256` 时校验。见 [Caddyfile](deploy/Caddyfile)、[vite.config.ts](apps/ui/vite.config.ts)、[android-apk.yml](.github/workflows/android-apk.yml)、[appUpdate.ts](apps/ui/src/lib/appUpdate.ts)、[ApkInstallerPlugin.java](apps/ui/android/app/src/main/java/dev/myagent/console/ApkInstallerPlugin.java)。
 - **唤醒句。** 定时任务与心跳的触发提示保留在消息库与模型历史中，`ChatView` 渲染时按 `source: scheduled_task | heartbeat` 或旧内容标记过滤，正常回复仍显示。乐观消息匹配忽略唤醒句，重试遇到唤醒提示时不会重发更早的人类输入。见 [wakeupMessages.ts](apps/ui/src/lib/wakeupMessages.ts)、[wakeupMessages.test.mjs](apps/ui/tests/wakeupMessages.test.mjs)。
 
@@ -82,6 +86,23 @@ flowchart LR
 - **盒子布局。** `/opt/my-agent/` 放 `bin/ops-hand`、`brain/dist`、`www`、`seeds/skills` 和脚本；`/etc/my-agent/` 放 `brain.env` 与 `hand.toml`；`/var/lib/my-agent/` 放各用户数据与备份。systemd 运行 `agent-brain.service`、`ops-hand.service`，备份另有 `agent-backup.service`、`agent-backup.timer`。Caddy 反代 `/api/*` 和 `/ws*` 到 `127.0.0.1:8787`，拦截外部 `/healthz`；`/api/healthz` 由 Brain 处理。见 [systemd/](deploy/systemd/)、[Caddyfile](deploy/Caddyfile)、[deploy-sync.sh](deploy/scripts/deploy-sync.sh)。
 - **产物替换。** 部署前将 release 的提交 SHA 与对应 Actions run 对齐，核对两个资产的 SHA-256。hand 先写 `ops-hand.new` 再原子替换。Brain 升级要同步安装同一产物内的 `packages/shared/dist` 和 `package.json`，用 `install-brain-shared.sh` 替换旧运行包或源码软链，在 Brain 工作目录验证 `@my-agent/shared` 解析到 `node_modules/@my-agent/shared/dist/index.js`。只换 Brain 会继续加载旧协议。2C4G 盒子使用预构建产物。见 [install-brain-shared.sh](deploy/scripts/install-brain-shared.sh)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)。
 - **静态缓存与 HMAC 指纹。** Caddy 让 HTML 重验证，哈希资产可缓存一年，部分静态媒体单独缓存。前端仍旧时比较构建包、盒子和公网入口的 `index.html` 引用的 JS/CSS 哈希，定位源站文件、浏览器或 CDN；实际 CDN 配置与清缓存方式待核实。服务启动后查 `systemctl is-active` 与回环 `/healthz` 的 `ok`，主人鉴权时响应另带 `sqlite` 和运行时长。Brain 的 `handHmacFp` 应等于 hand 的 `hmac_secret_fp`，两者是归一化共享密钥的 SHA-256 前 8 位。换密钥属于双端变更，授权后同时更新并重启，验收只记录指纹。见 [Caddyfile](deploy/Caddyfile)、[auth.ts](apps/brain/src/gateway/routes/auth.ts)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)、[ops-hand-connectivity.md](seeds/skills/ops-hand-connectivity.md)。
+
+### 排障入口
+
+Brain 日志用 `journalctl -u agent-brain.service -n 100 --no-pager`，hand 日志用 `journalctl -u ops-hand.service -n 100 --no-pager`。服务名见 [agent-brain.service](deploy/systemd/agent-brain.service)、[ops-hand.service](deploy/systemd/ops-hand.service)。
+
+| 症状 | 第一检查点 |
+| --- | --- |
+| 酷酷不回复 | 在控制台的「角色路由」确认 `main_ops` 绑定了模型，且对应服务商已配置凭据。失败时对照同一时段的 Brain journal 和会话任务状态。见 [SettingsView.tsx](apps/ui/src/components/SettingsView.tsx)、[llm.ts](apps/brain/src/adapters/llm.ts)、[engine.ts](apps/brain/src/runtime/engine.ts)。 |
+| WS 连不上 | 在客户端网络面板先查 `/ws` 握手状态，核对 Origin 和第 7 节对应的认证方式。跨域端同时查 `POST /api/auth/ws-ticket` 是否成功。见 [index.ts](apps/brain/src/index.ts)、[auth.ts](apps/brain/src/gateway/routes/auth.ts)、[Caddyfile](deploy/Caddyfile)。 |
+| hand 探活失败 | 先查 hand journal，按 `hand.toml` 中的 `[watchdog].brain_health_url` 在盒子本机请求 Brain，确认返回 2xx。模板指向本机 `/healthz`，该端点在 SQLite 检查失败时返回 503。见 [hand.toml.example](deploy/hand.toml.example)、[watchdog.rs](ops-hand/src/watchdog.rs)、[auth.ts](apps/brain/src/gateway/routes/auth.ts)。 |
+| 前端仍是旧版 | 先比较浏览器收到的 `index.html` 与盒子上的 `/opt/my-agent/www/index.html` 引用的 JS/CSS 哈希。Caddy 模板要求 HTML 重验证，实际 CDN 配置待核实。见 [Caddyfile](deploy/Caddyfile)、[deploy-sync.sh](deploy/scripts/deploy-sync.sh)。 |
+
+### 本地跑起来
+
+1. PC 安装 Node.js、pnpm 和 Rust 后，在 Windows 仓库根目录运行 `pnpm install --frozen-lockfile` 和 `pnpm build:shared`，让 Brain 与 UI 能解析共享包的构建产物。见根 [package.json](package.json)、[Shared package.json](packages/shared/package.json)、[README.md](README.md)。
+2. Brain 启动有本地默认配置。需要自定义时，把 `BRAIN_ENV_PATH` 指向本地配置文件的绝对路径，变量名参考 [brain.env.example](deploy/brain.env.example)，例如用 `MASTER_TOKEN` 设置本地登录凭据。使用自定义 `HAND_HMAC_SECRET` 时，Brain 和 hand 须使用同一值。Windows 默认的 hand 回环 TCP 地址与 Brain 的连接默认值匹配。见 [config.ts](apps/brain/src/config.ts)、[config.rs](ops-hand/src/config.rs)。
+3. 打开三个终端，在仓库根目录依次运行 `pnpm dev:hand`、`pnpm dev:brain`、`pnpm dev:ui`。浏览器打开 `http://localhost:5173`，访问同源 `/api/healthz` 确认返回 `ok: true`，再走一遍改动涉及的页面或接口。Brain 的开发脚本用 `tsx watch`，Vite 负责 UI 更新及 `/api`、`/ws` 代理。改 Shared 后重跑 `pnpm build:shared`，改 Rust 后重启 `pnpm dev:hand`。需要验证模型回复时，在本地设置页配置服务商和 `main_ops`。见根 [package.json](package.json)、[Brain package.json](apps/brain/package.json)、[vite.config.ts](apps/ui/vite.config.ts)、[auth.ts](apps/brain/src/gateway/routes/auth.ts)、[SettingsView.tsx](apps/ui/src/components/SettingsView.tsx)。
 
 ## 9. 运维权限与变更流程
 
