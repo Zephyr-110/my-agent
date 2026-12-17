@@ -1,0 +1,107 @@
+# Coco 架构地图
+
+## 1. 系统一览
+
+Coco 是一套自托管的个人 AI 助手。抠抠（Koukou）负责陪伴聊天，主人侧还保留社媒草稿流程。酷酷（Kuku）是主人的运维管家，能查主机状态、执行受控运维操作、发起审批。项目当前定位为自用兼作品展示，处于维护模式。这是本工单给出的维护口径，运行时由下文的账号、会话和能力边界控制。人格定义见 [persona-identity.ts](apps/brain/src/memory/persona-identity.ts)，产品入口见 [README.md](README.md)。
+
+```mermaid
+flowchart LR
+    PC["主人 PC<br/>浏览器、本地仓库"] -->|"HTTPS / WSS"| Caddy
+    APK["Android Console<br/>Capacitor APK"] -->|"HTTPS / WSS"| Caddy
+    PC -->|"推送 main"| CI["GitHub Actions<br/>预构建产物"]
+    CI -->|"经授权部署"| Brain
+    CI -->|"经授权部署"| Hand
+    CI -->|"经授权部署"| UI
+    subgraph Box["盒子（Linux VPS）"]
+        Caddy["Caddy"] -->|"静态文件"| UI["Web Console<br/>/opt/my-agent/www"]
+        Caddy -->|"/api/*、/ws"| Brain["agent-brain<br/>Hono + RuntimeEngine"]
+        Brain <-->|"Unix socket / NDJSON"| Hand["ops-hand<br/>Rust / root"]
+        Brain <-->|"按用户分目录"| Data["SQLite + Markdown Vault"]
+        Hand -->|"降权"| Shell["agent-ops Shell"]
+        Hand -.->|"本地 /healthz 探活"| Brain
+    end
+```
+
+## 2. 仓库布局
+
+| 路径 | 职责 |
+| --- | --- |
+| [packages/shared/](packages/shared/) | pnpm 共享包 `@my-agent/shared`。`src/core/`、`src/ops/`、`src/pet/` 提供 Zod 契约、DTO、WS/UDS 消息、宠物能力接口及跨语言签名用的 `canonicalJson`。 |
+| [apps/brain/](apps/brain/) | TypeScript 服务。入口在 `src/index.ts`，`runtime/` 编排任务，`gateway/` 接 HTTP/WS，`adapters/` 接模型、hand、通知、社媒与网页，`memory/` 持久化，`tenants/` 管账号与隔离，`ops/`、`persona/`、`boundary/` 落实人格能力和边界。 |
+| [apps/ui/](apps/ui/) | React + Vite 控制台，Web 与 Android 复用；`src/platform/` 隔离浏览器与 Capacitor 接口，`android/` 是原生打包工程。 |
+| [ops-hand/](ops-hand/) | 独立 Cargo 项目。Rust/Tokio 负责 IPC、系统查询、Shell 降权、L3 验签、etckeeper 与 Watchdog。 |
+| [seeds/skills/](seeds/skills/) | 酷酷的运维技能模板，启动时复制到运行数据目录。 |
+| [deploy/](deploy/)、[.github/workflows/](.github/workflows/) | systemd/Caddy 模板、部署与备份脚本，以及 Linux、Android 的构建发布。 |
+| [scripts/](scripts/)、[docs/](docs/) | 导入边界检查、历史设计与截图。涉及现行行为时从入口追到实现和测试。 |
+
+## 3. Brain 运行时
+
+- **装配与配置。** `startBrainServer` 调用 `bootstrapBrain`，依次加载配置、迁移主人目录、打开 SQLite 与 Vault、播种技能，再装配模型路由、审批执行器、工具、轮次钩子和后台作业。普通租户通过 `findTenant` 获得自己的运行时。服务开始监听前启动作业，随后挂载 `/ws`。systemd 以 `EnvironmentFile` 注入配置；`loadEnvFile` 仅填补未设置的进程变量，多数配置可由显式覆盖参数替换。开发默认使用 `.agent-data`，Linux 部署显式使用 `/var/lib/my-agent`。见 [index.ts](apps/brain/src/index.ts)、[config.ts](apps/brain/src/config.ts)。
+- **轮次。** `POST /api/chat/sessions/:id/messages` 按会话类型和租户校验模式，`enqueueUserMessage` 保存消息和任务，`RuntimeEngine` 串行处理同一会话。引擎读取最近至多 20 条未压缩记录并选取用户、助手消息，按角色路由发起模型轮次，经 WS 推送 `chat.delta`、`task.status` 等事件。执行注册工具后，结果回到模型上下文；结束时写助手消息、状态和用量指标。L3 审批和轮数用尽可保存 `checkpoint_json`，分别进入 `WAITING_APPROVAL`、`WAITING_CONTINUE`。Ops 的 `/shell` 快捷路径直接调用 hand。见 [chat.ts](apps/brain/src/gateway/routes/chat.ts)、[engine.ts](apps/brain/src/runtime/engine.ts)。
+- **路由与提示词。** `LlmRouter` 从模型配置解析主备目标。常规运维走 `main_ops`，后台子会话和心跳优先 `fast_worker`，未配置则回到 `main_ops`；宠物用 `pet_social`，梦境和压缩用 `memory_dream`。`TurnHookRegistry` 提供前置拦截、替换系统提示词、追加段落与结束回调。Ops 默认拼入 Vault 上下文、启用技能目录、`ops-actions-and-voice.md` 和 `ops-memory-management.md` 正文、工具与网页安全规则、已有会话摘要。主人抠抠聊天由 `pet.companion` 注入宠物身份、资料和陪伴技能，社媒草稿另走 `buildPetSystemPrompt`。见 [llm.ts](apps/brain/src/adapters/llm.ts)、[turn-hooks.ts](apps/brain/src/runtime/turn-hooks.ts)、[ops-turn-hooks.ts](apps/brain/src/ops/ops-turn-hooks.ts)、[pet.ts](apps/brain/src/persona/pet.ts)。
+- **工具。** `ToolRegistry.buildForTask` 用 `ops`、`pet`、`both` 和可用性检查同时裁剪模型定义与执行器。基础工具管记忆、会话检索与 `spawn_task`。Ops 工具管 Shell、指标、服务状态与日志、etckeeper、受限只读文件搜索、网页抓取与搜索、outbox 文件交付。定时任务工具按人格限制目标；`ScheduledTaskRunner` 可把任务投到现有同人格会话，否则使用新会话，结果写回会话和定时任务记录。普通租户仅装配宠物工具。见 [tool-registry.ts](apps/brain/src/runtime/tool-registry.ts)、[base-tools.ts](apps/brain/src/runtime/base-tools.ts)、[ops/](apps/brain/src/ops/)、[scheduled-tasks.ts](apps/brain/src/runtime/scheduled-tasks.ts)。
+- **后台任务与预算。** `spawn_task` 创建独立 `subagent` 会话与带 `parent_task_id` 的任务，信号量限制为 3 路，状态和摘要回写父会话。一轮 LLM 往返记一轮，轮内多个工具共用该轮。主任务、子任务、定时任务默认分别为 60、50、30 轮，可用 `MAIN_MAX_TURNS`、`SUBAGENT_MAX_TURNS`、`SCHEDULED_TASK_MAX_TURNS` 配置，兼容对应 `*_MAX_STEPS`。单轮模型调用默认超时 45 秒。软上限触发无工具进度检查，模型报告完成即可收尾，确认仍需继续时默认最多自动增加两次等额预算，其他情形保存检查点并等用户继续。见 [config.ts](apps/brain/src/config.ts)、[engine.ts](apps/brain/src/runtime/engine.ts)、[step-limits-soft-continue.test.ts](apps/brain/src/step-limits-soft-continue.test.ts)。
+
+## 4. 记忆与技能
+
+- **主记忆与专题。** 主人 Vault 是 `users/owner/memories/` 下的 Markdown。酷酷每轮加载 `酷酷身份.md` 和 `MEMORY.md`，加上今昨日记尾段和有界的 Dreaming 摘要。主记忆由概要与「主题索引」组成，代码上限 6,000 字符，溢出概要可入 `主记忆补充.md`；专题包括 `运维手册.md`、`主人档案.md`、`项目状态.md` 与 `daily/`。`INDEX.md` 仍维护独立的 200 行文件索引。旧记忆迁至 `归档/旧记忆/`，旧路径读取有归档回退，归档写入受限。见 [vault.ts](apps/brain/src/memory/vault.ts)、[ops-memory.ts](apps/brain/src/memory/ops-memory.ts)。
+- **显式读写。** 注册名是 `memory_search`、`read_memory`、`write_memory`。`memory_search` 在 Markdown 内容上建临时 SQLite FTS 索引并处理短词，跨会话历史另用 `search_sessions` 和 `read_session`。Vault 文件写入会维护索引，Ops 也能用 `read_memory` 读 `skills/ops/` 手册。主人抠抠的 `read_memory` 通过公开路径白名单，包含 `PET_SOUL.md`、`public-memory.md`、`persona/`、`profile/`；其工具集没有记忆搜索、写入或跨会话搜索。普通租户的宠物可在自己的独立 Vault 中搜索、读写。见 [memory-search.ts](apps/brain/src/memory/memory-search.ts)、[base-tools.ts](apps/brain/src/runtime/base-tools.ts)、[pet-runtime.ts](apps/brain/src/tenants/pet-runtime.ts)。
+- **工作记忆与 Dreaming。** `maybeCompactSession` 默认在 24 条未压缩消息时保留最近 10 条，先提取事实写入 `daily/YYYY-MM-DD.md`，再更新 `sessions.summary` 并标记旧消息已压缩。夜间作业默认按主机本地时间 03 时检查，整理今昨两天日记，可更新运维手册与 `ops/dream-latest.md`，经脱敏生成素材，再重建索引、清理超过 7 天的临时媒体、更新 `snapshots/about-you.json` 和尝试备份。见 [compaction.ts](apps/brain/src/memory/compaction.ts)、[dreaming-job.ts](apps/brain/src/memory/dreaming-job.ts)、[dreaming.ts](apps/brain/src/memory/dreaming.ts)。
+- **跨人格素材。** Ops 日记共享、`write_memory` 提取的日记末条和 Dreaming 均通过 `crossPetSanitizationGate` 写入 `pet_snippets`。`public-memory.md` 提供可配置红线，`sanitizer.ts` 拦截凭证、明显私密内容与高敏个人身份信息，脱敏处理运维标识，个人敏感细节需通过无原文泄漏校验后才能转述。草稿反向走 `PetCapabilityPort`、客观边界探针、运维审阅和主人审批。当前启动装配没有注册用于转发普通对话摘要的 `createOpsTurnSnippetHook`。见 [pet-boundary.ts](apps/brain/src/boundary/pet-boundary.ts)、[ops-pet-bridge.ts](apps/brain/src/runtime/ops-pet-bridge.ts)、[sanitizer.ts](apps/brain/src/memory/sanitizer.ts)、[index.ts](apps/brain/src/index.ts)。
+- **技能播种。** 仓库有 8 个 `seeds/skills/*.md` 模板，Brain 启动从探测到的目录或 `SEED_SKILLS_DIR` 复制到主人的 `skills/ops/`。同名文件一律保留，发新版模板、同步产物和重启均不会刷新已有运行时手册。更新现有技能时须经授权比对并合并运行副本。宠物技能独立由 `seedPetSkills` 初始化。见 [seed-skills.ts](apps/brain/src/ops/seed-skills.ts)、[skills-seed.test.ts](apps/brain/src/skills-seed.test.ts)、[seed-pet-skills.ts](apps/brain/src/persona/seed-pet-skills.ts)。
+
+## 5. SQLite 与租户
+
+| 区域 | 主要表和用途 |
+| --- | --- |
+| 对话与执行 | `sessions`、`messages`、`messages_fts` 保存会话、消息、全文检索；`tasks` 保存父子关系、步数、状态、检查点与执行指标。 |
+| 审批与审计 | `approvals` 保存批准、拒绝及执行信息；`ops_audit_logs` 保存运维审计。 |
+| 宠物素材和草稿 | `pet_snippets` 是脱敏素材池，`social_posts` 是社媒草稿/发布记录，`pet_draft_reviews` 保存审阅状态。 |
+| 定时任务 | `scheduled_tasks` 保存人格、调度、目标会话、下次执行时间及上次结果引用。 |
+| 配置、身份与配额 | `llm_providers`、`llm_role_routes`、`app_settings`、`uploads`；主人库另存账号、邀请码、Passkey 和登录会话。各租户在自己的库里累计 `monthly_token_usage`，管理开关以 0 暂停普通账号模型调用，启用时继续计量。 |
+
+`AgentDatabase` 负责建表和兼容迁移、WAL/外键、查询分页、FTS 写入、任务状态、审计和数据 DTO。`migrateOwnerLayout` 在打开主人库前把旧布局迁至 `users/owner/`，用 `VACUUM INTO` 快照并保留迁移备份。普通账号在 `users/usr_<32位十六进制>/` 下有独立 `agent.db`、Vault、上传和 WS hub，仍在同一 Brain 进程；它们共享主人配置的模型路由，各自计量。租户由认证主体选择，普通账号只装配 pet 会话、宠物作业及禁用版 hand，主人专属路由单独注册。见 [db.ts](apps/brain/src/memory/db.ts)、[layout.ts](apps/brain/src/tenants/layout.ts)、[accounts.ts](apps/brain/src/tenants/accounts.ts)、[quota.ts](apps/brain/src/tenants/quota.ts)、[multi-tenant.test.ts](apps/brain/src/multi-tenant.test.ts)。
+
+## 6. ops-hand 与审批
+
+- **传输与身份。** Linux 通过 `/run/my-agent/hand.sock`（模板权限 `0660`）传送逐行 JSON，请求有 `id`、`action`、`params` 及可选审批令牌，Shell 可分帧回传输出和最终结果。Windows 本地开发默认用回环 TCP。Brain 以 `agent-brain` 运行，只拥有应用数据和 IPC 所需权限；hand 以 root 运行以执行受控的系统查询、`/etc` 版本管理和 Watchdog 恢复。Watchdog 监测回环 `/healthz`，按失败次数和重启窗口控制恢复。见 [hand-client.ts](apps/brain/src/adapters/hand-client.ts)、[uds.ts](packages/shared/src/ops/uds.ts)、[server.rs](ops-hand/src/server.rs)、[watchdog.rs](ops-hand/src/watchdog.rs)。
+- **Shell 与 sudo。** 生产模板必须设置 `shell_user = "agent-ops"`。已配置用户解析失败时 hand 拒绝启动；Unix 子进程清除附加组后降 UID/GID，再进入工作目录。Shell 子进程使用过滤后的环境，`agent-ops` 须与 `agent-brain` 组隔离。漏设 `shell_user` 会继承 hand 的执行身份。运维手册要求 sudo 只按获准服务开放 `restart`、`status`、`is-active`、`journalctl`，实际规则由盒子维护；Rust 的 `allowed_systemd_units` 是结构化状态和日志查询的独立白名单。见 [shell.rs](ops-hand/src/shell.rs)、[guard.rs](ops-hand/src/guard.rs)、[hand.toml.example](deploy/hand.toml.example)、[ops-project-maintenance.md](seeds/skills/ops-project-maintenance.md)。
+- **风险分级。** L1 是只读操作口径，例如 `sys.metrics`；审批记录的枚举只有 L2、L3。L2 用于社媒草稿的主人审批。L3 包括 hand 规则命中的高危 Shell 和 etckeeper 回滚。Brain 将待批操作存入 SQLite，经 WS 和已配置的 ntfy 通知主人；批准后执行器调用 hand，复原挂起任务时带上审批结果。etckeeper 在手端管理 `/etc`，`commit`、`log` 无需 L3，`rollback` 必须验签，缺省目标为 `HEAD~1`。见 [enums.ts](packages/shared/src/core/enums.ts)、[service.ts](apps/brain/src/approval/service.ts)、[ops-tools.ts](apps/brain/src/ops/ops-tools.ts)、[shell.rs](ops-hand/src/shell.rs)。
+- **签名约束。** Brain 签发默认 60 秒的 `HMAC-SHA256` 令牌，载荷含 `req_id`、`action`、规范化参数的 SHA-256、过期时间和随机 `nonce`。Rust 验证签名、有效期、动作、参数摘要，并用进程内 LRU 对 `nonce` 去重。L3 放行后 Shell 仍按 `shell_user` 降权。见 [hmac.ts](apps/brain/src/approval/hmac.ts)、[shell-approval-executor.ts](apps/brain/src/ops/shell-approval-executor.ts)、[guard.rs](ops-hand/src/guard.rs)。
+
+## 7. 网关与控制台
+
+- **HTTP。** Hono 的公共入口包括 `/healthz`、`/api/healthz` 和登录、注册、Passkey 登录接口。其余 `/api/*` 先解析 Bearer 或 `agent_session` Cookie，再分派到租户。共享路由覆盖 `chat`、`uploads`、`vault`、宠物资料和定时任务；主人另有 `approvals`、`ops`、模型配置、社媒、Passkey 管理和 `admin`。在 `user_id` 查询参数指定租户会被拒绝。见 [gateway/app.ts](apps/brain/src/gateway/app.ts)、[gateway/routes/](apps/brain/src/gateway/routes/)。
+- **登录与 WS。** 主人使用 Master Token 或 WebAuthn Passkey，普通账号使用邀请注册和密码；登录会话可撤销。Passkey 绑定允许的 Origin、RP ID 和短时 challenge。Web 同源 WS 用 HttpOnly Cookie；跨域 Android 先 POST `/api/auth/ws-ticket`，再以 30 秒单次 ticket 升级 `/ws`。升级端校验 Origin（若提供）和主体，拒绝 `?token=`。订阅运维指标限主人。见 [auth.ts](apps/brain/src/gateway/routes/auth.ts)、[passkey.ts](apps/brain/src/gateway/passkey.ts)、[ws-tickets.ts](apps/brain/src/gateway/ws-tickets.ts)、[index.ts](apps/brain/src/index.ts)。
+- **静态 UI 与 Android。** Caddy 从 `/opt/my-agent/www` 提供 Vite SPA 和深链接回退；开发时 Vite 代理 `/api`、`/ws`。Brain 的 `UI_DIST_DIR` 仍可被解析，当前 Hono 入口没有接入静态路由。Android 工作流构建同一前端、运行 Capacitor 同步，再由 Gradle 打包；手动触发或推 tag，签名齐备时产出 release APK，tag 可附加签名包，缺签名时产出 debug artifact。应用内更新经原生读取 `/downloads/version.json`，比较 `versionCode`，限定下载来源并在提供 `sha256` 时校验。见 [Caddyfile](deploy/Caddyfile)、[vite.config.ts](apps/ui/vite.config.ts)、[android-apk.yml](.github/workflows/android-apk.yml)、[appUpdate.ts](apps/ui/src/lib/appUpdate.ts)、[ApkInstallerPlugin.java](apps/ui/android/app/src/main/java/dev/myagent/console/ApkInstallerPlugin.java)。
+- **唤醒句。** 定时任务与心跳的触发提示保留在消息库与模型历史中，`ChatView` 渲染时按 `source: scheduled_task | heartbeat` 或旧内容标记过滤，正常回复仍显示。乐观消息匹配忽略唤醒句，重试遇到唤醒提示时不会重发更早的人类输入。见 [wakeupMessages.ts](apps/ui/src/lib/wakeupMessages.ts)、[wakeupMessages.test.mjs](apps/ui/tests/wakeupMessages.test.mjs)。
+
+## 8. 部署与验收
+
+- **CI 产物。** `ci-release.yml` 在主分支推送、PR 和手动触发时运行检查。TS 作业检查边界、构建、跑 Shared/Brain 测试与 UI lint；Rust 作业测试并构建 Linux `x86_64-unknown-linux-musl`。两项通过且事件是推送 `main` 时更新滚动预发布标签 `latest`、完整提交 SHA 与资产 SHA-256。两项资产为 `ops-hand-x86_64-unknown-linux-musl` 和 `my-agent-ts-bundle.zip`，后者含 Brain、UI、Shared 产物、技能模板、Office 依赖清单和 Shared 安装脚本。部署由另一步授权作业完成。见 [ci-release.yml](.github/workflows/ci-release.yml)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)。
+- **盒子布局。** `/opt/my-agent/` 放 `bin/ops-hand`、`brain/dist`、`www`、`seeds/skills` 和脚本；`/etc/my-agent/` 放 `brain.env` 与 `hand.toml`；`/var/lib/my-agent/` 放各用户数据与备份。systemd 运行 `agent-brain.service`、`ops-hand.service`，备份另有 `agent-backup.service`、`agent-backup.timer`。Caddy 反代 `/api/*` 和 `/ws*` 到 `127.0.0.1:8787`，拦截外部 `/healthz`；`/api/healthz` 由 Brain 处理。见 [systemd/](deploy/systemd/)、[Caddyfile](deploy/Caddyfile)、[deploy-sync.sh](deploy/scripts/deploy-sync.sh)。
+- **产物替换。** 部署前将 release 的提交 SHA 与对应 Actions run 对齐，核对两个资产的 SHA-256。hand 先写 `ops-hand.new` 再原子替换。Brain 升级要同步安装同一产物内的 `packages/shared/dist` 和 `package.json`，用 `install-brain-shared.sh` 替换旧运行包或源码软链，在 Brain 工作目录验证 `@my-agent/shared` 解析到 `node_modules/@my-agent/shared/dist/index.js`。只换 Brain 会继续加载旧协议。2C4G 盒子使用预构建产物。见 [install-brain-shared.sh](deploy/scripts/install-brain-shared.sh)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)。
+- **静态缓存与 HMAC 指纹。** Caddy 让 HTML 重验证，哈希资产可缓存一年，部分静态媒体单独缓存。前端仍旧时比较构建包、盒子和公网入口的 `index.html` 引用的 JS/CSS 哈希，定位源站文件、浏览器或 CDN；实际 CDN 配置与清缓存方式待核实。服务启动后查 `systemctl is-active` 与回环 `/healthz` 的 `ok`，主人鉴权时响应另带 `sqlite` 和运行时长。Brain 的 `handHmacFp` 应等于 hand 的 `hmac_secret_fp`，两者是归一化共享密钥的 SHA-256 前 8 位。换密钥属于双端变更，授权后同时更新并重启，验收只记录指纹。见 [Caddyfile](deploy/Caddyfile)、[auth.ts](apps/brain/src/gateway/routes/auth.ts)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)、[ops-hand-connectivity.md](seeds/skills/ops-hand-connectivity.md)。
+
+## 9. 运维权限与变更流程
+
+酷酷可维护获准的其他盒子项目，包括拉取并部署已审产物、检查版本和文件归属、看日志、查数据、清磁盘、按服务白名单恢复运行。仓库是代码的唯一事实来源，盒子故障的证据和修复工单回到 PC。酷酷权限关闭 `my-agent` 本体代码写入、自己的 Brain/hand 启停及相关 sudo；其他项目的 `.env` 等密钥文件为 root 独占。Coco 的 `brain.env` 基线另为 `root:agent-brain 0640`，只向 Brain 组提供读取，`hand.toml` 为 `root:root 0600`。权限分配由 Linux 和 sudo 规则落实，技能记录运维职责。见 [ops-project-maintenance.md](seeds/skills/ops-project-maintenance.md)、[agent-brain.service](deploy/systemd/agent-brain.service)、[hand.toml.example](deploy/hand.toml.example)。
+
+治理顺序是 **工单 → 派发 → 验收 → 部署**。工单写明现状、目标、范围、约束、可勾选验收和回滚要求。主人将代码任务派到 PC 仓库，执行者提交测试与构建证据，验收通过后再由获授权者按对应 SHA 部署并核对服务、日志及版本。`spawn_task` 是 Brain 内部的后台会话，工单派发按运维流程办理。见 [ops-work-order.md](seeds/skills/ops-work-order.md)、[ops-project-maintenance.md](seeds/skills/ops-project-maintenance.md)、[ops-release-rollout.md](seeds/skills/ops-release-rollout.md)。
+
+## 10. 已知债务与待核实事项
+
+- **备份激活待配置。** 仓库已有 Dreaming 触发、备份 watchdog、systemd timer 和恢复手册；`BACKUP_GIT_REMOTE` 默认空，未配置时远端备份会报错，多租户加密备份还需要 `BACKUP_PASSPHRASE`。生产 timer、私有远端与恢复演练状态须在获授权后查主机。见 [backup.ts](apps/brain/src/memory/backup.ts)、[BACKUP-RECOVERY-RUNBOOK.md](deploy/BACKUP-RECOVERY-RUNBOOK.md)。
+- **编辑 `brain.env` 的权限决策待定。** 设置页保存模型 Key 最终调用 `upsertEnvFileKey`。模板的 `root:agent-brain 0640` 组合使 Brain 进程写入时会遇到 `EACCES`，systemd 的 `ReadWritePaths` 保留挂载可写性，文件权限仍由 Linux 判定。运维手册记录了调整文件写权限或采用外置密钥写入两种待主人确认的方向。见 [llm.ts](apps/brain/src/adapters/llm.ts)、[config.ts](apps/brain/src/config.ts)、[ops-hand-connectivity.md](seeds/skills/ops-hand-connectivity.md)。
+- **本地客户端设计已延期。** 这是工单记录的状态，当前跟踪文件中未找到该设计记录或对应的独立 PC 客户端，细节待主人提供原记录。现有 PC 路径为浏览器控制台和本地开发仓库。
+- **`spawn_task` 历史上的假成功。** 提交 `234eb14`、`bc4798d` 修复了未恢复的 Shell 失败和直达 `/shell` 子任务的状态，`c26c737` 补充父会话写回。当前引擎在普通收尾路径检查子任务最后一次 Shell 的错误或非零退出码，另对直达路径设失败摘要；判断结果时同时查 `tasks.status`、退出码和父会话写回，重现问题用现有回归测试。见 [engine.ts](apps/brain/src/runtime/engine.ts)、[subagent-shell-status.test.ts](apps/brain/src/subagent-shell-status.test.ts)、[ops-tasks-observability.test.ts](apps/brain/src/ops-tasks-observability.test.ts)。
+
+## 11. 安全开工清单
+
+1. 在 PC 仓库核对工作树与主分支，先读工单、入口和相关测试。代码更改从仓库开始，盒子接收已验收产物。
+2. 根目录运行 `pnpm install --frozen-lockfile`、`pnpm check:boundaries`、`pnpm build`、`pnpm test`。Brain 的 Office 附件测试需要在 Python 虚拟环境安装 `apps/brain/requirements-office.txt`，通过 `OFFICE_PYTHON` 指向该解释器。
+3. UI 运行 `pnpm --filter @my-agent/ui test` 和 `pnpm --filter @my-agent/ui lint`；hand 运行 `cargo test --manifest-path ops-hand/Cargo.toml`，Unix IPC、身份切换与 systemd 相关验收使用 Linux。改协议时同时验证 Shared、调用方和 Rust，Android 安装与更新补做真实设备验收。
+4. 按改动路径验证账号、人格、目标会话及审批状态。提交前审查 diff 和工作树，确认作者、提交者使用主人身份 `Zephyr-110 <3014905387@qq.com>`。按工单提交及推送，部署时复核 commit、产物摘要、健康检查与前端版本。
+5. 凭据、生产数据、sudo/用户组、Caddy 和 systemd 配置、`my-agent` 自部署/重启、`/etc` 回滚与外发都由主人明确授权。只读排查从状态、脱敏日志和版本证据开始。
+
+本地命令以根 [package.json](package.json)、[README.md](README.md) 和 [ci-release.yml](.github/workflows/ci-release.yml) 为准；导入边界由 [check-boundaries.mjs](scripts/check-boundaries.mjs) 和 [boundaries.allowlist.json](scripts/boundaries.allowlist.json) 管理。
