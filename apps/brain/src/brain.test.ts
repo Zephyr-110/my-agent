@@ -271,6 +271,77 @@ describe('@my-agent/brain core architecture', () => {
     });
   });
 
+  it('redacts secret env assignments in ops_audit_logs on write and during backup snapshot without skipping table audit', async () => {
+    const written = ctx.db.addAuditLog({
+      command: 'MASTER_TOKEN=super_secret_token_value grep hmac_secret /etc/my-agent/hand.toml',
+      exitCode: 0,
+      outputTail: 'hmac_secret = "abcdef0123456789"\nLLM_RELAY_API_KEY=sk-1234567890abcdef1234',
+      durationMs: 12,
+    });
+    expect(written.command).toContain('MASTER_TOKEN=***');
+    expect(written.command).not.toContain('super_secret_token_value');
+    expect(written.output_tail).toContain('hmac_secret=***');
+    expect(written.output_tail).toContain('LLM_RELAY_API_KEY=***');
+    expect(written.output_tail).not.toContain('abcdef0123456789');
+    expect(written.output_tail).not.toContain('sk-1234567890abcdef1234');
+
+    const truncated = ctx.db.addAuditLog({
+      command: 'NTFY_TOKEN=abc#defghi BACKUP_PASSPHRASE=a&b|c;d echo ok',
+      outputTail: 'MASTER_TOKEN="partial secret',
+    });
+    expect(truncated.command).toBe('NTFY_TOKEN=*** BACKUP_PASSPHRASE=*** echo ok');
+    expect(truncated.output_tail).toBe('MASTER_TOKEN=***');
+
+    ctx.db.sqlite
+      .prepare(
+        `INSERT INTO ops_audit_logs (id, task_id, approval_id, command, exit_code, output_tail, duration_ms, created_at)
+         VALUES (?, NULL, NULL, ?, 0, ?, 5, ?)`
+      )
+      .run(
+        'aud_legacy_env_row',
+        'grep HAND_HMAC_SECRET /etc/my-agent/brain.env',
+        'HAND_HMAC_SECRET=legacy_plain_secret_987654\nstatus=ok',
+        Date.now()
+      );
+
+    const rawAuditRepo = path.join(tmpDir, 'raw-audit-check');
+    fs.mkdirSync(rawAuditRepo, { recursive: true });
+    const rawDbPath = path.join(tmpDir, 'raw-unscrubbed.db');
+    await ctx.db.sqlite.backup(rawDbPath);
+    const rawAudit = auditStagedBackup({
+      repoDir: rawAuditRepo,
+      liveSecrets: [],
+      dbEncrypted: false,
+      unencryptedDbPath: rawDbPath,
+    });
+    expect(rawAudit.passed).toBe(false);
+    expect(rawAudit.findings).toContain(
+      'db:ops_audit_logs#aud_legacy_env_row: matched secret pattern "env_secret_assignment"'
+    );
+
+    const backupRes = await ctx.backup.runBackup({
+      trigger: 'test_ops_audit_scrub',
+      remoteOverride: null,
+      passphraseOverride: null,
+    });
+    expect(backupRes.ok).toBe(true);
+    expect(backupRes.manifest?.secret_audit.passed).toBe(true);
+    expect(backupRes.manifest?.secret_audit.findings).toEqual([]);
+    const snapshot = new Database(path.join(ctx.backup.repoDir, 'db', 'agent.db'), { readonly: true });
+    const query = 'SELECT command, output_tail FROM ops_audit_logs WHERE id = ?';
+    try {
+      expect(snapshot.prepare(query).get('aud_legacy_env_row')).toEqual({
+        command: 'grep HAND_HMAC_SECRET /etc/my-agent/brain.env',
+        output_tail: 'HAND_HMAC_SECRET=***\nstatus=ok',
+      });
+      expect(ctx.db.sqlite.prepare(query).get('aud_legacy_env_row')).toMatchObject({
+        output_tail: 'HAND_HMAC_SECRET=legacy_plain_secret_987654\nstatus=ok',
+      });
+    } finally {
+      snapshot.close();
+    }
+  });
+
   it('warns about short master tokens without rejecting the configuration', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

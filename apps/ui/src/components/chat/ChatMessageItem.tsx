@@ -1,11 +1,13 @@
 import type { MessageDto, SessionDto } from '@my-agent/shared';
+import { detectChatErrorMessage } from '../../lib/errorSummary';
 import { getPersonaIdentity } from '../../lib/persona';
 import type { AppTheme } from '../../lib/theme';
 import { isWakeupMessage } from '../../lib/wakeupMessages';
 import { MessageAttachmentsList } from '../ChatAttachments';
 import { CopyButton } from '../CopyButton';
+import { ErrorDetails } from '../ErrorDetails';
 import { SegmentedBubbles, SegmentedMarkdown } from '../MarkdownBody';
-import { OpsReplySurface } from './OpsReplySurface';
+import { OpsReplySurface, SubagentStatus } from './OpsReplySurface';
 import { ToolCallCard, type ToolCallRecord } from './ToolCallCard';
 
 interface ChatMessageItemProps {
@@ -55,6 +57,7 @@ export function ChatMessageItem({
 
   if (subagentMatch) {
     const [, taskId, status, body] = subagentMatch;
+    const subError = detectChatErrorMessage(body ?? '', { subagentStatus: status });
     if (isOps) {
       return (
         <div
@@ -89,15 +92,13 @@ export function ChatMessageItem({
         >
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="font-medium text-[var(--text-primary)]">后台分身回报</span>
-            <span className="font-mono text-xs text-[var(--text-muted)]">
-              {status} · {taskId}
-            </span>
+            <SubagentStatus status={status ?? ''} taskId={taskId ?? ''} />
           </div>
-          <SegmentedMarkdown
-            content={body ?? ''}
-            onNavigate={onNavigatePath}
-            className="text-sm"
-          />
+          {subError ? (
+            <ErrorDetails key={body} {...subError} />
+          ) : (
+            <SegmentedMarkdown content={body ?? ''} onNavigate={onNavigatePath} className="text-sm" />
+          )}
         </div>
         <div className="flex items-center gap-1 px-1">
           <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
@@ -176,6 +177,7 @@ export function ChatMessageItem({
 
   // Pet mode: existing persona label + grouped multi-bubble conversation
   const isGroupedAssistantReply = m.role === 'assistant' && sessionKind !== 'subagent';
+  const chatError = detectChatErrorMessage(m.content);
 
   if (!isGroupedAssistantReply) {
     return (
@@ -214,7 +216,11 @@ export function ChatMessageItem({
             <span>·</span>
             <span>陪伴聊天</span>
           </div>
-          <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
+          {chatError ? (
+            <ErrorDetails key={m.content} {...chatError} />
+          ) : (
+            <SegmentedMarkdown content={m.content} onNavigate={onNavigatePath} />
+          )}
         </div>
 
         <div className="flex items-center gap-1 px-1">
@@ -251,11 +257,22 @@ export function ChatMessageItem({
         </>
       )}
 
-      <SegmentedBubbles
-        content={m.content}
-        onNavigate={onNavigatePath}
-        animateEntrance={isNewlyAnimated}
-      />
+      {chatError ? (
+        <div
+          data-assistant-bubble="true"
+          className={`assistant-bubble assistant-bubble-first min-w-0 max-w-[96%] md:max-w-[92%] px-4 py-3 text-sm ${
+            isNewlyAnimated ? 'msg-assistant-enter' : ''
+          }`}
+        >
+          <ErrorDetails key={m.content} {...chatError} />
+        </div>
+      ) : (
+        <SegmentedBubbles
+          content={m.content}
+          onNavigate={onNavigatePath}
+          animateEntrance={isNewlyAnimated}
+        />
+      )}
 
       <div className="flex items-center gap-1 px-1">
         <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>

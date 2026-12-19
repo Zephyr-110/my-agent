@@ -19,7 +19,7 @@ export function ConsoleCamera({ transition, finish }: {
     const layer = veil.current!;
     const push = transition.direction === 'push';
     const duration = moving ? 420 : 140;
-    const coverAt = moving ? (push ? 310 : 55) : 70;
+    const coverAt = moving ? (push ? 260 : 55) : 70;
     const start = performance.now();
     let frameId = 0;
     let navigated = false;
@@ -55,7 +55,7 @@ export function ConsoleCamera({ transition, finish }: {
         });
       }
       const fadeIn = moving ? 55 : coverAt;
-      const fadeOut = moving ? (push ? 320 : 280) : coverAt;
+      const fadeOut = moving ? (push ? coverAt : 260) : coverAt;
       layer.style.opacity = String(easeSignature(clamp(elapsed / fadeIn)) *
         easeSignature(clamp((duration - elapsed) / (duration - fadeOut))));
     }
@@ -86,10 +86,13 @@ export function ConsoleCamera({ transition, finish }: {
 
   return createPortal(
     <div ref={veil} data-console-camera={transition.direction} data-camera-motion={moving ? 'dolly' : 'fade'}
-      data-theme="ops" aria-hidden="true" className="fixed inset-0 z-[95] overflow-hidden bg-[var(--bg-canvas)] opacity-0">
+      data-theme="ops" aria-hidden="true" className="fixed inset-0 z-[95] overflow-hidden bg-[var(--crt-base)] opacity-0">
       {moving && <>
         <img ref={room} src={LOGIN_ASSET_URLS.poster16x9} alt="" className="pointer-events-none absolute max-w-none select-none" />
-        <div ref={screen} className="absolute inset-0 origin-top-left bg-[var(--bg-canvas)]" />
+        <div
+          ref={screen}
+          className="absolute inset-0 origin-top-left [background:var(--crt-glow)]"
+        />
       </>}
     </div>, document.body
   );

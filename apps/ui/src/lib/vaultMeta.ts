@@ -87,12 +87,12 @@ export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
       desc: '架构分层与长期演进上下文',
       tag: '项目',
     },
-    'pet-daily-vibe.md': {
+    'pet/pet-daily-vibe.md': {
       title: '抠抠日常切片技能',
       desc: '把脱敏机房日常写成自然有网感的短动态',
       tag: '技能',
     },
-    'pet-promo-roast.md': {
+    'pet/pet-promo-roast.md': {
       title: '吐槽兼宣传软广技能',
       desc: '一边抠门吐槽主人一边硬核安利技术能力',
       tag: '技能',
@@ -108,7 +108,12 @@ export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     'pet/koukou-voice.md': { title: '网感语言', desc: '抠抠的聊天节奏与语感', tag: '技能' },
     'pet/pet-gentle-companion.md': { title: '可爱说话方式', desc: '抠抠的温柔陪伴', tag: '技能' },
   };
-  if (map[rel]) return map[rel]!;
+  const meta =
+    map[rel] ??
+    (!rel.includes('/') && vaultPath.startsWith('skills/')
+      ? (map[`pet/${rel}`] ?? map[`ops/${rel}`])
+      : undefined);
+  if (meta) return meta;
   if (rel.startsWith('daily/')) {
     const day = rel.replace(/^daily\//, '').replace(/\.md$/, '');
     return { title: `${day} 记忆日记`, desc: '当日对话提炼与脱敏工作切片', tag: '日记' };

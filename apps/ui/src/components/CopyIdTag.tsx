@@ -1,18 +1,34 @@
 import { Fragment, isValidElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, ChevronRight, Copy } from 'lucide-react';
 import { COPY_FEEDBACK_MS, copyPlainText } from '../lib/clipboard';
-import { splitTextWithRawIds } from '../lib/formatDisplay';
+import { describeRawSystemId, splitTextWithRawIds } from '../lib/formatDisplay';
 
 interface CopyIdTagProps {
   id: string;
   className?: string;
+  showRaw?: boolean;
 }
 
-/**
- * Compact clickable monospace pill for raw system IDs (`apr_*`, `tsk_*`, `pst_*`).
- * Reuses the shared `copyPlainText` + `COPY_FEEDBACK_MS` mechanism from CopyButton.
- */
-export function CopyIdTag({ id, className = '' }: CopyIdTagProps) {
+export function CopyIdTag({ id, className = '', showRaw = false }: CopyIdTagProps) {
+  const [expanded, setExpanded] = useState(false);
+  if (showRaw) return <RawIdButton id={id} className={className} />;
+  return (
+    <span className={`inline-flex max-w-full flex-wrap items-center gap-1 align-baseline ${className}`}>
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 cursor-pointer rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] px-2 py-1 text-xs text-[var(--text-secondary)]"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {describeRawSystemId(id)}
+        <ChevronRight className={`h-3 w-3 ${expanded ? 'rotate-90' : ''}`} />
+      </button>
+      {expanded && <RawIdButton id={id} />}
+    </span>
+  );
+}
+
+function RawIdButton({ id, className = '' }: CopyIdTagProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -39,10 +55,10 @@ export function CopyIdTag({ id, className = '' }: CopyIdTagProps) {
         void handleCopy();
       }}
       title={copied ? '已复制' : `点击复制 ${id}`}
-      aria-label={copied ? `已复制 ${id}` : `复制 ID ${id}`}
-      className={`inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] font-mono text-xs leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums align-baseline cursor-pointer transition-colors ${className}`}
+      aria-label={copied ? `已复制 ${id}` : `复制 ${describeRawSystemId(id)} ${id}`}
+      className={`inline-flex max-w-full items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] font-mono text-xs leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums align-baseline cursor-pointer transition-colors ${className}`}
     >
-      <span className="max-w-[168px] truncate">{copied ? '已复制' : id}</span>
+      <span className="break-all">{copied ? '已复制' : id}</span>
       {copied ? (
         <Check className="h-3 w-3 text-[var(--text-secondary)] shrink-0" strokeWidth={2.25} />
       ) : (

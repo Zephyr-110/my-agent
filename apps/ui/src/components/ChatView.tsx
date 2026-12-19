@@ -1,4 +1,5 @@
 import { ErrorDetails } from './ErrorDetails';
+import { detectChatErrorMessage } from '../lib/errorSummary';
 import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -587,6 +588,7 @@ export function ChatView({
   }, [activeId, cancelDeltaFrame, isOpsSession, petName, reloadSessionData, subscribeWs]);
 
   const isStreamingTail = streamDraft.length > 0 || liveTools.length > 0 || Boolean(liveShell);
+  const livePetError = !isOpsSession && streamDraft ? detectChatErrorMessage(streamDraft) : null;
   useEffect(() => {
     isStreamingRef.current = isStreamingTail;
   }, [isStreamingTail]);
@@ -1338,7 +1340,11 @@ export function ChatView({
                       )}
 
                     {streamDraft &&
-                      (activeSession?.kind === 'subagent' ? (
+                      (livePetError ? (
+                        <div className="assistant-bubble assistant-bubble-first max-w-[96%] px-4 py-3 text-sm">
+                          <ErrorDetails {...livePetError} />
+                        </div>
+                      ) : activeSession?.kind === 'subagent' ? (
                         <div className="msg-assistant-enter assistant-bubble-streaming max-w-[96%] md:max-w-[92%] muse-card-soft rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)] px-4 py-3 border-[var(--primary-border)]">
                           <SegmentedMarkdown
                             content={streamDraft}

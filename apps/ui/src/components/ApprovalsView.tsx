@@ -444,7 +444,15 @@ export function ApprovalsView({
                       <div className="text-xs font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap tabular-nums">
                         <span>{formatDateTime24(item.created_at)}</span>
                         <span>·</span>
-                        <CopyIdTag id={item.id} />
+                        <details className="font-sans">
+                          <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                            详情
+                          </summary>
+                          <div className="mt-1 flex items-center gap-1">
+                            <span className="text-[var(--text-secondary)]">审批编号：</span>
+                            <CopyIdTag id={item.id} showRaw />
+                          </div>
+                        </details>
                       </div>
 
                       {isPending && (

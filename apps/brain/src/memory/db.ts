@@ -37,6 +37,7 @@ import type {
   VisionMode,
 } from '@my-agent/shared';
 import { makeId, nowMs } from '../utils/id.js';
+import { redactOpsAuditText } from './audit-redact.js';
 
 export interface LlmProviderRow {
   id: string;
@@ -1431,6 +1432,8 @@ export class AgentDatabase {
   }): OpsAuditLogDto {
     const id = makeId('aud');
     const now = nowMs();
+    const safeCommand = redactOpsAuditText(input.command);
+    const safeOutputTail = input.outputTail != null ? redactOpsAuditText(input.outputTail) : null;
     this.sqlite
       .prepare(
         `INSERT INTO ops_audit_logs (
@@ -1441,9 +1444,9 @@ export class AgentDatabase {
         id,
         input.taskId ?? null,
         input.approvalId ?? null,
-        input.command,
+        safeCommand,
         input.exitCode ?? null,
-        input.outputTail ?? null,
+        safeOutputTail,
         input.durationMs ?? null,
         now
       );
@@ -1451,9 +1454,9 @@ export class AgentDatabase {
       id,
       task_id: input.taskId ?? null,
       approval_id: input.approvalId ?? null,
-      command: input.command,
+      command: safeCommand,
       exit_code: input.exitCode ?? null,
-      output_tail: input.outputTail ?? null,
+      output_tail: safeOutputTail,
       duration_ms: input.durationMs ?? null,
       created_at: now,
     };

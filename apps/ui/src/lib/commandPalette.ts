@@ -1,5 +1,6 @@
 import type { SessionDto } from '@my-agent/shared';
 import { platform } from '../platform/index.ts';
+import { sanitizeRawSystemIds } from './formatDisplay.ts';
 
 export type CommandIconKey =
   | 'ops'
@@ -155,7 +156,7 @@ export function filterCommandPaletteEntries(
     .map((s) => ({
       id: `session-${s.id}`,
       group: '历史会话',
-      title: s.title,
+      title: sanitizeRawSystemIds(s.title),
       subtitle: s.kind === 'pet' ? '抠抠会话 · 点击直达' : '酷酷会话 · 点击直达',
       path: `/chat?session=${encodeURIComponent(s.id)}`,
       keywords: [],

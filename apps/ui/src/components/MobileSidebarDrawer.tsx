@@ -2,6 +2,7 @@ import { useBackOverlay } from '../lib/appBack';
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from 'react';
 import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
+import { sanitizeRawSystemIds } from '../lib/formatDisplay';
 import type { AppTheme } from '../lib/theme';
 import { useMobileDrawerDrag } from '../lib/useMobileDrawerDrag';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
@@ -322,7 +323,7 @@ export function MobileSidebarDrawer({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm truncate">{s.title}</span>
+                        <span className="text-sm truncate">{sanitizeRawSystemIds(s.title)}</span>
                         <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
                         </span>

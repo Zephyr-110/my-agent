@@ -1,6 +1,7 @@
 import { type CSSProperties, useMemo, useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
+import { sanitizeRawSystemIds } from '../../lib/formatDisplay';
 import { useAnimatedPresence } from '../../lib/motionOrchestration';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../../lib/scrollMotion';
 import { type ChatPersonaMode, filterSessionsForChatMode } from '../../lib/sessionIsolation';
@@ -117,7 +118,7 @@ export function ChatSessionDrawer({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm truncate">{s.title}</span>
+                  <span className="text-sm truncate">{sanitizeRawSystemIds(s.title)}</span>
                   {!petName && <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                     {s.kind === 'pet' ? '陪伴' : s.kind === 'subagent' ? '后台' : '运维'}
                   </span>}

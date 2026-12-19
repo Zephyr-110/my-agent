@@ -1,3 +1,6 @@
+import { summarizeError } from './errorSummary.ts';
+import { sanitizeRawSystemIds } from './formatDisplay.ts';
+
 export interface ToolCallRecord {
   tool: string;
   status: string;
@@ -33,6 +36,7 @@ export interface ToolCardSummary {
 const WRITE_TOOLS = new Set([
   'write_memory',
   'etckeeper_commit',
+  'etckeeper_rollback',
   'record_daily_note',
   'review_pet_draft',
   'draft_pet_daily',
@@ -40,14 +44,23 @@ const WRITE_TOOLS = new Set([
   'create_scheduled_task',
   'update_scheduled_task',
   'disable_scheduled_task',
+  'delete_scheduled_task',
   'deliver_file',
   'spawn_task',
 ]);
 
 const READ_TOOLS = new Set([
   'read_memory',
+  'memory_search',
   'search_sessions',
   'read_session',
+  'read_file',
+  'search_files',
+  'list_dir',
+  'get_sys_metrics',
+  'get_service_status',
+  'get_service_logs',
+  'etckeeper_log',
   'list_pet_drafts',
   'list_pet_snippets',
   'list_scheduled_tasks',
@@ -59,10 +72,19 @@ const OP_DISPLAY_NAMES: Record<string, string> = {
   exec_shell: '终端命令',
   'shell.exec': '终端命令',
   read_memory: '读记忆',
+  memory_search: '搜记忆',
   write_memory: '写记忆',
   search_sessions: '搜会话',
   read_session: '读会话',
+  read_file: '读文件',
+  search_files: '搜文件',
+  list_dir: '列目录',
+  get_sys_metrics: '查主机指标',
+  get_service_status: '查服务状态',
+  get_service_logs: '查服务日志',
   etckeeper_commit: '配置快照',
+  etckeeper_rollback: '回滚配置',
+  etckeeper_log: '查配置快照',
   record_daily_note: '日常记录',
   list_pet_drafts: '查草稿',
   review_pet_draft: '审草稿',
@@ -73,6 +95,7 @@ const OP_DISPLAY_NAMES: Record<string, string> = {
   list_scheduled_tasks: '查定时',
   update_scheduled_task: '改定时',
   disable_scheduled_task: '停定时',
+  delete_scheduled_task: '删定时',
   web_search: '搜网页',
   web_fetch: '抓网页',
   deliver_file: '交付文件',
@@ -111,21 +134,31 @@ export function extractToolTargetPath(item: ToolCallRecord): string {
     const candidates = [
       inp.path,
       inp.file_path,
+      inp.unit,
       inp.command,
       inp.url,
       inp.query,
       inp.title,
-      inp.post_id,
-      inp.session_id,
       inp.name,
     ];
     for (const c of candidates) {
       if (typeof c === 'string' && c.trim()) {
-        return c.trim().replace(/\s+/g, ' ');
+        return sanitizeRawSystemIds(c.trim().replace(/\s+/g, ' '));
       }
     }
+    if (typeof inp.session_id === 'string' && inp.session_id.trim()) {
+      return '目标会话';
+    }
+    if (typeof inp.post_id === 'string' && inp.post_id.trim()) {
+      return '目标动态';
+    }
   }
-  return item.summary.replace(/\s+/g, ' ').trim() || item.tool;
+  if (item.status === 'error') {
+    const raw = item.summary.replace(/\s+/g, ' ').trim();
+    return summarizeError(raw, '工具执行失败').summary;
+  }
+  const cleaned = sanitizeRawSystemIds(item.summary.replace(/\s+/g, ' ').trim());
+  return cleaned || OP_DISPLAY_NAMES[item.tool] || item.tool;
 }
 
 function isL3Step(item: ToolCallRecord): boolean {

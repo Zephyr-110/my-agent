@@ -24,7 +24,7 @@ import {
   type SessionDto,
 } from '@my-agent/shared';
 import { api } from '../lib/api';
-import { formatDateTime24 } from '../lib/formatDisplay';
+import { formatDateTime24, sanitizeRawSystemIds } from '../lib/formatDisplay';
 
 export interface ScheduledTasksPanelProps {
   mode: 'ops' | 'pet';
@@ -543,7 +543,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                 )}
                 {eligibleSessions.map((sess) => (
                   <option key={sess.id} value={sess.id}>
-                    {sess.title}
+                    {sanitizeRawSystemIds(sess.title)}
                   </option>
                 ))}
               </select>
@@ -849,9 +849,9 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                         ? '同人格默认会话'
                         : !task.target_session_id
                         ? '每次新建会话'
-                        : task.target_session_title ??
+                        : sanitizeRawSystemIds(task.target_session_title ??
                           sessionTitleById.get(task.target_session_id) ??
-                          '原会话已删除（执行时使用同人格默认会话）'}
+                          '原会话已删除（执行时使用同人格默认会话）')}
                     </span>
                   </span>
                   <span>

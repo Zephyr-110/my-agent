@@ -369,6 +369,7 @@ export function VaultPetView({
                   key: 'backup',
                   label: '备份与恢复',
                   badge: backupBadge.isAlert ? '告警' : undefined,
+                  badgeAlert: backupBadge.isAlert,
                   icon: <HardDrive className="h-3.5 w-3.5" />,
                 },
               ]}
@@ -520,12 +521,17 @@ export function VaultPetView({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)] flex-wrap">
-                  <HardDrive className="h-4 w-4 text-[var(--primary)]" />
+                  <HardDrive
+                    className={`h-4 w-4 ${
+                      backupBadge.isAlert ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
+                    }`}
+                  />
                   <span>记忆与数据库备份</span>
                   {backupStatus && (
                     <span
                       className={`inline-flex items-center gap-2 px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${backupBadge.toneClass}`}
                     >
+                      {backupBadge.showSuccessDot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />}
                       {backupBadge.text}
                     </span>
                   )}

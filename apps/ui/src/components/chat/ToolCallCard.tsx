@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, Loader2, ShieldAlert } from 'lucide-react';
-import { truncatePathBySegments } from '../../lib/formatDisplay';
+import { sanitizeRawSystemIds, truncatePathBySegments } from '../../lib/formatDisplay';
 import {
   normalizeToolSteps,
   type NormalizedToolStep,
@@ -8,6 +8,7 @@ import {
   type ToolCardTone,
 } from '../../lib/toolCallMeta';
 import { CopyButton } from '../CopyButton';
+import { ErrorDetails } from '../ErrorDetails';
 
 export type { ToolCallRecord };
 
@@ -26,7 +27,7 @@ function ToneStatusIcon({ tone }: { tone: ToolCardTone }) {
     return <ShieldAlert className="h-3.5 w-3.5 text-[var(--danger)] shrink-0" />;
   }
   if (tone === 'error') {
-    return <AlertTriangle className="h-3.5 w-3.5 text-[var(--text-primary)] shrink-0" />;
+    return <AlertTriangle className="h-3.5 w-3.5 text-[var(--danger)] shrink-0" />;
   }
   if (tone === 'l2') {
     return <AlertTriangle className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" />;
@@ -59,6 +60,7 @@ function getTonePillClass(tone: ToolCardTone): string {
     case 'l2':
       return 'bg-[var(--warning-soft)] text-[var(--warning)]';
     case 'error':
+      return 'bg-[var(--danger-soft)] text-[var(--danger)]';
     case 'running':
       return 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]';
     default:
@@ -67,14 +69,15 @@ function getTonePillClass(tone: ToolCardTone): string {
 }
 
 function ToolStepRow({ step }: { step: NormalizedToolStep }) {
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [expanded, setDetailOpen] = useState<boolean | null>(null);
+  const detailOpen = expanded ?? step.status === 'error';
 
   return (
     <div className="border-t border-[var(--border)]/60 first:border-t-0">
       <button
         type="button"
         data-press-surface="row"
-        onClick={() => setDetailOpen((v) => !v)}
+        onClick={() => setDetailOpen(!detailOpen)}
         aria-expanded={detailOpen}
         data-tool-step-row={step.index}
         data-tool-write={step.isWrite ? 'true' : 'false'}
@@ -108,7 +111,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
           <Loader2 className="h-3 w-3 text-[var(--text-muted)] animate-spin shrink-0" />
         )}
         {step.status === 'error' && (
-          <span className="text-xs text-[var(--text-secondary)] shrink-0">ERR</span>
+          <span className="text-xs font-medium text-[var(--danger)] shrink-0">失败</span>
         )}
         {step.status === 'waiting_approval' && (
           <span className="text-xs text-[var(--warning)] shrink-0">待批</span>
@@ -122,23 +125,44 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
 
       {detailOpen && (
         <div className="px-3 pb-2">
-          <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <div className="pl-3 pr-1 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
-              <span className="text-xs font-mono text-[var(--terminal-muted)] truncate">
-                {step.tool} · 输入与输出
-              </span>
-              <CopyButton
-                text={step.detail}
-                label="复制详情"
-                copiedLabel="已复制"
-                variant="terminal"
-                ariaLabel={`复制 ${step.tool} 工具详情`}
+          {step.status === 'error' ? (
+            <div className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-sm text-[var(--text-primary)] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--danger)]">
+                  {step.opName}调用失败
+                </span>
+                <CopyButton
+                  text={step.detail}
+                  label="复制详情"
+                  copiedLabel="已复制"
+                  ariaLabel={`复制 ${step.opName} 错误详情`}
+                />
+              </div>
+              <ErrorDetails
+                key={step.detail}
+                raw={`${step.tool} ${step.detail}`}
+                fallback="工具执行失败，请展开查看原始信息。"
               />
             </div>
-            <pre className="px-3 py-2 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-52 overflow-y-auto leading-relaxed">
-              {step.detail}
-            </pre>
-          </div>
+          ) : (
+            <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
+              <div className="pl-3 pr-1 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+                <span className="text-xs font-mono text-[var(--terminal-muted)] truncate">
+                  {step.opName} · 输入与输出
+                </span>
+                <CopyButton
+                  text={step.detail}
+                  label="复制详情"
+                  copiedLabel="已复制"
+                  variant="terminal"
+                  ariaLabel={`复制 ${step.opName} 工具详情`}
+                />
+              </div>
+              <pre className="px-3 py-2 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-52 overflow-y-auto leading-relaxed">
+                {step.detail}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -158,12 +182,13 @@ export function ToolCallCard({
   interimNotes,
   keyPrefix,
 }: ToolCallCardProps) {
-  const [open, setOpen] = useState(false);
+  const [expanded, setOpen] = useState<boolean | null>(null);
 
   const { steps, summary } = useMemo(
     () => normalizeToolSteps(tools, shellOutput),
     [shellOutput, tools]
   );
+  const open = expanded ?? summary.tone === 'error';
 
   const activeRunningStep = useMemo(() => {
     for (let i = steps.length - 1; i >= 0; i -= 1) {
@@ -190,7 +215,7 @@ export function ToolCallCard({
       <button
         type="button"
         data-press-surface="row"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         aria-expanded={open}
         data-tool-card-toggle="true"
         className="w-full min-h-[40px] md:min-h-[38px] pl-4 pr-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-hover)]/65 cursor-pointer"
@@ -241,7 +266,7 @@ export function ToolCallCard({
                     key={`${keyPrefix}-note-${idx}`}
                     className="text-sm text-[var(--text-secondary)] leading-relaxed px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                   >
-                    {note}
+                    {sanitizeRawSystemIds(note)}
                   </p>
                 ))}
               </div>

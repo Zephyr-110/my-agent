@@ -14,6 +14,7 @@ import type {
 } from '@my-agent/shared';
 import type { NotifyAdapter } from '../adapters/notify.js';
 import type { BrainConfig } from '../config.js';
+import { redactOpsAuditText } from './audit-redact.js';
 import type { AgentDatabase } from './db.js';
 import type { VaultManager } from './vault.js';
 
@@ -45,6 +46,7 @@ const EXCLUDED_SENSITIVE_PATHS: string[] = [
   'auth_sessions (table scrubbed in snapshot)',
   'tenant_accounts (guest rows scrubbed in snapshot)',
   'tenant_invites (table scrubbed in snapshot)',
+  'ops_audit_logs (secret fields redacted in snapshot)',
 ];
 
 const FORBIDDEN_FILENAME_PATTERNS: RegExp[] = [
@@ -232,6 +234,12 @@ function collectLiveSecrets(config: BrainConfig): string[] {
   return Array.from(set);
 }
 
+function liveSecretPattern(secret: string, flags: string): RegExp {
+  const wordCharacter = '[\\p{L}\\p{M}\\p{N}\\p{Pc}]';
+  const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<!${wordCharacter})${escaped}(?!${wordCharacter})`, flags);
+}
+
 function scanTextForSecrets(
   text: string,
   sourceLabel: string,
@@ -257,15 +265,11 @@ export function auditStagedBackup(params: {
   unencryptedDbPath: string | null;
 }): BackupSecretAudit {
   const findings: string[] = [];
-  const wordCharacter = '[\\p{L}\\p{M}\\p{N}\\p{Pc}]';
   const liveSecrets = params.liveSecrets
     .filter((secret) => secret.length >= MIN_LIVE_SECRET_LENGTH)
     .map((secret) => ({
       length: secret.length,
-      pattern: new RegExp(
-        `(?<!${wordCharacter})${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!${wordCharacter})`,
-        'u'
-      ),
+      pattern: liveSecretPattern(secret, 'u'),
     }));
   const allFiles = collectFilesRecursive(params.repoDir).filter(
     (f) => f.rel !== 'BACKUP-MANIFEST.json' && f.rel !== '.gitignore' && f.rel !== '.gitattributes'
@@ -358,7 +362,11 @@ export function auditStagedBackup(params: {
 
 function readDbCounts(
   dbPath: string,
-  opts: { scrubTenantInvites?: boolean; scrubGuestAccounts?: boolean } = {}
+  opts: {
+    scrubTenantInvites?: boolean;
+    scrubGuestAccounts?: boolean;
+    auditSecrets?: readonly RegExp[];
+  } = {}
 ): {
   integrityOk: boolean;
   counts: {
@@ -377,6 +385,7 @@ function readDbCounts(
 
     const hasTable = snapDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?");
     if (integrityOk) {
+      let scrubbedAuditRows = false;
       snapDb.pragma('secure_delete = ON');
       snapDb.transaction(() => {
         if (hasTable.get('auth_sessions')) snapDb.exec('DELETE FROM auth_sessions');
@@ -386,8 +395,27 @@ function readDbCounts(
         if (opts.scrubGuestAccounts && hasTable.get('tenant_accounts')) {
           snapDb.exec("DELETE FROM tenant_accounts WHERE id <> 'owner'");
         }
+        if (opts.auditSecrets && hasTable.get('ops_audit_logs')) {
+          const rows = snapDb
+            .prepare('SELECT id, command, output_tail FROM ops_audit_logs')
+            .all() as Array<{ id: string; command: string; output_tail: string | null }>;
+          const updateStmt = snapDb.prepare(
+            'UPDATE ops_audit_logs SET command = ?, output_tail = ? WHERE id = ?'
+          );
+          for (const row of rows) {
+            const nextCmd = redactOpsAuditText(row.command, opts.auditSecrets);
+            const nextOut =
+              row.output_tail != null
+                ? redactOpsAuditText(row.output_tail, opts.auditSecrets)
+                : null;
+            if (nextCmd !== row.command || nextOut !== row.output_tail) {
+              updateStmt.run(nextCmd, nextOut, row.id);
+              scrubbedAuditRows = true;
+            }
+          }
+        }
       })();
-      if (opts.scrubTenantInvites || opts.scrubGuestAccounts) {
+      if (opts.scrubTenantInvites || opts.scrubGuestAccounts || scrubbedAuditRows) {
         snapDb.exec('VACUUM');
       }
     }
@@ -632,10 +660,13 @@ export class BackupService {
 
       // 3. WAL-safe online SQLite backup (zero downtime for live brain)
       const dbEncrypted = Boolean(passphrase);
+      const liveSecrets = collectLiveSecrets(this.config);
+      const auditSecrets = liveSecrets.map((secret) => liveSecretPattern(secret, 'gu'));
       await this.db.sqlite.backup(tmpSnapPath);
       const { integrityOk, counts: dbCounts } = readDbCounts(tmpSnapPath, {
         scrubTenantInvites: true,
         scrubGuestAccounts: !dbEncrypted,
+        auditSecrets,
       });
       if (!integrityOk) {
         throw new Error('SQLite snapshot failed PRAGMA integrity_check');
@@ -694,7 +725,7 @@ export class BackupService {
 
             const { integrityOk: tenantIntegrityOk, counts: tenantDbCounts } = readDbCounts(
               tenantTmpSnap,
-              { scrubTenantInvites: true, scrubGuestAccounts: false }
+              { scrubTenantInvites: true, scrubGuestAccounts: false, auditSecrets }
             );
             if (!tenantIntegrityOk) {
               throw new Error(`Tenant SQLite snapshot (${userId}) failed PRAGMA integrity_check`);
@@ -724,7 +755,6 @@ export class BackupService {
       }
 
       // 5. Self-proving secret audit gate (BEFORE commit & push!)
-      const liveSecrets = collectLiveSecrets(this.config);
       const secretAudit = auditStagedBackup({
         repoDir: this.repoDir,
         liveSecrets,

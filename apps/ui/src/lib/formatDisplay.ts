@@ -101,8 +101,25 @@ export function formatCommandWithTruncatedPaths(command: string, maxPathLen = 36
   );
 }
 
-export const RAW_SYSTEM_ID_EXACT_RE = /^(?:apr|tsk|pst)_[A-Za-z0-9][A-Za-z0-9_-]{4,}[A-Za-z0-9]$/;
-const RAW_SYSTEM_ID_INLINE_RE = /\b((?:apr|tsk|pst)_[A-Za-z0-9][A-Za-z0-9_-]{4,}[A-Za-z0-9])\b/g;
+export const RAW_SYSTEM_ID_EXACT_RE =
+  /^(?:sess|apr|tsk|pst|aud)_[A-Za-z0-9][A-Za-z0-9_-]{4,}[A-Za-z0-9]$/;
+const RAW_SYSTEM_ID_INLINE_RE =
+  /\b((?:sess|apr|tsk|pst|aud)_[A-Za-z0-9][A-Za-z0-9_-]{4,}[A-Za-z0-9])\b/g;
+
+export function describeRawSystemId(id: string): string {
+  if (id.startsWith('sess_')) return '会话编号';
+  if (id.startsWith('apr_')) return '审批编号';
+  if (id.startsWith('tsk_')) return '任务编号';
+  if (id.startsWith('pst_')) return '动态编号';
+  if (id.startsWith('aud_')) return '审计编号';
+  return '内部编号';
+}
+
+export function sanitizeRawSystemIds(text: string): string {
+  if (!text) return text;
+  RAW_SYSTEM_ID_INLINE_RE.lastIndex = 0;
+  return text.replace(RAW_SYSTEM_ID_INLINE_RE, (id) => describeRawSystemId(id));
+}
 
 export interface TextIdSegment {
   kind: 'text' | 'id';

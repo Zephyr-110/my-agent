@@ -38,6 +38,7 @@ export interface SegmentedTabItem<K extends string> {
   key: K;
   label: string;
   badge?: string | number | null;
+  badgeAlert?: boolean;
   icon?: ReactNode;
 }
 
@@ -140,9 +141,11 @@ export function SegmentedTabs<K extends string>({
             {item.badge !== undefined && item.badge !== null && (
               <span
                 className={`font-mono text-xs tabular-nums px-2 rounded-[var(--radius-pill)] ${
-                  active
-                    ? 'bg-[var(--bg-active-pill-badge)] text-[var(--text-active-pill)]'
-                    : 'bg-[var(--bg-inactive-pill-badge)] text-[var(--text-secondary)]'
+                  item.badgeAlert
+                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                    : active
+                      ? 'bg-[var(--bg-active-pill-badge)] text-[var(--text-active-pill)]'
+                      : 'bg-[var(--bg-inactive-pill-badge)] text-[var(--text-secondary)]'
                 }`}
               >
                 {item.badge}

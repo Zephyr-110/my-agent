@@ -13,10 +13,9 @@ import {
 import type { TaskDto } from '@my-agent/shared';
 import { api } from '../../lib/api';
 import { COPY_FEEDBACK_MS, copyPlainText } from '../../lib/clipboard';
-import { formatDateTime24 } from '../../lib/formatDisplay';
+import { formatDateTime24, sanitizeRawSystemIds } from '../../lib/formatDisplay';
 import {
   describeTaskStatus,
-  formatShortTaskId,
   formatTaskDuration,
   formatTaskModeLabel,
   formatTaskTokens,
@@ -56,10 +55,10 @@ function CopyableTaskId({ id }: { id: string }) {
       data-ops-task-copy-id={id}
       onClick={() => void handleCopy()}
       title={copied ? '已复制' : `点击复制完整 ID：${id}`}
-      aria-label={copied ? `已复制 ${id}` : `复制任务 ID ${id}`}
+      aria-label={copied ? `已复制 ${id}` : `复制编号 ${id}`}
       className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] font-mono text-sm leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums cursor-pointer transition-colors shrink-0"
     >
-      <span>{copied ? '已复制' : formatShortTaskId(id)}</span>
+      <span className="break-all">{copied ? '已复制' : id}</span>
       {copied ? (
         <Check className="h-3 w-3 text-[var(--text-secondary)] shrink-0" strokeWidth={2.25} />
       ) : (
@@ -270,6 +269,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                 const tokens = formatTaskTokens(task.prompt_tokens, task.completion_tokens);
                 const duration = formatTaskDuration(task.duration_ms);
                 const summaryText = resolveTaskSummaryText(task);
+                const displaySummary = sanitizeRawSystemIds(summaryText);
                 const canAbort = isAbortableTaskStatus(task.status);
                 const isAborting = Boolean(abortingIds[task.id]);
 
@@ -282,13 +282,12 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <CopyableTaskId id={task.id} />
                         <span className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] font-mono text-xs text-[var(--text-secondary)]">
                           {formatTaskModeLabel(task.mode)}
                         </span>
                         {task.parent_task_id && (
                           <span
-                            title={`父任务：${task.parent_task_id}`}
+                            title="由主对话派发的后台子任务"
                             className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)]"
                           >
                             子任务
@@ -326,17 +325,52 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <p
-                        title={summaryText}
-                        className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
-                      >
-                        {summaryText}
-                      </p>
+                    <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
+                      {task.status === 'FAILED' ? (
+                        <div className="min-w-0 flex-1 text-[var(--text-secondary)]">
+                          <ErrorDetails
+                            key={`${task.id}:${summaryText}`}
+                            raw={summaryText}
+                            fallback="后台任务执行失败，请展开查看原始信息。"
+                          />
+                        </div>
+                      ) : (
+                        <p
+                          title={displaySummary}
+                          className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
+                        >
+                          {displaySummary}
+                        </p>
+                      )}
                       <span className="shrink-0 font-mono text-xs text-[var(--text-muted)] tabular-nums">
                         {formatDateTime24(task.created_at)}
                       </span>
                     </div>
+
+                    <details className="text-xs text-[var(--text-muted)]">
+                      <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                        任务详情
+                      </summary>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-[var(--text-secondary)]">任务编号：</span>
+                        <CopyableTaskId id={task.id} />
+                        {task.status !== 'FAILED' && displaySummary !== summaryText && (
+                          <span className="basis-full break-all">{summaryText}</span>
+                        )}
+                        {task.parent_task_id && (
+                          <>
+                            <span className="text-[var(--text-secondary)]">父任务：</span>
+                            <CopyableTaskId id={task.parent_task_id} />
+                          </>
+                        )}
+                        {task.session_id && (
+                          <>
+                            <span className="text-[var(--text-secondary)]">所属会话：</span>
+                            <CopyableTaskId id={task.session_id} />
+                          </>
+                        )}
+                      </div>
+                    </details>
                   </div>
                 );
               })}

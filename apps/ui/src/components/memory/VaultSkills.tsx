@@ -30,8 +30,8 @@ function SkillRow({ skill, open, toggle }: {
 
   return (
     <div data-skill-enabled={skill.enabled} className="muse-card p-[var(--density-card-pad)] space-y-3">
-      <div className={`flex flex-wrap items-center justify-between gap-4 ${skill.enabled ? '' : 'opacity-50 focus-within:opacity-100'}`}>
-        <div className="min-w-0 flex-1 basis-40">
+      <div className="group flex flex-wrap items-center justify-between gap-4">
+        <div className={`min-w-0 flex-1 basis-40 ${skill.enabled ? '' : 'opacity-50 group-focus-within:opacity-100'}`}>
           <h4 className="text-sm font-semibold text-[var(--text-primary)] break-words">{title}</h4>
           <p className="mt-1 text-sm text-[var(--text-secondary)] break-words">
             {hasChineseTitle ? meta.desc : skill.description}
@@ -39,17 +39,17 @@ function SkillRow({ skill, open, toggle }: {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button type="button" onClick={() => open(skill.path)}
-            className="btn-secondary h-10 md:h-8 px-4 text-sm inline-flex items-center gap-1 cursor-pointer">
+            className={`btn-secondary h-10 md:h-8 px-4 text-sm inline-flex items-center gap-1 cursor-pointer ${skill.enabled ? '' : 'opacity-50 hover:opacity-100 focus-visible:opacity-100'}`}>
             <Eye className="h-3.5 w-3.5" />查看指令
           </button>
           <button type="button" role="switch" aria-checked={skill.enabled} aria-label={`启用技能 ${title}`}
             disabled={pending} aria-busy={pending} onClick={() => void changeEnabled()}
             className="btn-tactile min-h-10 px-1 cursor-pointer disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
             <span aria-hidden="true" className={`relative block h-7 w-12 rounded-full border transition-colors ${
-              skill.enabled ? 'border-transparent bg-[var(--text-primary)]' : 'border-[var(--text-primary)] bg-transparent'
+              skill.enabled ? 'border-transparent bg-[var(--text-primary)]' : 'border-[var(--text-secondary)] bg-[var(--bg-soft)]'
             }`}>
               <span className={`absolute left-1 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full transition-transform motion-reduce:transition-none ${
-                skill.enabled ? 'translate-x-5 bg-[var(--bg-canvas)]' : 'bg-[var(--text-primary)]'
+                skill.enabled ? 'translate-x-5 bg-[var(--bg-canvas)]' : 'bg-[var(--text-secondary)]'
               }`} />
             </span>
           </button>

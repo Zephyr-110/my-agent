@@ -133,9 +133,9 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             </p>
           ),
           strong: ({ children }) => (
-            <strong className="font-medium text-[var(--text-primary)]">{children}</strong>
+            <strong className="font-medium text-[var(--text-primary)]"><CopyIdNodes>{children}</CopyIdNodes></strong>
           ),
-          em: ({ children }) => <em className="italic text-[var(--text-secondary)]">{children}</em>,
+          em: ({ children }) => <em className="italic text-[var(--text-secondary)]"><CopyIdNodes>{children}</CopyIdNodes></em>,
           ul: ({ children }) => (
             <ul className="my-2 first:mt-0 last:mb-0 pl-6 list-disc space-y-1 marker:text-[var(--primary)]">
               {children}
@@ -222,7 +222,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             }
             return (
               <code className="px-1 rounded-[var(--radius-control)] bg-[var(--neutral-bg)] font-mono text-sm text-[var(--text-primary)]">
-                {children}
+                <CopyIdNodes>{children}</CopyIdNodes>
               </code>
             );
           },

@@ -408,7 +408,7 @@ export function OpsView({
           <ScheduledTasksPanel mode="ops" isActive={isActive} />
         ) : (
           <>
-        <section ref={healthSectionRef} id="ops-health" aria-live="polite" className="space-y-3">
+        <section ref={healthSectionRef} aria-label="主机健康概览" aria-live="polite" className="space-y-3">
           {loading ? (
             <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
           ) : !metrics ? (
@@ -435,7 +435,7 @@ export function OpsView({
             <div className="flex items-center gap-3 min-w-0 flex-wrap">
               <HardDrive
                 className={`h-4 w-4 shrink-0 ${
-                  backupBadge.isAlert ? 'text-[var(--text-secondary)]' : 'text-[var(--primary)]'
+                  backupBadge.isAlert ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
                 }`}
               />
               <span className="text-sm font-medium text-[var(--text-primary)]">
@@ -444,6 +444,7 @@ export function OpsView({
               <span
                 className={`inline-flex items-center gap-2 px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${backupBadge.toneClass}`}
               >
+                {backupBadge.showSuccessDot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />}
                 {backupBadge.text}
               </span>
               <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
@@ -542,15 +543,25 @@ export function OpsView({
                         租户加密快照（{manifest.tenants.length} 个）
                       </div>
                       <div className="space-y-1">
-                        {manifest.tenants.map((tenant) => (
+                        {manifest.tenants.map((tenant, idx) => (
                           <div
                             key={tenant.user_id}
-                            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--text-secondary)]"
+                            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2 space-y-1 text-sm text-[var(--text-secondary)]"
                           >
-                            <span className="text-[var(--text-primary)]">{tenant.user_id}</span>
-                            <span>
-                              {tenant.db_encrypted ? '已加密' : '未加密'} · 记忆 {tenant.counts.memory_files} · 会话 {tenant.counts.sessions} · 消息 {tenant.counts.messages}
-                            </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[var(--text-primary)]">租户 #{idx + 1}</span>
+                              <span>
+                                {tenant.db_encrypted ? '已加密' : '未加密'} · 记忆 {tenant.counts.memory_files} · 会话 {tenant.counts.sessions} · 消息 {tenant.counts.messages}
+                              </span>
+                            </div>
+                            <details className="text-xs text-[var(--text-muted)]">
+                              <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                                查看租户标识
+                              </summary>
+                              <div className="mt-1 font-mono break-all text-[var(--text-secondary)]">
+                                {tenant.user_id}
+                              </div>
+                            </details>
                           </div>
                         ))}
                       </div>
@@ -568,7 +579,7 @@ export function OpsView({
         </div>
 
         {/* Section 2: 快照（/etc 配置快照回滚） */}
-        <section ref={snapshotsSectionRef} id="ops-snapshots" className="muse-card p-[var(--density-card-pad)] space-y-3">
+        <section ref={snapshotsSectionRef} aria-label="系统配置快照" className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
@@ -617,7 +628,7 @@ export function OpsView({
               <span className="font-mono text-[var(--text-muted)] mr-1.5">
                 {selectedCommitObj.hash.slice(0, 7)}
               </span>
-              <span>{selectedCommitObj.message}</span>
+              <span><CopyIdText text={selectedCommitObj.message} /></span>
             </p>
           )}
 
@@ -671,7 +682,7 @@ export function OpsView({
                   <div key={log.id} className="px-3 py-3 space-y-1 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <code className="font-mono text-[var(--text-primary)] break-all">
-                        {formatCommandWithTruncatedPaths(log.command, 56)}
+                        <CopyIdText text={formatCommandWithTruncatedPaths(log.command, 56)} />
                       </code>
                       <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs">
                         <span className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-secondary)]">
@@ -684,7 +695,16 @@ export function OpsView({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--text-muted)] tabular-nums">
                       <span>{formatDateTime24(log.created_at)}</span>
-                      {log.approval_id && <span>审批：{log.approval_id}</span>}
+                      {log.approval_id && (
+                        <details className="font-sans">
+                          <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                            审批详情
+                          </summary>
+                          <div className="mt-1 font-mono text-[var(--text-secondary)] break-all">
+                            {log.approval_id}
+                          </div>
+                        </details>
+                      )}
                     </div>
                   </div>
                 );

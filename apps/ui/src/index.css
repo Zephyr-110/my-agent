@@ -125,6 +125,8 @@
 
   /* Surfaces — Warm-Black & Warm Graphite Monochrome Base (Trial Scheme A) */
   --bg-canvas: #0c0b0a;
+  --crt-base: #29251f;
+  --crt-glow: radial-gradient(ellipse at center, #5b4f3d 0%, #3a3228 58%, var(--crt-base) 100%);
   --bg-sidebar: #12110f;
   --bg-card: #161412;
   --bg-surface: #1d1a17;

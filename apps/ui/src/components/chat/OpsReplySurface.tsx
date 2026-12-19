@@ -1,7 +1,39 @@
 import { CornerDownRight, RotateCcw } from 'lucide-react';
+import { detectChatErrorMessage } from '../../lib/errorSummary';
 import { CopyButton } from '../CopyButton';
+import { CopyIdTag } from '../CopyIdTag';
+import { ErrorDetails } from '../ErrorDetails';
 import { SegmentedMarkdown } from '../MarkdownBody';
 import { ToolCallCard, type ToolCallRecord } from './ToolCallCard';
+
+function formatSubagentStatusLabel(status: string): string {
+  switch (status.toUpperCase()) {
+    case 'COMPLETED':
+      return '已完成';
+    case 'FAILED':
+      return '执行失败';
+    case 'ABORTED':
+      return '已中止';
+    case 'RUNNING':
+      return '运行中';
+    default:
+      return status;
+  }
+}
+
+export function SubagentStatus({ status, taskId }: { status: string; taskId: string }) {
+  return (
+    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+      <span>{formatSubagentStatusLabel(status)}</span>
+      {taskId && (
+        <details>
+          <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">详情</summary>
+          <div className="mt-1"><CopyIdTag id={taskId} showRaw /></div>
+        </details>
+      )}
+    </div>
+  );
+}
 
 interface OpsThinkingPillProps {
   phase: 'awake' | 'thinking';
@@ -72,6 +104,7 @@ export function OpsReplySurface({
   const hasTools =
     tools.length > 0 || Boolean(shellOutput) || Boolean(interimNotes && interimNotes.length > 0);
   const showBubble = content.length > 0 || (streaming && !hasTools);
+  const chatError = detectChatErrorMessage(content, { subagentStatus: subagentHeader?.status });
 
   return (
     <div
@@ -103,20 +136,20 @@ export function OpsReplySurface({
               <span className="font-medium text-[var(--text-primary)]">
                 {subagentHeader ? '后台分身回报' : systemLabel}
               </span>
-              {subagentHeader && (
-                <span className="text-xs text-[var(--text-muted)]">
-                  {subagentHeader.status} · <span className="font-mono">{subagentHeader.taskId}</span>
-                </span>
-              )}
+              {subagentHeader && <SubagentStatus {...subagentHeader} />}
             </div>
           )}
 
-          <SegmentedMarkdown
-            content={content}
-            onNavigate={onNavigate}
-            streaming={streaming}
-            seamless
-          />
+          {chatError ? (
+            <ErrorDetails key={content} raw={chatError.raw} fallback={chatError.fallback} />
+          ) : (
+            <SegmentedMarkdown
+              content={content}
+              onNavigate={onNavigate}
+              streaming={streaming}
+              seamless
+            />
+          )}
         </div>
       )}
 
