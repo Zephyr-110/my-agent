@@ -48,6 +48,34 @@ function getTools(opts: Parameters<typeof createReadOnlyFsTools>[0]) {
 }
 
 describe('read-only ops filesystem & metrics tools', () => {
+  it('lists only safe immediate directory entries for ops and rejects escapes', async () => {
+    const allowedDir = makeTempDir('ro-list-');
+    const outsideDir = makeTempDir('ro-outside-');
+    const escape = path.join(allowedDir, 'escape');
+    fs.symlinkSync(outsideDir, escape, process.platform === 'win32' ? 'junction' : 'dir');
+    fs.mkdirSync(path.join(allowedDir, 'docs'));
+    fs.writeFileSync(path.join(allowedDir, 'docs', 'nested.txt'), 'nested');
+    fs.writeFileSync(path.join(allowedDir, 'note.txt'), 'hello');
+    fs.writeFileSync(path.join(allowedDir, '.env'), 'private');
+
+    const registry = new ToolRegistry();
+    registry.registerMany(createReadOnlyFsTools({ allowedDirs: [allowedDir] }));
+    const { executors } = registry.buildForTask(dummyCtx, dummyCtx.spawnSubagentTask);
+    const pet = registry.buildForTask({ ...dummyCtx, isPetMode: true }, dummyCtx.spawnSubagentTask);
+    expect(pet.tools).not.toHaveProperty('list_dir');
+    const list = (dir: string) => executors.list_dir!({ path: dir }, 'tc_list');
+    await expect(list(allowedDir)).resolves.toMatchObject({
+      count: 2,
+      truncated: false,
+      entries: [
+        { name: 'docs', type: 'directory', size: expect.any(Number) },
+        { name: 'note.txt', type: 'file', size: 5 },
+      ],
+    });
+    await expect(list(outsideDir)).rejects.toThrow(/outside allowed/i);
+    await expect(list(escape)).rejects.toThrow(/outside allowed/i);
+  });
+
   it('uses safe default allowed dirs and supports READ_FILE_ALLOWED_DIRS env override', () => {
     expect(DEFAULT_READ_FILE_ALLOWED_DIRS).toEqual([
       '/opt/my-agent',

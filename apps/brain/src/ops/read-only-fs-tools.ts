@@ -284,7 +284,7 @@ async function readSafeFileSlice(
 }
 
 /**
- * Ops-only read-only filesystem tools (`read_file`, `search_files`).
+ * Ops-only read-only filesystem tools (`read_file`, `search_files`, `list_dir`).
  * Enforces directory allowlist, realpath symlink escape checks, sensitive path blacklist,
  * binary file rejection, and strict byte/line/file/depth/time caps.
  */
@@ -526,6 +526,41 @@ export function createReadOnlyFsTools(deps: ReadOnlyFsToolsDeps = {}): Registere
           files_scanned: filesScanned,
           truncated,
         };
+      },
+    },
+    {
+      name: 'list_dir',
+      scope: 'ops',
+      buildDefinition: () =>
+        tool({
+          description:
+            `List up to ${SEARCH_MAX_FILES} immediate entries in an allowed directory with name, type and size in bytes. Omits sensitive paths and symlinks.`,
+          inputSchema: z.object({
+            path: z.string().min(1).describe('Directory path within allowed read-only directories'),
+          }),
+        }),
+      execute: async (input) => {
+        const allowedDirs = await resolveCanonicalAllowedDirs(configuredDirs);
+        const realPath = await resolveSafeTargetPath(String(input.path ?? ''), allowedDirs);
+        const entries: Array<{ name: string; type: 'file' | 'directory'; size: number }> = [];
+        let truncated = false;
+        for await (const entry of await fs.opendir(realPath)) {
+          const fullPath = path.join(realPath, entry.name);
+          if (entry.isSymbolicLink() || isSensitivePath(fullPath)) continue;
+          const stat = await fs.lstat(fullPath).catch(() => null);
+          if (!stat || (!stat.isFile() && !stat.isDirectory())) continue;
+          if (entries.length >= SEARCH_MAX_FILES) {
+            truncated = true;
+            break;
+          }
+          entries.push({
+            name: entry.name,
+            type: stat.isDirectory() ? 'directory' : 'file',
+            size: stat.size,
+          });
+        }
+        entries.sort((left, right) => left.name.localeCompare(right.name));
+        return { path: realPath, entries, count: entries.length, truncated };
       },
     },
   ];
