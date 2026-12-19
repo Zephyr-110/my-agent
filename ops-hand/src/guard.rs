@@ -426,6 +426,16 @@ impl SecurityGuard {
         expected_action: &str,
         params: &Value,
     ) -> Result<(), String> {
+        self.verify_hmac_token_at(token, expected_action, params, Utc::now().timestamp())
+    }
+
+    fn verify_hmac_token_at(
+        &self,
+        token: &str,
+        expected_action: &str,
+        params: &Value,
+        now: i64,
+    ) -> Result<(), String> {
         let parts: Vec<&str> = token.trim().split('.').collect();
         if parts.len() != 2 {
             return Err("Malformed approval token format".to_string());
@@ -452,9 +462,11 @@ impl SecurityGuard {
         let payload: HmacTokenPayload = serde_json::from_slice(&payload_bytes)
             .map_err(|_| "Invalid JSON in token payload".to_string())?;
 
-        let now = Utc::now().timestamp();
         if payload.exp <= now {
             return Err("Approval token has expired".to_string());
+        }
+        if payload.exp > now + 300 {
+            return Err("Approval token expiry exceeds 300 seconds".to_string());
         }
 
         if payload.action != expected_action {
@@ -477,6 +489,14 @@ impl SecurityGuard {
             .used_nonces
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let expired: Vec<_> = cache
+            .iter()
+            .filter(|(_, exp)| **exp <= now)
+            .map(|(nonce, _)| nonce.clone())
+            .collect();
+        for nonce in expired {
+            cache.pop(&nonce);
+        }
         if cache.contains(&payload.nonce) {
             return Err("Approval token nonce already used (replay rejected)".to_string());
         }
@@ -612,6 +632,35 @@ mod tests {
     }
 
     #[test]
+    fn limits_signed_token_lifetime_and_prunes_expired_nonces() {
+        let cfg = HandConfig::default();
+        let guard = SecurityGuard::from_config(&cfg);
+        let params = json!({ "command": "ufw allow 443/tcp" });
+        let now = Utc::now().timestamp();
+        let verify = |exp, nonce: &str| {
+            let payload = HmacTokenPayload {
+                req_id: "req_expiry".to_string(),
+                action: "shell.exec".to_string(),
+                params_sha256: SecurityGuard::params_sha256(&params),
+                exp,
+                nonce: nonce.to_string(),
+            };
+            let token = sign_token(&cfg.hmac_secret, &payload);
+            guard.verify_hmac_token_at(&token, "shell.exec", &params, now)
+        };
+        assert!(verify(now + 301, "nonce_expiry").is_err());
+        guard
+            .used_nonces
+            .lock()
+            .unwrap()
+            .put("stale_nonce".into(), now);
+        assert!(verify(now + 60, "nonce_expiry").is_ok());
+        assert!(!guard.used_nonces.lock().unwrap().contains("stale_nonce"));
+        assert!(verify(now + 60, "nonce_expiry").is_err());
+        assert!(verify(now + 300, "nonce_boundary").is_ok());
+    }
+
+    #[test]
     fn validates_hmac_token_once_and_rejects_replay_and_tampering() {
         let cfg = HandConfig::default();
         let guard = SecurityGuard::from_config(&cfg);
@@ -654,15 +703,11 @@ mod tests {
         let ts_token = "eyJyZXFfaWQiOiJyZXFfZ29sZGVuXzAxIiwiYWN0aW9uIjoic2hlbGwuZXhlYyIsInBhcmFtc19zaGEyNTYiOiI0ZmE4OGU5ZjZkOGU1MDJlZGNlZWZmZmY2NWVlY2M4ODYyOTc3MDRjYWFjNDBmOTgzODAxOGEwMDgyMzM5MmE5IiwiZXhwIjo0MTAyNDQ0ODAwLCJub25jZSI6Im5vbmNlX2dvbGRlbl8wMDAxIn0.7HUQ5IsNw0p7szV7RIGCZzE2mZWgirPgN7eGg-rXcrw";
         let params = json!({ "command": "ufw allow 443/tcp", "cwd": "/etc/caddy" });
 
-        assert_eq!(
-            guard.check_request("shell.exec", &params, Some(ts_token)),
-            GuardDecision::Allowed
-        );
+        let now = 4_102_444_800 - 60;
+        let verify = || guard.verify_hmac_token_at(ts_token, "shell.exec", &params, now);
+        assert_eq!(verify(), Ok(()));
         // Second use must be rejected as replay
-        assert!(matches!(
-            guard.check_request("shell.exec", &params, Some(ts_token)),
-            GuardDecision::InvalidToken { .. }
-        ));
+        assert!(verify().unwrap_err().contains("replay"));
     }
 
     #[test]

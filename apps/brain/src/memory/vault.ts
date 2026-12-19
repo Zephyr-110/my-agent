@@ -596,8 +596,11 @@ export class VaultManager {
   }
 
   appendDailyNote(entry: string, dateStr = todayDateString()): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      throw new Error('Invalid daily note date: expected YYYY-MM-DD');
+    }
     const rel = `daily/${dateStr}.md`;
-    const abs = path.join(this.memoriesDir, rel);
+    const { absPath: abs } = this.resolveVaultPath(`memories/${rel}`);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const header = fs.existsSync(abs) ? '' : `# ${dateStr} 日记\n\n`;
     const stamped = `- [${new Date().toISOString()}] ${entry.trim()}\n`;

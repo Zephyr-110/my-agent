@@ -312,9 +312,9 @@ export class SocialAdapter {
         const parsed = JSON.parse(customTemplate);
         if (Array.isArray(parsed)) {
           return parsed.map((arg) =>
-            String(arg)
-              .replaceAll('{{caption}}', content)
-              .replaceAll('{{media}}', mediaPaths[0] ?? '')
+            String(arg).replace(/\{\{(caption|media)\}\}/g, (_, key) =>
+              key === 'caption' ? content : mediaPaths[0] ?? ''
+            )
           );
         }
       } catch {

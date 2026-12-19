@@ -178,6 +178,21 @@ describe('@my-agent/brain core architecture', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('rejects daily note traversal without creating a file', () => {
+    expect(() => ctx.vault.appendDailyNote('blocked', '../evil')).toThrow(/Invalid daily note date/);
+    expect(fs.existsSync(path.join(tmpDir, 'memories', 'evil.md'))).toBe(false);
+  });
+
+  it('does not expand placeholders inside a Douyin caption', () => {
+    vi.stubEnv('DOUYIN_CLI_ARGS_JSON', JSON.stringify(['{{caption}}', '{{media}}']));
+    try {
+      const caption = 'literal {{media}} and $&';
+      expect(ctx.social['buildDouyinArgs'](caption, ['clip.mp4'])).toEqual([caption, 'clip.mp4']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('enforces Vault physical directory isolation for pet mode & caps INDEX.md at 200 lines', () => {
     expect(ctx.vault.readMemory('PET_SOUL.md', { petMode: true })).toContain('电子宠物');
     expect(ctx.vault.readMemory('profile/freelance-card.md', { petMode: true })).toContain(
@@ -477,6 +492,14 @@ describe('@my-agent/brain core architecture', () => {
       }),
       'utf8'
     ).toString('base64url');
+
+    const forbidden = await passkeyCtx.app.request('/api/auth/passkey/register/verify', {
+      method: 'POST',
+      headers: { ...auth, Origin: 'https://untrusted.example.com' },
+      body: JSON.stringify({ credentialId, clientDataJSON: regClientData, publicKeySpki: spkiB64 }),
+    });
+    expect(forbidden.status).toBe(403);
+    expect(passkeyCtx.db.listPasskeys()).toHaveLength(0);
 
     const regVerifyRes = await passkeyCtx.app.request('/api/auth/passkey/register/verify', {
       method: 'POST',

@@ -354,6 +354,9 @@ export function registerOwnerPasskeyRoutes(
   });
 
   app.post('/api/auth/passkey/register/verify', async (c) => {
+    if (!resolveValidatedOrigin(c, allowedOrigins)) {
+      return c.json({ ok: false, error: { code: 'FORBIDDEN', message: 'Origin not allowed' } }, 403);
+    }
     const body = (await readRequestJson(c)) as {
       credentialId?: string;
       label?: string;

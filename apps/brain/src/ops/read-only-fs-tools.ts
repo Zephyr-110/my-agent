@@ -161,13 +161,12 @@ async function readSafeFileSlice(
   truncated: boolean;
   content: string;
 }> {
-  const stat = await fs.stat(realPath);
-  if (!stat.isFile()) {
-    throw new Error(`Target path "${realPath}" is not a regular file`);
-  }
-
   const fh = await fs.open(realPath, 'r');
   try {
+    const stat = await fh.stat();
+    if (!stat.isFile()) {
+      throw new Error(`Target path "${realPath}" is not a regular file`);
+    }
     if (stat.size === 0) {
       return {
         path: realPath,
