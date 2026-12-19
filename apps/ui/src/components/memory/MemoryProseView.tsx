@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   BookOpen,
   FolderOpen,
-  Loader2,
   RefreshCw,
 } from 'lucide-react';
 import type { MemoryProseSnapshotDto } from '@my-agent/shared';
@@ -166,11 +165,8 @@ export function MemoryProseView({
           </header>
 
           {loading && !snapshot ? (
-            <div className="space-y-3 py-2" aria-label="正在整理记忆散文">
-              <div className="inline-flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--primary)]" />
-                <span>正在整理关于你的记忆散文…</span>
-              </div>
+            <div role="status" className="space-y-3 py-2">
+              <p className="text-sm text-[var(--text-secondary)]">正在整理关于你的记忆散文…</p>
               <div className="skeleton h-4 w-full rounded-[var(--radius-control)]" />
               <div className="skeleton h-4 w-11/12 rounded-[var(--radius-control)]" />
               <div className="skeleton h-4 w-4/5 rounded-[var(--radius-control)]" />

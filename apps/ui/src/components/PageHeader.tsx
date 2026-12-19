@@ -52,7 +52,7 @@ interface SliderRect {
 
 /**
  * Unified high-contrast SegmentedTabs with a true GPU-composited sliding indicator
- * (`transform: translate3d(x, y, 0)`, 260ms Veritas signature easing; zero width/height animation).
+ * (`transform: translate3d(x, y, 0)`, signature easing; zero width/height animation).
  */
 export function SegmentedTabs<K extends string>({
   items,

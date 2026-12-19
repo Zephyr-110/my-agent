@@ -214,7 +214,6 @@ export function ChatView({
   const [animatedMsgIds, setAnimatedMsgIds] = useState<Set<string>>(() => new Set());
   const [sendBurstId, setSendBurstId] = useState(0);
   const [sendFeedbackActive, setSendFeedbackActive] = useState(false);
-  const sendFeedbackTimerRef = useRef<number | null>(null);
   const sendBurstSeqRef = useRef(0);
 
   const sessionRef = useRef(createSessionScope(activeId));
@@ -835,14 +834,14 @@ export function ChatView({
     setSending(true);
     setUploadNotice(null);
     // Non-stacking send bounce + composer cyan flash + Pet decorative sparkles
-    if (sendFeedbackTimerRef.current !== null) window.clearTimeout(sendFeedbackTimerRef.current);
-    const nextBurstId = ++sendBurstSeqRef.current;
-    setSendFeedbackActive(false);
-    window.requestAnimationFrame(() => {
-      setSendFeedbackActive(true);
-      if (sessionPersona === 'pet') setSendBurstId(nextBurstId);
-    });
-    sendFeedbackTimerRef.current = window.setTimeout(() => setSendFeedbackActive(false), 340);
+    if (!reducedMotion) {
+      const nextBurstId = ++sendBurstSeqRef.current;
+      setSendFeedbackActive(false);
+      window.requestAnimationFrame(() => {
+        setSendFeedbackActive(true);
+        if (sessionPersona === 'pet') setSendBurstId(nextBurstId);
+      });
+    }
     if (textOverride === undefined) {
       setInput('');
       clearPendingAttachments();
@@ -1262,7 +1261,7 @@ export function ChatView({
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] px-2">
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            <span aria-hidden="true" className="skeleton h-2 w-6 rounded-full" />
                             <span>发送中…</span>
                           </span>
                         )}
@@ -1412,6 +1411,9 @@ export function ChatView({
                 void handleSend();
               }}
               data-chat-composer="true"
+              onAnimationEnd={(event) => {
+                if (event.target === event.currentTarget) setSendFeedbackActive(false);
+              }}
               data-send-flash={sendFeedbackActive ? 'true' : undefined}
               className={`mx-auto muse-card rounded-[var(--radius-composer)] border border-[var(--border-strong)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                 isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'

@@ -314,8 +314,8 @@ export function VaultPetView({
   const activeDocMeta = drawerPath ? describeVaultFile(drawerPath) : null;
   useBackOverlay(isActive && Boolean(drawerPath), () => setDrawerPath(null));
   useBackOverlay(isActive && newModalOpen, () => setNewModalOpen(false));
-  const docDrawer = useAnimatedPresence(Boolean(drawerPath), 260);
-  const newMemoryModal = useAnimatedPresence(newModalOpen, 220);
+  const docDrawer = useAnimatedPresence(Boolean(drawerPath));
+  const newMemoryModal = useAnimatedPresence(newModalOpen);
   const [renderedDrawerPath, setRenderedDrawerPath] = useState<string | null>(drawerPath);
   if (drawerPath && renderedDrawerPath !== drawerPath) {
     setRenderedDrawerPath(drawerPath);

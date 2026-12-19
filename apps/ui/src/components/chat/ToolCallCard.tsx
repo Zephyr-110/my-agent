@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronRight, Loader2, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ChevronRight, ShieldAlert } from 'lucide-react';
 import { sanitizeRawSystemIds } from '../../lib/formatDisplay';
 import {
   normalizeToolSteps,
@@ -21,7 +21,7 @@ interface ToolCallCardProps {
 
 function ToneStatusIcon({ tone }: { tone: ToolCardTone }) {
   if (tone === 'running') {
-    return <Loader2 className="h-3.5 w-3.5 text-[var(--text-muted)] animate-spin shrink-0" />;
+    return <span aria-hidden="true" className="skeleton h-3.5 w-3.5 rounded-full shrink-0" />;
   }
   if (tone === 'l3') {
     return <ShieldAlert className="h-3.5 w-3.5 text-[var(--danger)] shrink-0" />;
@@ -101,7 +101,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
         </span>
 
         {step.status === 'started' && (
-          <Loader2 className="h-3 w-3 text-[var(--text-muted)] animate-spin shrink-0" />
+          <span role="status" aria-label="正在执行" className="skeleton h-3 w-8 rounded-full shrink-0" />
         )}
         {step.status === 'error' && (
           <span className="text-xs font-medium text-[var(--danger)] shrink-0">失败</span>

@@ -34,6 +34,7 @@ const VaultPetView = lazy(() =>
 
 interface ConsoleScreenViewProps {
   isActive: boolean;
+  skipMotion: boolean;
   section: ConsoleSection;
   onSectionChange: (section: ConsoleSection) => void;
   onBack: () => void;
@@ -85,6 +86,7 @@ const CONSOLE_TABS: Array<SegmentedTabItem<ConsoleSection>> = [
  */
 export function ConsoleScreenView({
   isActive,
+  skipMotion,
   section,
   onSectionChange,
   onBack,
@@ -174,6 +176,7 @@ export function ConsoleScreenView({
           <div className="h-full min-w-0 overflow-hidden">
             <ApprovalsView
               activeTheme={activeTheme}
+              skipMotion={skipMotion}
               refreshSignal={approvalSignal}
               focusApprovalId={historyApprovalId}
               onChanged={onApprovalsChanged}

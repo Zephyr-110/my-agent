@@ -161,28 +161,10 @@
  * Item 3: Button Hover Lift (-2px) + Semantic Glow
  * - Strictly gated by `@media (hover: hover) and (pointer: fine)` (touch devices never trigger)
  * - Uses `:not(:active)` so existing tactile press feedback in index.css is 100% preserved
- * - 150ms Veritas signature curve `cubic-bezier(0.16, 1, 0.3, 1)`
  * - Glow amplifies existing button semantics only (normal=cyan/warm-white, L3=red, L2=yellow)
  * ============================================================================ */
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary,
-  .btn-secondary,
-  .btn-approve,
-  .btn-danger,
-  .btn-danger-outline,
-  .btn-icon,
-  .btn-tactile {
-    transition:
-      background-color var(--motion-duration-control) var(--motion-ease-signature),
-      border-color var(--motion-duration-control) var(--motion-ease-signature),
-      color var(--motion-duration-control) var(--motion-ease-signature),
-      opacity var(--motion-duration-control) var(--motion-ease-signature),
-      filter var(--motion-duration-control) var(--motion-ease-signature),
-      transform 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-      box-shadow 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
-  }
-
   .btn-primary:hover:not(:disabled):not(:active),
   .btn-secondary:hover:not(:disabled):not(:active),
   .btn-approve:hover:not(:disabled):not(:active),
@@ -268,7 +250,7 @@
 }
 
 /* ============================================================================
- * Item 4: Send Bounce (0.92 -> 1.04 -> 1, 280ms) + Composer Cyan Flash + Pet Pixel Sparkles
+ * Item 4: Send Bounce (0.92 -> 1.04 -> 1) + Composer Cyan Flash + Pet Pixel Sparkles
  * - Single non-stacking burst controlled by burstId; sparkle DOM nodes unmount on animation end
  * ============================================================================ */
 
@@ -319,7 +301,7 @@
 }
 
 .send-btn-bounce {
-  animation: send-btn-bounce 280ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: send-btn-bounce var(--motion-duration-panel) var(--motion-ease-signature) both;
 }
 
 @keyframes composer-flash-ops {
@@ -338,27 +320,24 @@
 }
 
 .composer-flash-cyan {
-  animation: composer-flash-cyan 320ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: composer-flash-cyan var(--motion-duration-scene) var(--motion-ease-signature) both;
 }
 
 [data-theme='ops'] .composer-flash-cyan {
-  animation: composer-flash-ops 320ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: composer-flash-ops var(--motion-duration-scene) var(--motion-ease-signature) both;
 }
 
 .pet-send-sparkle {
   position: absolute;
   pointer-events: none;
-  animation: pet-sparkle-pop 420ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    forwards;
+  animation: pet-sparkle-pop var(--motion-duration-scene) var(--motion-ease-signature) forwards;
   will-change: transform, opacity;
 }
 
 /* ============================================================================
- * Item 5: New Message Entrance + 300ms Highlight Sweep + Pixel/Paw Streaming Cursor
+ * Item 5: New Message Entrance + Highlight Sweep + Pixel/Paw Streaming Cursor
  * - User message slides in from right 8px + fades in (newly sent only, zero history replay)
- * - Persona message rises 8px + fades in + 300ms subtle background highlight sweep
+ * - Persona message rises 8px + fades in + subtle background highlight sweep
  * - Streaming cursor: sharp pixel block in Ops, pixel paw in Pet
  * ============================================================================ */
 
@@ -410,15 +389,14 @@
 }
 
 .msg-user-enter {
-  animation: msg-user-enter 200ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: msg-user-enter var(--motion-duration-control) var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
 .msg-assistant-enter {
   position: relative;
   overflow: hidden;
-  animation: msg-assistant-enter 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: msg-assistant-enter var(--motion-duration-panel) var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
@@ -437,8 +415,7 @@
   width: 55%;
   pointer-events: none;
   z-index: 1;
-  animation: msg-highlight-sweep 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: msg-highlight-sweep var(--motion-duration-scene) var(--motion-ease-signature) both;
 }
 
 [data-theme='ops'] .msg-assistant-enter::before {
@@ -577,8 +554,7 @@
 .tool-check-draw {
   stroke-dasharray: 20;
   stroke-dashoffset: 0;
-  animation: tool-check-stroke 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: tool-check-stroke var(--motion-duration-panel) var(--motion-ease-signature) both;
 }
 
 .tool-card-collapse {
@@ -586,10 +562,16 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows var(--motion-duration-panel, 240ms)
-      var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    opacity var(--motion-duration-panel, 240ms)
-      var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+    grid-template-rows var(--motion-duration-panel)
+      var(--motion-ease-signature),
+    opacity var(--motion-duration-panel)
+      var(--motion-ease-signature);
+}
+
+.tool-card-collapse[data-open='false'],
+.tool-card-chevron[data-open='false'] {
+  transition-duration: var(--motion-duration-panel-exit);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .tool-card-collapse[data-open='true'] {
@@ -598,8 +580,8 @@
 }
 
 .tool-card-chevron {
-  transition: transform var(--motion-duration-panel, 240ms)
-    var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform var(--motion-duration-panel)
+    var(--motion-ease-signature);
 }
 
 .tool-card-chevron[data-open='true'] {
@@ -711,7 +693,7 @@
 }
 
 .ops-seg-reveal {
-  animation: ops-seg-reveal 180ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: ops-seg-reveal var(--motion-duration-panel) var(--motion-ease-signature) both;
 }
 
 .ops-thinking-orb {
@@ -808,7 +790,7 @@
 
 .ops-action-bar {
   opacity: 0.78;
-  transition: opacity 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity var(--motion-duration-control) var(--motion-ease-signature);
 }
 
 .ops-turn-group:hover .ops-action-bar,
@@ -819,8 +801,7 @@
 /* ============================================================================
  * Feel Batch (2026-12-10) — Item 1: Directional Page Choreography + First-Enter Stagger
  * - Entering panes fade in and rise by 8px.
- * - Desktop 260ms, Mobile 200ms, signature curve cubic-bezier(0.16, 1, 0.3, 1)
- * - Exiting pane fades out in 150ms without translating (zero bidirectional clash)
+ * - Old panes hide immediately. The CRT owns the entire camera handoff.
  * - Target page pointer-events activates immediately (zero blocked clicks)
  * - First-level blocks on panel pages stagger 36ms x 5px rise (capped at first 6 blocks),
  *   strictly gated by `[data-pane-entering='true']` so in-page refreshes never replay
@@ -848,37 +829,23 @@
   }
 }
 
-.page-pane-active {
-  animation: none;
+.page-pane-active[data-pane-entering='true']:not([data-skip-motion]) {
+  animation: page-pane-rise var(--motion-duration-panel) var(--motion-ease-signature) backwards;
 }
 
-.page-pane-active[data-skip-motion='true'] {
-  animation: none !important;
-}
-
-.page-pane-active[data-pane-dir] {
-  animation: page-pane-rise 260ms var(--motion-ease-signature) both;
-  will-change: transform, opacity;
-}
-
-.page-pane-inactive {
-  transition:
-    opacity var(--motion-duration-control) var(--motion-ease-signature),
-    visibility 0s linear 150ms;
-  transform: none;
-}
-
-@media (max-width: 767px) {
-  .page-pane-active[data-pane-dir='forward'] {
-    animation-duration: 200ms;
-  }
-  .page-pane-active[data-pane-dir='backward'] {
-    animation-duration: 200ms;
-  }
+/* Avoid re-sampling glass on every frame while the underlying scene moves. */
+[data-shell-moving] :is(.app-sidebar-surface, .muse-card, .muse-card-soft, .assistant-bubble, .ops-ai-bubble),
+.list-item-stagger:is(.muse-card, .muse-card-soft),
+.modal-panel-enter,
+.modal-panel-exit,
+.mobile-drawer-panel,
+:is(.drawer-left-enter, .drawer-left-exit, .drawer-right-enter, .drawer-right-exit) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 [data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(-n + 6) {
-  animation: page-block-rise 230ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: page-block-rise var(--motion-duration-panel) var(--motion-ease-signature) backwards;
 }
 [data-pane-entering='true'] [data-page-stagger-root='true'] > *:not([data-page-stagger-skip='true']):nth-child(1) {
   animation-delay: 0ms;
@@ -900,7 +867,7 @@
 }
 
 /* ============================================================================
- * Feel Batch — Item 3: Sliding Selection Indicators (260ms signature easing)
+ * Feel Batch — Item 3: Sliding Selection Indicators
  * - SegmentedTabs & Mobile Mode Switch: GPU translate3d slider pill (zero width/height transition)
  * - Desktop Sidebar Nav: 3px indicator bar + active surface tile glide together
  * - Wrapped chips / mobile 2x3 grid fallback: crisp 0.98 -> 1 micro-scale activation
@@ -919,31 +886,24 @@
 
 .segmented-tab-slider {
   transition:
-    transform 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    opacity 180ms ease;
+    transform var(--motion-duration-panel) var(--motion-ease-signature),
+    opacity var(--motion-duration-control) var(--motion-ease-signature);
 }
 
 .segmented-tab-slider[data-slider-ready='false'] {
   transition: none !important;
 }
 
-[data-segmented-tab='true'] {
-  transition:
-    color 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    background-color var(--motion-duration-control) var(--motion-ease-signature),
-    transform var(--motion-duration-control) var(--motion-ease-signature);
-}
-
 .nav-indicator,
 .nav-bg-slider {
   transition:
-    transform 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    opacity 180ms ease;
+    transform var(--motion-duration-panel) var(--motion-ease-signature),
+    opacity var(--motion-duration-control) var(--motion-ease-signature);
 }
 
 [data-active-tab='true']:not([data-segmented-tab='true']),
-[data-nav-active='true'] {
-  animation: chip-activate-settle 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+[data-nav-active='true']:not([data-console-entry]) {
+  animation: chip-activate-settle var(--motion-duration-panel) var(--motion-ease-signature) backwards;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -957,12 +917,7 @@
 }
 
 /* ============================================================================
- * Feel Batch — Item 2 & Item 8: Unified Tactile Press Rebound (120ms) + Hover Transitions (140ms)
- * - Every clickable control shares consistent press physics across BOTH Pet & Ops themes
- * - Small buttons/chips/tabs/switches: scale(0.97); icon buttons: scale(0.95);
- *   large cards: scale(0.99); list rows: press surface darkening + scale(0.994)
- * - Disabled controls strictly blocked from press scale (`transform: none !important`)
- * - All hoverable surfaces share 140ms smooth color/bg/border/shadow transitions
+ * Shared press feedback. Full rows move less to limit travel at the edges.
  * ============================================================================ */
 
 a,
@@ -976,43 +931,34 @@ textarea,
 [data-press-surface],
 .muse-card,
 .muse-card-soft {
-  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
-  transition-duration: 140ms, 140ms, 140ms, 140ms, 140ms, 120ms;
-  transition-timing-function: var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform, filter;
+  transition-duration: var(--motion-duration-control);
+  transition-timing-function: var(--motion-ease-signature);
 }
 
-button:not(:disabled):not([data-no-press]),
-[role='button']:not([aria-disabled='true']):not([data-no-press]),
-[role='switch']:not(:disabled):not([data-no-press]) {
+:where(button, [role='button'], [role='switch'], [role='tab'], [data-press-surface]) {
+  --press-scale: 0.97;
+}
+
+:is(button, [role='button'], [role='switch'], [role='tab'], [data-press-surface]):not([data-no-press]) {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  transition-duration: var(--motion-duration-release);
 }
 
-button:not(:disabled):not([data-no-press]):active,
-[role='button']:not([aria-disabled='true']):not([data-no-press]):active,
-[role='switch']:not(:disabled):not([data-no-press]):active,
-[data-theme='ops'] .btn-primary:active:not(:disabled),
-[data-theme='ops'] .btn-secondary:active:not(:disabled),
-[data-theme='ops'] .btn-approve:active:not(:disabled),
-[data-theme='ops'] .btn-danger:active:not(:disabled),
-[data-theme='ops'] .btn-danger-outline:active:not(:disabled),
-[data-theme='ops'] .btn-tactile:active:not(:disabled) {
-  transform: scale(0.97);
+:is(button, [role='button'], [role='switch'], [role='tab'], [data-press-surface]):not(:disabled):not([aria-disabled='true']):not([data-no-press]):is(:active, [data-touch-pressed]) {
+  transition-duration: var(--motion-duration-press);
+  transform: scale(var(--press-scale));
 }
 
-.btn-icon:active:not(:disabled),
-[data-theme='ops'] .btn-icon:active:not(:disabled) {
-  transform: scale(0.95);
+:is(button, [role='button'], [role='tab'], [role='switch']).w-full,
+[data-login-crt-hit],
+[data-press-surface='row'],
+[data-press-surface='card'] {
+  --press-scale: 0.985;
 }
 
-[data-press-surface='card']:active:not(:disabled),
-[data-theme='ops'] [data-press-surface='card']:active:not(:disabled) {
-  transform: scale(0.99);
-}
-
-[data-press-surface='row']:active:not(:disabled),
-[data-theme='ops'] [data-press-surface='row']:active:not(:disabled) {
-  transform: scale(0.994);
+[data-press-surface='row']:is(:active, [data-touch-pressed]):not(:disabled) {
   background-color: var(--bg-surface-hover);
 }
 
@@ -1039,16 +985,51 @@ button:disabled,
 }
 
 .list-item-stagger {
-  animation: list-item-rise 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: list-item-rise var(--motion-duration-panel) var(--motion-ease-signature) backwards;
   animation-delay: calc(var(--stagger-idx, 0) * 38ms);
 }
 
 /* ============================================================================
  * Feel Batch — Item 5: Unified Drawer & Modal Motion Spec
- * - Backdrop: 200ms opacity fade in/out
- * - Left / Right drawers: 260ms signature curve translate3d(-100%/100% <-> 0)
- * - Centered modals & overlays: 220ms signature curve scale(0.98 <-> 1) + fade
+ * - Drawers, modals and their backdrops share the same exit deadline.
  * ============================================================================ */
+
+/* Native dialogs remain immediately visible on engines without @starting-style.
+   The image preview already animates its own panel and backdrop. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open]:not([data-overlay-stage]) {
+    transition: opacity var(--motion-duration-panel) var(--motion-ease-signature),
+      transform var(--motion-duration-panel) var(--motion-ease-signature);
+  }
+
+  @starting-style {
+    dialog[open]:not([data-overlay-stage]) {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+
+  /* Keep the native disclosure and keyboard interaction on older WebViews. */
+  @supports selector(details::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition-property: height, opacity, content-visibility;
+      transition-duration: var(--motion-duration-panel-exit);
+      transition-timing-function: var(--motion-ease-exit);
+      transition-behavior: allow-discrete;
+    }
+
+    details[open]::details-content {
+      height: auto;
+      opacity: 1;
+      transition-duration: var(--motion-duration-panel);
+      transition-timing-function: var(--motion-ease-signature);
+    }
+  }
+}
 
 @keyframes overlay-fade-in {
   0% {
@@ -1135,11 +1116,11 @@ button:disabled,
 }
 
 .overlay-backdrop-enter {
-  animation: overlay-fade-in 200ms ease both;
+  animation: overlay-fade-in var(--motion-duration-panel) var(--motion-ease-signature) both;
 }
 
 .overlay-backdrop-exit {
-  animation: overlay-fade-out 200ms ease both;
+  animation: overlay-fade-out var(--motion-duration-panel-exit) var(--motion-ease-exit) both;
 }
 
 /* Keep the drawer opaque right through the system inset; the shade stays translucent. */
@@ -1169,39 +1150,43 @@ button:disabled,
 @media (prefers-reduced-motion: no-preference) {
   .mobile-drawer[data-dragging='false'] .mobile-drawer-panel,
   .mobile-drawer-list:not([data-pulling]) {
-    transition: transform 260ms var(--motion-ease-signature);
+    transition: transform var(--motion-duration-panel) var(--motion-ease-signature);
   }
-  .mobile-drawer[data-dragging='false'] .mobile-drawer-shade { transition: opacity 200ms ease; }
+  .mobile-drawer[data-dragging='false'] .mobile-drawer-shade { transition: opacity var(--motion-duration-panel) var(--motion-ease-signature); }
+  .mobile-drawer[data-open='false'][data-dragging='false'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    transition-duration: var(--motion-duration-panel-exit);
+    transition-timing-function: var(--motion-ease-exit);
+  }
   .mobile-drawer-list { transform: translate3d(0, var(--pull, 0px), 0); }
 }
 
 .drawer-left-enter {
-  animation: drawer-left-in 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: drawer-left-in var(--motion-duration-panel) var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
 .drawer-left-exit {
-  animation: drawer-left-out 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: drawer-left-out var(--motion-duration-panel-exit) var(--motion-ease-exit) both;
   will-change: transform, opacity;
 }
 
 .drawer-right-enter {
-  animation: drawer-right-in 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: drawer-right-in var(--motion-duration-panel) var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
 .drawer-right-exit {
-  animation: drawer-right-out 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: drawer-right-out var(--motion-duration-panel-exit) var(--motion-ease-exit) both;
   will-change: transform, opacity;
 }
 
 .modal-panel-enter {
-  animation: modal-scale-in 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: modal-scale-in var(--motion-duration-panel) var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
 .modal-panel-exit {
-  animation: modal-scale-out 220ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: modal-scale-out var(--motion-duration-panel-exit) var(--motion-ease-exit) both;
   will-change: transform, opacity;
 }
 
@@ -1283,9 +1268,7 @@ body,
 }
 
 /* ============================================================================
- * Feel Batch — Item 7: 300ms Persona Mode-Switch Choreography (Ops <-> Pet)
- * - Outgoing & incoming background scenes crossfade over 300ms (zero hard cut)
- * - Major shell surfaces smoothly transition background/border color over 300ms
+ * Persona switch: crossfade the scene and animate shell colors together.
  * - Persona wordmark & avatar perform a subtle 0.98 -> 1 handover pop
  * ============================================================================ */
 
@@ -1339,13 +1322,13 @@ body,
 
 .scene-crossfade-in {
   z-index: 1;
-  animation: scene-crossfade-in 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: scene-crossfade-in var(--motion-duration-scene) var(--motion-ease-signature) both;
   will-change: opacity;
 }
 
 .scene-crossfade-out {
   z-index: 0;
-  animation: scene-crossfade-out 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: scene-crossfade-out var(--motion-duration-scene-exit) var(--motion-ease-exit) both;
   will-change: opacity;
 }
 
@@ -1357,13 +1340,13 @@ body,
 [data-persona-switching='true'] .ops-ai-bubble,
 [data-persona-switching='true'] .assistant-bubble {
   transition:
-    background-color 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    border-color 300ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    color 220ms ease !important;
+    background-color var(--motion-duration-scene) var(--motion-ease-signature),
+    border-color var(--motion-duration-scene) var(--motion-ease-signature),
+    color var(--motion-duration-panel) var(--motion-ease-signature) !important;
 }
 
 [data-persona-switching='true'] [data-persona-handover='true'] {
-  animation: persona-handover-pop 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: persona-handover-pop var(--motion-duration-scene) var(--motion-ease-signature) both;
 }
 
 /* ============================================================================
@@ -1421,8 +1404,7 @@ body,
 }
 
 .submission-card-enter {
-  animation: submission-card-enter 180ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1))
-    both;
+  animation: submission-card-enter var(--motion-duration-panel) var(--motion-ease-signature) both;
 }
 
 .submission-card-enter[data-skip-motion='true'] {
@@ -1539,6 +1521,7 @@ body,
 
   .send-btn-bounce,
   .composer-flash-cyan,
+  [data-theme] .composer-flash-cyan,
   .pet-send-sparkle,
   .pet-sleeping-zzz-item {
     animation: none !important;
@@ -1602,8 +1585,6 @@ body,
   }
 
   .page-pane-active,
-  .page-pane-active[data-pane-dir='forward'],
-  .page-pane-active[data-pane-dir='backward'],
   [data-pane-entering='true'] [data-page-stagger-root='true'] > *,
   [data-active-tab='true'],
   [data-nav-active='true'],
@@ -1649,7 +1630,9 @@ body,
     transition: none !important;
   }
 
+  [data-touch-pressed],
   button:active,
+  [role='tab']:active,
   [role='button']:active,
   [role='switch']:active,
   [data-press-surface]:active {

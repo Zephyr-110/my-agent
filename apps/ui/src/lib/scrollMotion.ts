@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
+import { PANEL_MS } from './motionTimings';
 
 const EMPTY_SLOTS = new Map<string, number>();
 
@@ -51,14 +52,14 @@ export function useOnceSeenStagger(
 
   useEffect(() => {
     if (tracker.freshSlots.size === 0) return;
-    const clearMs = cap * 40 + 280;
+    const clearMs = (tracker.freshSlots.size - 1) * 38 + PANEL_MS;
     const timer = window.setTimeout(() => {
       setTracker((cur) => (cur.freshSlots.size > 0 ? { ...cur, freshSlots: EMPTY_SLOTS } : cur));
     }, clearMs);
     return () => window.clearTimeout(timer);
-  }, [cap, tracker.batchSeq, tracker.freshSlots.size]);
+  }, [tracker.batchSeq, tracker.freshSlots.size]);
 
-  return enabled && !reducedMotion ? tracker.freshSlots : EMPTY_SLOTS;
+  return enabled && !reducedMotion && cap > 0 ? tracker.freshSlots : EMPTY_SLOTS;
 }
 
 export type ScrollFadeEdges = 'none' | 'top' | 'bottom' | 'both';

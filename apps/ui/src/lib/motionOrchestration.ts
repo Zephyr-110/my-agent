@@ -2,68 +2,26 @@ import { useEffect, useState } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
 import type { TabKey } from './routes';
 import type { AppTheme } from './theme';
+import { PANEL_EXIT_MS, SCENE_MS } from './motionTimings';
 
-/**
- * Canonical sidebar / bottom-nav order used to compute directional page slides.
- * Moving to a higher index slides in from +8px ('forward'); lower index from -8px ('backward').
- */
-export const NAV_TAB_ORDER: readonly TabKey[] = [
-  'home',
-  'memory',
-  'console',
-] as const;
-
-export type PageSlideDirection = 'forward' | 'backward' | 'none';
-
-export function computeTabDirection(prev: TabKey, next: TabKey): PageSlideDirection {
-  if (prev === next) return 'none';
-  const prevIdx = NAV_TAB_ORDER.indexOf(prev);
-  const nextIdx = NAV_TAB_ORDER.indexOf(next);
-  if (prevIdx === -1 || nextIdx === -1) return 'none';
-  return nextIdx > prevIdx ? 'forward' : 'backward';
-}
-
-/**
- * Tracks directional page-switch choreography & first-enter stagger window.
- * Clears `enteringTab` once the initial stagger window finishes so in-page
- * polling/mutations never replay page-enter animations.
- */
-export function usePageNavigationMotion(tab: TabKey) {
+// Decide once per navigation. Finishing the camera or clearing approval focus
+// must never start a delayed pane entrance.
+export function usePageNavigationMotion(tab: TabKey, skipMotion: boolean) {
   const reducedMotion = usePrefersReducedMotion();
-  const [state, setState] = useState<{
-    prevTab: TabKey;
-    direction: PageSlideDirection;
-    enteringTab: TabKey | null;
-    seq: number;
-  }>({
-    prevTab: tab,
-    direction: 'none',
-    enteringTab: null,
-    seq: 0,
-  });
-
-  if (state.prevTab !== tab) {
-    const dir = reducedMotion ? 'none' : computeTabDirection(state.prevTab, tab);
-    setState({
-      prevTab: tab,
-      direction: dir,
-      enteringTab: reducedMotion ? null : tab,
-      seq: state.seq + 1,
-    });
+  const [state, setState] = useState({ tab, entering: false });
+  const canEnter = !skipMotion && !reducedMotion;
+  if (state.tab !== tab || (state.entering && !canEnter)) {
+    setState({ tab, entering: canEnter });
   }
 
   useEffect(() => {
-    if (!state.enteringTab) return;
-    const timer = window.setTimeout(() => {
-      setState((cur) => (cur.enteringTab ? { ...cur, enteringTab: null } : cur));
-    }, 480);
+    if (!state.entering) return;
+    // The sixth and final block starts 180ms after the 240ms pane entrance begins.
+    const timer = window.setTimeout(() => setState({ tab, entering: false }), SCENE_MS);
     return () => window.clearTimeout(timer);
-  }, [state.enteringTab, state.seq]);
+  }, [state.entering, tab]);
 
-  return {
-    direction: reducedMotion ? ('none' as const) : state.direction,
-    enteringTab: reducedMotion ? null : state.enteringTab,
-  };
+  return state.entering && !reducedMotion ? tab : null;
 }
 
 /**
@@ -71,7 +29,7 @@ export function usePageNavigationMotion(tab: TabKey) {
  * Keeps the element mounted during the reverse exit animation and immediately
  * cancels exit if re-opened mid-transition.
  */
-export function useAnimatedPresence(open: boolean, exitMs = 240) {
+export function useAnimatedPresence(open: boolean) {
   const reducedMotion = usePrefersReducedMotion();
   const [mounted, setMounted] = useState(open);
 
@@ -83,9 +41,9 @@ export function useAnimatedPresence(open: boolean, exitMs = 240) {
     if (open || !mounted) return;
     const timer = window.setTimeout(() => {
       setMounted(false);
-    }, reducedMotion ? 0 : exitMs);
+    }, reducedMotion ? 0 : PANEL_EXIT_MS);
     return () => window.clearTimeout(timer);
-  }, [exitMs, mounted, open, reducedMotion]);
+  }, [mounted, open, reducedMotion]);
 
   return {
     mounted: open || mounted,
@@ -94,11 +52,11 @@ export function useAnimatedPresence(open: boolean, exitMs = 240) {
 }
 
 /**
- * Coordinates the 300ms Ops <-> Pet persona mode-switch choreography:
+ * Coordinates the Ops <-> Pet persona mode-switch choreography:
  * keeps the outgoing background scene mounted for crossfade, tags the root shell
  * for smooth surface theme transition, and triggers a brand/avatar handover pop.
  */
-export function usePersonaSwitchMotion(theme: AppTheme, durationMs = 300) {
+export function usePersonaSwitchMotion(theme: AppTheme, skipMotion: boolean) {
   const reducedMotion = usePrefersReducedMotion();
   const [state, setState] = useState<{
     prevTheme: AppTheme;
@@ -112,11 +70,12 @@ export function usePersonaSwitchMotion(theme: AppTheme, durationMs = 300) {
     switchSeq: 0,
   });
 
-  if (state.prevTheme !== theme) {
+  const canSwitch = !reducedMotion && !skipMotion;
+  if (state.prevTheme !== theme || (state.switching && !canSwitch)) {
     setState({
       prevTheme: theme,
-      switching: !reducedMotion,
-      outgoingTheme: reducedMotion ? null : state.prevTheme,
+      switching: canSwitch,
+      outgoingTheme: canSwitch ? state.prevTheme : null,
       switchSeq: state.switchSeq + 1,
     });
   }
@@ -127,9 +86,9 @@ export function usePersonaSwitchMotion(theme: AppTheme, durationMs = 300) {
       setState((cur) =>
         cur.switching ? { ...cur, switching: false, outgoingTheme: null } : cur
       );
-    }, durationMs);
+    }, SCENE_MS);
     return () => window.clearTimeout(timer);
-  }, [durationMs, state.switching, state.switchSeq]);
+  }, [state.switching, state.switchSeq]);
 
   return {
     switching: reducedMotion ? false : state.switching,

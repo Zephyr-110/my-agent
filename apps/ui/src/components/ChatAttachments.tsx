@@ -42,9 +42,7 @@ function ImageAttachmentTile({
 
   if (media.loading) {
     return (
-      <div className="h-32 w-32 rounded-[var(--radius-control)] bg-[var(--bg-soft)] flex items-center justify-center">
-        <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
-      </div>
+      <div role="status" aria-label="正在加载图片" className="skeleton h-32 w-32 rounded-[var(--radius-control)]" />
     );
   }
 
@@ -80,10 +78,7 @@ function VideoAttachmentCard({ att }: { att: Attachment }) {
   return (
     <div className="w-full max-w-[300px] rounded-[var(--radius-control)] overflow-hidden border border-[var(--border)] bg-[var(--terminal-bg)]">
       {media.loading ? (
-        <div className="h-40 flex items-center justify-center text-sm text-[var(--terminal-muted)] gap-2">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>正在加载视频…</span>
-        </div>
+        <div role="status" aria-label="正在加载视频" className="skeleton h-40 w-full" />
       ) : media.error || !media.url ? (
         <div className="px-3 py-3 text-sm text-[var(--terminal-muted)] flex items-center gap-2">
           <Film className="h-4 w-4 shrink-0" />
@@ -203,7 +198,7 @@ export function ImageLightbox({
   onClose: () => void;
 }) {
   useBackOverlay(Boolean(image), onClose);
-  const presence = useAnimatedPresence(Boolean(image), 220);
+  const presence = useAnimatedPresence(Boolean(image));
   const dialogRef = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

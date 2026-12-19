@@ -20,7 +20,7 @@ interface ChatSessionDrawerProps {
 
 /**
  * Desktop collapsible session list drawer extracted from ChatView:
- * - Unified 260ms left slide-in/out motion (`drawer-left-enter` / `drawer-left-exit`)
+ * - Unified left slide-in/out motion (`drawer-left-enter` / `drawer-left-exit`)
  * - Anti-replay list stagger on first mount & newly created sessions (capped at 10)
  * - Subtle top/bottom scroll edge fade when session list overflows
  */
@@ -35,7 +35,7 @@ export function ChatSessionDrawer({
   onCreate,
   onClose,
 }: ChatSessionDrawerProps) {
-  const presence = useAnimatedPresence(open, 260);
+  const presence = useAnimatedPresence(open);
   const listRef = useRef<HTMLDivElement>(null);
   const visibleSessions = useMemo(
     () => filterSessionsForChatMode(sessions, chatMode),

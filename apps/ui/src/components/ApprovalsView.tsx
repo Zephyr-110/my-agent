@@ -22,6 +22,7 @@ import { PetAvatar } from './PetAvatar';
 
 interface ApprovalsViewProps {
   activeTheme?: AppTheme;
+  skipMotion: boolean;
   refreshSignal: number;
   focusApprovalId?: string | null;
   onChanged: () => void;
@@ -67,6 +68,7 @@ function formatStatusLabel(status: ApprovalDto['status'], isL3: boolean): { text
 
 export function ApprovalsView({
   activeTheme = 'pet',
+  skipMotion,
   refreshSignal,
   focusApprovalId,
   onChanged,
@@ -169,7 +171,8 @@ export function ApprovalsView({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const visibleIds = useMemo(() => visibleItems.map((i) => i.id), [visibleItems]);
-  const staggerSlots = useOnceSeenStagger(visibleIds, !loading);
+  // Mark arrivals under the CRT as seen so they never stagger after the handoff.
+  const staggerSlots = useOnceSeenStagger(visibleIds, !loading, skipMotion ? 0 : undefined);
   const scrollFade = useScrollEdgeFade(scrollRef, `${visibleItems.length}:${filter}`);
 
   return (

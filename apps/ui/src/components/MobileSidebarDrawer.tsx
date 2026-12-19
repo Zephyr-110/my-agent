@@ -88,7 +88,7 @@ export function MobileSidebarDrawer({
 
   const activePersona = getPersonaIdentity(activeTheme);
   useBackOverlay(open, onClose);
-  const drawer = useAnimatedPresence(open || dragging, 260);
+  const drawer = useAnimatedPresence(open || dragging);
   const visibleSessions = useMemo(
     () => filterSessionsForChatMode(sessions, chatMode),
     [sessions, chatMode]

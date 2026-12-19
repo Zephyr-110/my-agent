@@ -238,9 +238,9 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
           )}
 
           {loading && !loaded ? (
-            <div className="inline-flex items-center gap-2 text-[var(--text-secondary)] py-1">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>正在读取后台任务…</span>
+            <div role="status" aria-label="正在读取后台任务" className="space-y-2 py-1">
+              <div className="skeleton h-4 w-3/4 rounded-[var(--radius-control)]" />
+              <div className="skeleton h-4 w-1/2 rounded-[var(--radius-control)]" />
             </div>
           ) : error ? (
             <div

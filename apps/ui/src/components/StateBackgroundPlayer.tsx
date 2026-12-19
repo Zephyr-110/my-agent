@@ -1,3 +1,4 @@
+import { SCENE_EXIT_MS } from '../lib/motionTimings';
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useDocumentVisible, usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
@@ -15,7 +16,9 @@ import {
 import type { TurnPhase } from '../lib/turnStateMachine';
 import { FullFrameStateOverlay } from './FullFrameStateOverlay';
 
-const CROSSFADE_MS = 360;
+const fadeIn = 'opacity var(--motion-duration-scene) var(--motion-ease-signature)';
+const fadeOut = 'opacity var(--motion-duration-scene-exit) var(--motion-ease-exit)';
+const dimScene = 'filter var(--motion-duration-scene) var(--motion-ease-signature)';
 
 interface VideoSlotState {
   src: string | null;
@@ -201,7 +204,7 @@ const PURE_BLACK_STATIC_GLOW =
  * Personality-agnostic 3-layer dual-<video> state background player:
  * - Layer 1 (Bottom): Panoramic nook scene image (brightness 0.7 during sleeping, 1.0 otherwise)
  *   OR a faint static radial ambient glow in `pure-black` mode (zero animation).
- * - Layer 2 (Middle): Alternating dual <video> layers crossfading strictly via `opacity` (360ms ease)
+ * - Layer 2 (Middle): Alternating dual <video> layers crossfading strictly via `opacity`
  *   using `mix-blend-mode: screen` + black-point crush + elliptical edge feathering so the character
  *   blends naturally into the scene instead of floating on a dark slab.
  * - Layer 3 (Top): Localized pure-black readability gradient strictly over text regions.
@@ -328,7 +331,7 @@ export function StateBackgroundPlayer({
       if (oldEl && oldSlot !== slotIndex) {
         pauseOldTimerRef.current = window.setTimeout(() => {
           oldEl.pause();
-        }, CROSSFADE_MS + 40);
+        }, SCENE_EXIT_MS + 40);
       }
     },
     [prefersReducedMotion]
@@ -515,7 +518,7 @@ export function StateBackgroundPlayer({
                     filter: isSleepingActive ? 'brightness(0.72)' : 'brightness(1)',
                     transition: prefersReducedMotion
                       ? 'none'
-                      : `opacity ${CROSSFADE_MS}ms ease, filter ${CROSSFADE_MS}ms ease`,
+                      : `${hasFirstFrame ? fadeOut : fadeIn}, ${dimScene}`,
                   }}
                 />
               )}
@@ -559,7 +562,7 @@ export function StateBackgroundPlayer({
                       filter: isSleepingActive ? 'brightness(0.72)' : 'brightness(1)',
                       transition: prefersReducedMotion
                         ? 'none'
-                        : `opacity ${CROSSFADE_MS}ms ease, filter ${CROSSFADE_MS}ms ease`,
+                        : `${isActiveSlot ? fadeIn : fadeOut}, ${dimScene}`,
                     }}
                   />
                 );
@@ -592,7 +595,7 @@ export function StateBackgroundPlayer({
               className="absolute inset-0 h-full w-full object-cover select-none"
               style={{
                 filter: isSleepingActive ? 'brightness(0.7)' : 'brightness(1)',
-                transition: prefersReducedMotion ? 'none' : `filter ${CROSSFADE_MS}ms ease`,
+                transition: prefersReducedMotion ? 'none' : dimScene,
                 maskImage: isSplitStage ? SCENE_SPLIT_FOUR_WAY_MASK : SCENE_VERTICAL_MASK,
                 WebkitMaskImage: isSplitStage ? SCENE_SPLIT_FOUR_WAY_MASK : SCENE_VERTICAL_MASK,
                 ...(isSplitStage
@@ -682,14 +685,14 @@ export function StateBackgroundPlayer({
                     isFullFrame
                       ? {
                           opacity: isActiveSlot ? 1 : 0,
-                          transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
+                          transition: prefersReducedMotion ? 'none' : isActiveSlot ? fadeIn : fadeOut,
                         }
                       : {
                           opacity: isActiveSlot ? VIDEO_LAYER_OPACITY : 0,
                           filter: VIDEO_BLACK_POINT_FILTER,
                           maskImage: VIDEO_EDGE_MASK,
                           WebkitMaskImage: VIDEO_EDGE_MASK,
-                          transition: prefersReducedMotion ? 'none' : `opacity ${CROSSFADE_MS}ms ease`,
+                          transition: prefersReducedMotion ? 'none' : isActiveSlot ? fadeIn : fadeOut,
                         }
                   }
                 />

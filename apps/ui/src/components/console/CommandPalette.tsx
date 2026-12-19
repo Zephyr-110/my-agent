@@ -76,7 +76,7 @@ export function CommandPalette({
     filteredItems.length === 0 ? 0 : Math.min(activeIndex, filteredItems.length - 1);
 
   useBackOverlay(open, onClose);
-  const presence = useAnimatedPresence(open, 220);
+  const presence = useAnimatedPresence(open);
 
   const handleClose = () => {
     setQuery('');

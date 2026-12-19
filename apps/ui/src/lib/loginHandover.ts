@@ -6,6 +6,7 @@ import {
 } from './loginCamera.ts';
 import type { Point2D, StageCameraLayout } from './loginScene.ts';
 import type { ChatPersonaMode } from './sessionIsolation.ts';
+import { CONTROL_MS, SCENE_MS } from './motionTimings.ts';
 
 export type LoginTargetPersona = ChatPersonaMode;
 
@@ -28,9 +29,8 @@ export interface HandoverCameraFrame {
 }
 
 export const LOGIN_HANDOVER_TIMINGS = {
-  dollyDurationMs: 820,
-  settleHoldMs: 160,
-  exitFadeMs: 360,
+  dollyDurationMs: SCENE_MS,
+  settleHoldMs: CONTROL_MS,
 } as const;
 
 /**

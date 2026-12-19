@@ -32,10 +32,10 @@ interface RootSceneStageProps {
 }
 
 /**
- * Unified root full-screen scene stage with 300ms crossfade choreography during
+ * Unified root full-screen scene stage with crossfade choreography during
  * Ops <-> Pet persona switches:
  * - Steady state: renders only the active persona scene (zero duplicate GPU layers)
- * - Switching window (300ms): mounts outgoing scene fading out (1 -> 0) underneath
+ * - Switching window: mounts outgoing scene fading out (1 -> 0) underneath
  *   incoming scene fading in (0 -> 1) so Ops dark room <-> Pet cream never hard-cuts.
  */
 export function RootSceneStage({

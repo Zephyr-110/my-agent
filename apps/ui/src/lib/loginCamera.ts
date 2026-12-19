@@ -1,4 +1,5 @@
 import type { Point2D, Quad2D, StageCameraLayout } from './loginScene';
+import { CONTROL_MS, PANEL_MS, SCENE_MS } from './motionTimings.ts';
 
 /**
  * v9 animated login timings:
@@ -11,16 +12,17 @@ import type { Point2D, Quad2D, StageCameraLayout } from './loginScene';
 export const LOGIN_TIMINGS = {
   ambientLoopFallbackSec: 10.0,
   ambientCrossfadeSec: 0.6,
-  turnCrossfadeMs: 120,
+  turnCrossfadeMs: CONTROL_MS,
   turnPushTriggerSec: 4.5,
   turnPushFallbackMs: 4700,
-  videoToStaticCrossfadeMs: 240,
+  videoToStaticCrossfadeMs: PANEL_MS,
+  // These two shots are synchronized with the full-length room intro.
   pushDurationMs: 2800,
   pullDurationMs: 2400,
-  bootDurationMs: 320,
-  quickZoomMs: 360,
-  shortZoomMs: 740,
-  shortReadyMs: 920,
+  bootDurationMs: SCENE_MS,
+  quickZoomMs: SCENE_MS,
+  shortZoomMs: SCENE_MS,
+  shortReadyMs: SCENE_MS + SCENE_MS,
   idleDriftMs: 30_000,
 } as const;
 

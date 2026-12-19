@@ -345,7 +345,7 @@ export function OpsView({
 
   const scrollFade = useScrollEdgeFade(scrollContainerRef, String(etcCommits.length) + ':' + loading + ':' + hasAlert);
   useBackOverlay(isActive && confirmRollbackOpen, () => setConfirmRollbackOpen(false));
-  const rollbackModal = useAnimatedPresence(confirmRollbackOpen, 220);
+  const rollbackModal = useAnimatedPresence(confirmRollbackOpen);
 
   return (
     <div
@@ -482,9 +482,9 @@ export function OpsView({
           {manifestOpen && (
             <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
               {manifestLoading ? (
-                <div className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>正在读取备份清单…</span>
+                <div role="status" aria-label="正在读取备份清单" className="space-y-2 py-1">
+                  <div className="skeleton h-4 w-3/4 rounded-[var(--radius-control)]" />
+                  <div className="skeleton h-4 w-1/2 rounded-[var(--radius-control)]" />
                 </div>
               ) : !manifest || manifestEmpty ? (
                 <p className="text-[var(--text-secondary)]">

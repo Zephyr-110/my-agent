@@ -1,3 +1,4 @@
+import { CONTROL_MS, SCENE_MS } from '../../lib/motionTimings';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { easeSignature, evaluateDollyFrame, formatMatrix3d, formatSceneTransform } from '../../lib/loginCamera';
@@ -18,9 +19,9 @@ export function ConsoleCamera({ transition, finish }: {
   useLayoutEffect(() => {
     const layer = veil.current!;
     const push = transition.direction === 'push';
-    const duration = moving ? 420 : 140;
-    const coverAt = moving ? (push ? 260 : 55) : 70;
-    // Give the console time to mount and begin its entrance behind the approaching CRT.
+    const duration = moving ? SCENE_MS : CONTROL_MS;
+    const coverAt = moving ? (push ? 260 : 55) : duration / 2;
+    // Mount the destination while the CRT still covers it.
     const navigateAt = moving && push ? 195 : coverAt;
     const start = performance.now();
     let frameId = 0;

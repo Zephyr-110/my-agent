@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import { getPersonaIdentity } from '../lib/persona';
 import { PET_STATE_LABELS, type PetAvatarState } from '../lib/petState';
 import type { AppTheme } from '../lib/theme';
@@ -112,14 +113,13 @@ export function PetAvatar({
   const [jellyKey, setJellyKey] = useState(0);
   const [jellyActive, setJellyActive] = useState(false);
   const [quote, setQuote] = useState<string | null>(null);
-  const jellyTimerRef = useRef<number | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
   const quoteTimerRef = useRef<number | null>(null);
   const quoteIdxRef = useRef(0);
 
   useEffect(() => {
     preloadPersonaSpritesOnce(persona);
     return () => {
-      if (jellyTimerRef.current !== null) window.clearTimeout(jellyTimerRef.current);
       if (quoteTimerRef.current !== null) window.clearTimeout(quoteTimerRef.current);
     };
   }, [persona]);
@@ -158,13 +158,10 @@ export function PetAvatar({
 
   const triggerEasterEgg = (showQuoteBubble: boolean) => {
     if (!interactive) return;
-    setJellyActive(false);
-    window.requestAnimationFrame(() => {
+    if (!reducedMotion) {
       setJellyKey((k) => k + 1);
       setJellyActive(true);
-    });
-    if (jellyTimerRef.current !== null) window.clearTimeout(jellyTimerRef.current);
-    jellyTimerRef.current = window.setTimeout(() => setJellyActive(false), 620);
+    }
 
     if (showQuoteBubble) {
       const quotes = identity.quotes;
@@ -208,6 +205,7 @@ export function PetAvatar({
     >
       <img
         key={jellyActive ? `jelly-${jellyKey}` : `${persona}-base`}
+        onAnimationEnd={() => setJellyActive(false)}
         src={spriteSrc}
         alt={label}
         width={px}
