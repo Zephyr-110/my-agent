@@ -11,16 +11,17 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import type {
-  OpsScheduledTaskCreate,
-  OpsScheduledTaskUpdate,
-  PetScheduledTaskCreate,
-  PetScheduledTaskUpdate,
-  ScheduledTaskDto,
-  ScheduledTaskLastStatus,
-  ScheduledTaskPersona,
-  ScheduledTaskSchedule,
-  SessionDto,
+import {
+  DEFAULT_SCHEDULED_TASK_TARGET,
+  type OpsScheduledTaskCreate,
+  type OpsScheduledTaskUpdate,
+  type PetScheduledTaskCreate,
+  type PetScheduledTaskUpdate,
+  type ScheduledTaskDto,
+  type ScheduledTaskLastStatus,
+  type ScheduledTaskPersona,
+  type ScheduledTaskSchedule,
+  type SessionDto,
 } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { formatDateTime24 } from '../lib/formatDisplay';
@@ -79,7 +80,7 @@ function defaultFormState(mode: 'ops' | 'pet'): FormState {
     delay_minutes: '30',
     run_at_local: toLocalDateTimeInput(Date.now() + 30 * 60_000),
     persona: mode === 'ops' ? 'ops' : 'pet',
-    target_session_id: '',
+    target_session_id: DEFAULT_SCHEDULED_TASK_TARGET,
     enabled: true,
   };
 }
@@ -252,6 +253,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
   );
   const deletedEditingTargetId =
     editingOriginalTargetId &&
+    editingOriginalTargetId !== DEFAULT_SCHEDULED_TASK_TARGET &&
     !eligibleSessions.some((s) => s.id === editingOriginalTargetId)
       ? editingOriginalTargetId
       : null;
@@ -500,11 +502,12 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                     setForm((prev) => {
                       const currentTarget = sessions.find((s) => s.id === prev.target_session_id);
                       const keepTarget =
-                        currentTarget && isSessionCompatibleWithPersona(currentTarget, nextPersona);
+                        prev.target_session_id === '' ||
+                        (currentTarget && isSessionCompatibleWithPersona(currentTarget, nextPersona));
                       return {
                         ...prev,
                         persona: nextPersona,
-                        target_session_id: keepTarget ? prev.target_session_id : '',
+                        target_session_id: keepTarget ? prev.target_session_id : DEFAULT_SCHEDULED_TASK_TARGET,
                       };
                     });
                   }}
@@ -531,10 +534,11 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                 }
                 className={inputClass}
               >
+                <option value={DEFAULT_SCHEDULED_TASK_TARGET}>同人格默认会话</option>
                 <option value="">每次执行新建会话（[定时任务]）</option>
                 {deletedEditingTargetId && (
                   <option value={deletedEditingTargetId}>
-                    原会话已删除（保持则执行时自动新建）
+                    原会话不可用（执行时使用同人格默认会话）
                   </option>
                 )}
                 {eligibleSessions.map((sess) => (
@@ -841,11 +845,13 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                     <MessageSquare className="h-3 w-3 text-[var(--text-muted)] shrink-0" />
                     <span className="truncate">
                       目标会话：
-                      {!task.target_session_id
+                      {task.target_session_id === DEFAULT_SCHEDULED_TASK_TARGET
+                        ? '同人格默认会话'
+                        : !task.target_session_id
                         ? '每次新建会话'
                         : task.target_session_title ??
                           sessionTitleById.get(task.target_session_id) ??
-                          '原会话已删除（执行时新建）'}
+                          '原会话已删除（执行时使用同人格默认会话）'}
                     </span>
                   </span>
                   <span>

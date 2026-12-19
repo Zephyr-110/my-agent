@@ -232,6 +232,13 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const masterToken = normalizeSecretValue(
+    overrides.masterToken ?? (process.env.MASTER_TOKEN || 'dev-master-token')
+  );
+  if (masterToken.length < 32) {
+    console.warn('[config] MASTER_TOKEN is shorter than 32 characters.');
+  }
+
   return {
     port: overrides.port ?? Number(process.env.PORT || 8787),
     host: overrides.host ?? (process.env.HOST || '127.0.0.1'),
@@ -280,9 +287,7 @@ export function loadConfig(overrides: Partial<BrainConfig> = {}): BrainConfig {
           ? '\\\\.\\pipe\\my-agent-hand'
           : '/run/my-agent/hand.sock')),
     handTcpAddr,
-    masterToken: normalizeSecretValue(
-      overrides.masterToken ?? (process.env.MASTER_TOKEN || 'dev-master-token')
-    ),
+    masterToken,
     handHmacSecret: normalizeSecretValue(
       overrides.handHmacSecret ??
         (process.env.HAND_HMAC_SECRET || 'dev-hand-hmac-secret-change-me')

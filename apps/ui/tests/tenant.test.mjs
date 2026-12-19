@@ -84,3 +84,42 @@ test('invite signup uses its new session for adoption and a failed password logi
   assert.equal(getStoredToken(), '');
   assert.equal(expired, 1);
 });
+
+test('account validation times out without clearing the session and can be retried', async (t) => {
+  const storage = new Map();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  });
+  t.after(() => {
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = { authenticated: true, session_id: 'test-session', role: 'owner' };
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    assert.equal(url, '/api/auth/me');
+    attempts += 1;
+    if (attempts === 1) {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }
+    return Response.json({ ok: true, data: session });
+  });
+
+  setStoredToken('test-token');
+  const validation = assert.rejects(api.me(), { name: 'TimeoutError' });
+  t.mock.timers.tick(10_000);
+  await validation;
+  assert.equal(getStoredToken(), 'test-token');
+  assert.deepEqual(await api.me(), session);
+  assert.equal(attempts, 2);
+});

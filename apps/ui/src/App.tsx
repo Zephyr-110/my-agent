@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { CommandPalette } from './components/console/CommandPalette';
+import { ChatHistorySkeleton } from './components/chat/ChatHistorySkeleton';
 import { ConsoleCamera } from './components/console/ConsoleCamera';
 import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
@@ -96,9 +97,36 @@ export function App() {
 
 function AppContent() {
   useEffect(() => platform.onBackButton(handleAppBack), []);
-  const { role, checking, notice, ownerHandover, login, logout } = useAccountSession();
+  const {
+    role, checking, notice, ownerHandover, login, logout,
+    validationError, retryValidation, dismissValidationError,
+  } = useAccountSession();
   const connection = useAgentWebSocket(checking || role !== null, role !== null);
-  if (checking) return <div className="login-cinema-root" aria-busy="true" />;
+  if (checking || validationError) {
+    return (
+      <div className="login-cinema-root grid place-items-center p-6">
+        <main className="w-full max-w-sm rounded-2xl border border-white/15 bg-white/5 p-6">
+          {checking ? (
+            <div role="status" aria-busy="true">
+              <p>正在验证登录状态…</p>
+              <div aria-hidden="true" className="mt-5 space-y-3">
+                <div className="h-3 w-3/4 rounded-full bg-white/15" />
+                <div className="h-3 w-1/2 rounded-full bg-white/10" />
+              </div>
+            </div>
+          ) : (
+            <>
+              <p role="alert">{validationError}</p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button type="button" className="rounded-lg bg-white/15 px-4 py-2" onClick={retryValidation}>重试</button>
+                <button type="button" className="rounded-lg border border-white/15 px-4 py-2" onClick={dismissValidationError}>返回登录</button>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+    );
+  }
   if (!role) return <LoginGate targetPersona={resolveLoginTargetPersona()} onAuthenticated={login} sessionNotice={notice} />;
   if (role === 'user') {
     return (
@@ -926,7 +954,11 @@ function OwnerApp({
                 data-skip-motion={tab === 'home' && instantApprovalFocus ? 'true' : undefined}
                 className={`page-pane ${tab === 'home' ? 'page-pane-active' : 'page-pane-inactive'}`}
               >
-                <Suspense fallback={null}>
+                <Suspense fallback={
+                  <div role="status" aria-label="正在加载对话" className="mx-auto w-full max-w-4xl px-4 py-5">
+                    <ChatHistorySkeleton />
+                  </div>
+                }>
                   <ChatView
                     isActive={tab === 'home'}
                     connected={connected}

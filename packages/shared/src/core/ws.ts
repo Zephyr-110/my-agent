@@ -25,6 +25,11 @@ export const WsChatToolCallEventSchema = z.object({
   }),
 });
 
+export const WsChatSystemNoticeEventSchema = z.object({
+  type: z.literal('chat.system_notice'),
+  payload: z.object({ session_id: z.string() }),
+});
+
 export const WsTaskStatusEventSchema = z.object({
   type: z.literal('task.status'),
   payload: z.object({

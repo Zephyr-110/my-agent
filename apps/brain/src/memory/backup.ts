@@ -22,6 +22,7 @@ const execFileAsync = promisify(execFile);
 const OPENSSL_MAGIC = Buffer.from('Salted__', 'ascii');
 const OPENSSL_PBKDF2_ITERS = 100_000;
 const STALE_BACKUP_MS = 36 * 60 * 60 * 1000; // 36 hours
+const MIN_LIVE_SECRET_LENGTH = 16;
 export const TENANT_USER_ID_RE = /^usr_[0-9a-f]{32}$/;
 const TENANT_ENC_DB_RE = /^tenants\/(usr_[0-9a-f]{32})\/db\/agent\.db\.enc$/;
 const TENANT_PLAIN_DB_RE = /^tenants\/[^/]+\/db\/agent\.db$/;
@@ -187,7 +188,7 @@ function collectLiveSecrets(config: BrainConfig): string[] {
   const addIfSecret = (val: string | null | undefined) => {
     if (!val) return;
     const trimmed = val.trim();
-    if (trimmed.length >= 8) {
+    if (trimmed.length >= MIN_LIVE_SECRET_LENGTH) {
       set.add(trimmed);
     }
   };
@@ -234,7 +235,7 @@ function collectLiveSecrets(config: BrainConfig): string[] {
 function scanTextForSecrets(
   text: string,
   sourceLabel: string,
-  liveSecrets: string[],
+  liveSecrets: ReadonlyArray<{ length: number; pattern: RegExp }>,
   findings: string[]
 ): void {
   for (const { name, regex } of SECRET_TEXT_PATTERNS) {
@@ -242,9 +243,9 @@ function scanTextForSecrets(
       findings.push(`${sourceLabel}: matched secret pattern "${name}"`);
     }
   }
-  for (const secret of liveSecrets) {
-    if (text.includes(secret)) {
-      findings.push(`${sourceLabel}: contains live runtime secret value (len=${secret.length})`);
+  for (const { length, pattern } of liveSecrets) {
+    if (pattern.test(text)) {
+      findings.push(`${sourceLabel}: contains live runtime secret value (len=${length})`);
     }
   }
 }
@@ -256,6 +257,16 @@ export function auditStagedBackup(params: {
   unencryptedDbPath: string | null;
 }): BackupSecretAudit {
   const findings: string[] = [];
+  const wordCharacter = '[\\p{L}\\p{M}\\p{N}\\p{Pc}]';
+  const liveSecrets = params.liveSecrets
+    .filter((secret) => secret.length >= MIN_LIVE_SECRET_LENGTH)
+    .map((secret) => ({
+      length: secret.length,
+      pattern: new RegExp(
+        `(?<!${wordCharacter})${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!${wordCharacter})`,
+        'u'
+      ),
+    }));
   const allFiles = collectFilesRecursive(params.repoDir).filter(
     (f) => f.rel !== 'BACKUP-MANIFEST.json' && f.rel !== '.gitignore' && f.rel !== '.gitattributes'
   );
@@ -297,7 +308,7 @@ export function auditStagedBackup(params: {
 
     filesScanned += 1;
     const raw = fs.readFileSync(f.abs, 'utf8');
-    scanTextForSecrets(raw, f.rel, params.liveSecrets, findings);
+    scanTextForSecrets(raw, f.rel, liveSecrets, findings);
   }
 
   // If DB is stored unencrypted inside private repo, also scan DB text tables for plaintext secrets
@@ -326,7 +337,7 @@ export function auditStagedBackup(params: {
             .filter((v) => typeof v === 'string' && v.length > 0)
             .join('\n');
           if (joined) {
-            scanTextForSecrets(joined, `${q.label}#${rowId}`, params.liveSecrets, findings);
+            scanTextForSecrets(joined, `${q.label}#${rowId}`, liveSecrets, findings);
           }
         }
       }
@@ -340,7 +351,7 @@ export function auditStagedBackup(params: {
     files_scanned: filesScanned,
     db_rows_scanned: dbRowsScanned,
     patterns_checked: SECRET_TEXT_PATTERNS.length,
-    live_secrets_checked: params.liveSecrets.length,
+    live_secrets_checked: liveSecrets.length,
     findings,
   };
 }

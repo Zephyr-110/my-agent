@@ -9,9 +9,11 @@ import type { UdsAction, UdsResponse } from '@my-agent/shared';
 import { HandClient, type HandClientLike, type HandCallOptions } from './adapters/hand-client.js';
 import { buildOAuth1Header } from './adapters/social.js';
 import { computeParamsSha256, signApprovalToken, verifyApprovalToken } from './approval/hmac.js';
+import { loadConfig } from './config.js';
 import { type BrainRuntimeContext, bootstrapBrain } from './index.js';
 import {
   assertSafePrivateRemote,
+  auditStagedBackup,
   decryptBufferOpenSsl,
   encryptBufferOpenSsl,
   restoreFromBackup,
@@ -181,6 +183,106 @@ describe('@my-agent/brain core architecture', () => {
   it('rejects daily note traversal without creating a file', () => {
     expect(() => ctx.vault.appendDailyNote('blocked', '../evil')).toThrow(/Invalid daily note date/);
     expect(fs.existsSync(path.join(tmpDir, 'memories', 'evil.md'))).toBe(false);
+  });
+
+  it('deduplicates resource alerts by category until recovery without creating sessions or tasks', async () => {
+    const healthy = await mockHand.sysMetrics();
+    const base = Date.UTC(2026, 11, 19, 0);
+    const sessions = ctx.db.listSessions().map(({ id }) => id).sort();
+    const sample = (minute: number, cpu: number, disk: number) => {
+      mockHand.sysMetrics = async () => ({ ...healthy, cpu_usage_pct: cpu, disk_root_used_pct: disk });
+      return ctx.heartbeat.runJobById('ops.health_check', new Date(base + minute * 60_000));
+    };
+    const broadcasts = vi.spyOn(ctx.wsHub, 'broadcast');
+
+    expect(await sample(0, 85, 20)).toBe(true);
+    expect(await sample(20, 98, 20)).toBe(false);
+    expect(await sample(21, 98, 91)).toBe(true);
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toEqual({
+      count: 3, firstSeenAt: base, lastSeenAt: base + 21 * 60_000, resolvedAt: null,
+    });
+    expect(await sample(22, 80, 91)).toBe(false);
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toMatchObject({
+      count: 3, lastSeenAt: base + 21 * 60_000, resolvedAt: base + 22 * 60_000,
+    });
+    expect(await sample(23, 92, 91)).toBe(true);
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toMatchObject({
+      count: 1, firstSeenAt: base + 23 * 60_000, resolvedAt: null,
+    });
+    const messages = ctx.db.listMessages('sess_main');
+    expect(messages.map(({ role }) => role)).toEqual(['system', 'system', 'system']);
+    expect(messages.filter(({ content }) => content.includes('CPU'))).toHaveLength(2);
+    expect(broadcasts.mock.calls.filter(([event]) => typeof event !== 'string' &&
+      event.type === 'chat.system_notice')).toHaveLength(3);
+    expect(ctx.db.listSessions().map(({ id }) => id).sort()).toEqual(sessions);
+    expect(ctx.db.listTasksBySession('sess_main', 10)).toHaveLength(0);
+  });
+
+  it('posts a single checklist reminder until all open items are resolved', async () => {
+    const base = Date.UTC(2026, 11, 19, 0);
+    const sample = (minute: number) =>
+      ctx.heartbeat.runJobById('runtime.heartbeat_checklist', new Date(base + minute * 60_000));
+    const checklist = '# HEARTBEAT\n- [ ] 检查每日磁盘余量\n- [x] 查看 CPU\n';
+    ctx.llm.hasConfiguredRole = () => false;
+    ctx.vault.writeMemory('HEARTBEAT.md', checklist);
+    expect(await sample(0)).toBe(true);
+    expect(await sample(10)).toBe(false);
+    const messages = ctx.db.listMessages('sess_main');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      role: 'system',
+      content: 'HEARTBEAT.md 有未完成事项：\n- [ ] 检查每日磁盘余量',
+    });
+    expect(ctx.db.getAppSetting('heartbeat.incident.checklist')?.value).toMatchObject({
+      count: 2, lastSeenAt: base + 10 * 60_000, resolvedAt: null,
+    });
+    ctx.vault.writeMemory('HEARTBEAT.md', checklist.replace('[ ]', '[x]'));
+    expect(await sample(20)).toBe(false);
+    expect(ctx.db.getAppSetting('heartbeat.incident.checklist')?.value).toMatchObject({
+      count: 2, resolvedAt: base + 20 * 60_000,
+    });
+    ctx.vault.writeMemory('HEARTBEAT.md', checklist);
+    expect(await sample(30)).toBe(true);
+    expect(ctx.db.listMessages('sess_main')).toHaveLength(2);
+    expect(ctx.db.listTasksBySession('sess_main', 10)).toHaveLength(0);
+    expect(ctx.db.listSessions().some(({ kind }) => kind === 'heartbeat')).toBe(false);
+  });
+
+  it('audits live secret values starting at 16 characters and only at word boundaries', () => {
+    const repoDir = path.join(tmpDir, 'staged');
+    fs.mkdirSync(repoDir);
+    const nineChars = 'shorttest';
+    const fifteenChars = 'fixture01234567';
+    const sixteenChars = '[fixture].123456';
+    const file = path.join(repoDir, 'notes.md');
+    const audit = () => auditStagedBackup({
+      repoDir,
+      liveSecrets: [nineChars, fifteenChars, sixteenChars],
+      dbEncrypted: false,
+      unencryptedDbPath: null,
+    });
+    fs.writeFileSync(file, `"${nineChars}" "${fifteenChars}" 前${sixteenChars} ${sixteenChars}_tail "fixtureX123456"`);
+    expect(audit()).toMatchObject({ passed: true, live_secrets_checked: 1, findings: [] });
+    fs.appendFileSync(file, `\nValue: "${sixteenChars}"`);
+    expect(audit()).toMatchObject({
+      passed: false,
+      live_secrets_checked: 1,
+      findings: ['notes.md: contains live runtime secret value (len=16)'],
+    });
+  });
+
+  it('warns about short master tokens without rejecting the configuration', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const config = { dataDir: tmpDir, brainEnvPath: path.join(tmpDir, 'brain.env') };
+      expect(loadConfig({ ...config, masterToken: 'x'.repeat(31) }).masterToken).toHaveLength(31);
+      expect(warn).toHaveBeenCalledExactlyOnceWith('[config] MASTER_TOKEN is shorter than 32 characters.');
+      warn.mockClear();
+      expect(loadConfig({ ...config, masterToken: 'x'.repeat(32) }).masterToken).toHaveLength(32);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('does not expand placeholders inside a Douyin caption', () => {

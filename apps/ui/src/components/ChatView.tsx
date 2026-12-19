@@ -64,6 +64,7 @@ import { LoadError } from './LoadError';
 import { ChatImagePreviewContext } from './chat/imagePreviewContext';
 import { useComposerAttachments } from './chat/useComposerAttachments';
 import { ChatEmptyState } from './chat/ChatEmptyState';
+import { ChatHistorySkeleton } from './chat/ChatHistorySkeleton';
 import { ChatMessageItem } from './chat/ChatMessageItem';
 import { ChatSessionDrawer } from './chat/ChatSessionDrawer';
 import { OpsReplySurface, OpsThinkingPill } from './chat/OpsReplySurface';
@@ -129,22 +130,6 @@ function mergeSessionMessages(existing: MessageDto[], latest: MessageDto[]): Mes
     (m) => !latestMap.has(m.id) && m.created_at <= oldestLatestTs
   );
   return [...preservedOlder, ...latest];
-}
-
-function ChatHistorySkeleton() {
-  return (
-    <div className="space-y-4 py-4" aria-label="正在加载对话历史">
-      <div className="flex justify-end">
-        <div className="skeleton h-10 w-56 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
-      </div>
-      <div className="space-y-2 max-w-md">
-        <div className="skeleton h-20 w-full rounded-[var(--radius-bubble)] rounded-tl-[var(--radius-bubble-tail)]" />
-      </div>
-      <div className="flex justify-end">
-        <div className="skeleton h-9 w-40 rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
-      </div>
-    </div>
-  );
 }
 
 export function ChatView({
@@ -574,6 +559,10 @@ export function ChatView({
           command: event.payload.command,
           output: `${prev?.taskId === event.payload.task_id ? prev.output : ''}${event.payload.chunk}`.slice(-6000),
         }));
+      } else if (event.type === 'chat.system_notice') {
+        if (activeId && event.payload.session_id === activeId) {
+          void reloadSessionData(activeId, { clearLive: false }).catch(() => {});
+        }
       } else if (event.type === 'approval.created') {
         if (activeId) void reloadSessionData(activeId, { clearLive: false }).catch(() => {});
       } else if (event.type === 'task.status') {
@@ -1159,7 +1148,11 @@ export function ChatView({
                   </div>
                 )}
 
-                {isLoading && <ChatHistorySkeleton />}
+                {isLoading && (
+                  <div role="status" aria-label="正在加载对话历史">
+                    <ChatHistorySkeleton />
+                  </div>
+                )}
 
                 {!isLoading && historyFailed && (
                   <LoadError

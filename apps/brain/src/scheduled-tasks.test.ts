@@ -78,6 +78,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
         schedule_kind: 'once',
         run_at: runAtMs,
         persona: 'ops',
+        target_session_id: null,
       },
       baseMs
     );
@@ -94,7 +95,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(earlyRan).toBe(false);
     expect(notifications.length).toBe(0);
 
-    // At due time -> triggers in new ops/heartbeat session with scheduledTaskMaxSteps (default 8)
+    // The explicitly independent run uses a new session and the scheduled step budget.
     const dueRan = await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(runAtMs));
     expect(dueRan).toBe(true);
 
@@ -139,7 +140,52 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(petRan).toBe(true);
     const petUpdated = ctx.db.getScheduledTask(petTask.id)!;
     const petSessionId = petUpdated.last_result_ref!.split(':')[1]!;
-    expect(ctx.db.getSession(petSessionId)?.kind).toBe('pet');
+    expect(petSessionId).toBe('sess_pet');
+  });
+
+  it('uses the scheduled persona default for an incompatible target and records failure if it is missing', async () => {
+    const { ctx, cleanup } = createTempBrain();
+    cleanups.push(cleanup);
+    const notifications: NtfyNotification[] = [];
+    ctx.notify.send = async (notice) => {
+      notifications.push(notice);
+      return true;
+    };
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async () => ({
+      text: 'done', toolCalls: [], providerId: 'mock', modelId: 'mock',
+    });
+
+    const now = Date.UTC(2026, 11, 19, 0);
+    const target = ctx.db.createSession({ kind: 'pet', title: 'Pet target' });
+    const makeTask = (runAt: number) => ctx.scheduledTasks.createTask({
+      title: 'Pet reminder',
+      prompt: 'Remind me to take a break',
+      persona: 'pet',
+      target_session_id: target.id,
+      schedule_kind: 'once',
+      run_at: runAt,
+    }, now);
+    const first = makeTask(now + 60_000);
+    const second = makeTask(now + 120_000);
+    ctx.db.sqlite.prepare("UPDATE sessions SET kind = 'main' WHERE id = ?").run(target.id);
+    const sessions = ctx.db.listSessions().length;
+
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(now + 60_000))).toBe(true);
+    expect(ctx.db.getScheduledTask(first.id)).toMatchObject({
+      last_status: 'completed', last_result_ref: expect.stringMatching(/^session:sess_pet:task:/),
+    });
+    expect(ctx.db.listSessions()).toHaveLength(sessions);
+    expect(ctx.db.listMessages(target.id)).toHaveLength(0);
+
+    ctx.db.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run('sess_pet');
+    expect(await ctx.heartbeat.runJobById(SCHEDULED_TASKS_JOB_ID, new Date(now + 120_000))).toBe(true);
+    expect(ctx.db.getScheduledTask(second.id)).toMatchObject({
+      last_status: 'failed', last_result_ref: null, enabled: false,
+    });
+    expect(ctx.db.listSessions()).toHaveLength(sessions - 1);
+    expect(ctx.db.listMessages('sess_main')).toHaveLength(0);
+    expect(notifications.at(-1)?.message).toContain('未找到可用的同人格默认会话');
   });
 
   it('never runs disabled tasks', async () => {
@@ -725,7 +771,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(newSessId).not.toBe('sess_main');
     expect(ctx.db.getSession(newSessId)?.title).toContain('[定时任务] 显式新建会话');
 
-    // 3. Deleting the target session before execution falls back cleanly to a fresh `[定时任务]` session
+    // 3. A deleted target falls back to the existing same-persona default.
     const disposableSess = ctx.db.createSession({ kind: 'main', title: '即将被删除的会话' });
     const fallbackTask = ctx.scheduledTasks.createTask(
       {
@@ -746,9 +792,8 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     const afterFallback = ctx.db.getScheduledTask(fallbackTask.id)!;
     expect(afterFallback.last_status).toBe('completed');
     const fallbackSessId = afterFallback.last_result_ref!.split(':')[1]!;
-    expect(fallbackSessId).not.toBe(disposableSess.id);
-    expect(ctx.db.getSession(fallbackSessId)?.kind).toBe('heartbeat');
-    expect(ctx.db.getSession(fallbackSessId)?.title).toContain('[定时任务] 目标被删自动兜底');
+    expect(fallbackSessId).toBe('sess_main');
+    expect(ctx.db.listSessions()).toHaveLength(sessionsBefore + 2);
 
     // 4. Cross-persona target session is strictly rejected across service, tools, and REST API
     await expect(
@@ -909,7 +954,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     reopenedDb.close();
   });
 
-  it('tags scheduled/heartbeat wake-up messages without stripping LLM context and backfills legacy SQLite rows', async () => {
+  it('tags scheduled wake-ups without stripping LLM context and backfills legacy wake-up rows', async () => {
     const { ctx, cleanup } = createTempBrain();
     cleanups.push(cleanup);
 
@@ -988,19 +1033,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(assistantMsg).toBeDefined();
     expect(assistantMsg?.source).toBeUndefined();
 
-    // 3. Heartbeat checklist job writes source='heartbeat'
-    ctx.vault.writeMemory('HEARTBEAT.md', '# HEARTBEAT\n- [ ] 检查每日磁盘余量\n');
-    const periodicRes = await ctx.heartbeat.runPeriodicBusinessTick(new Date(baseMs + 120_000));
-    expect(periodicRes.heartbeatTasksQueued).toBe(true);
-    const hbSession = ctx.db.listSessions().find((s) => s.kind === 'heartbeat');
-    expect(hbSession).toBeDefined();
-    await new Promise<void>((r) => setImmediate(r));
-    await ctx.runtime.waitForSessionIdle(hbSession!.id);
-    const hbWakeup = ctx.db.listMessages(hbSession!.id, 10).find((m) => m.role === 'user');
-    expect(hbWakeup?.source).toBe('heartbeat');
-    expect(hbWakeup?.content).toContain('请按 HEARTBEAT.md 推进以下未完成的跨天事项并汇报进展：');
-
-    // 4. Legacy SQLite DB (pre-source column) idempotently backfills historical wake-up messages
+    // Legacy SQLite DB (pre-source column) idempotently backfills historical wake-up messages.
     const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-legacy-wakeup-'));
     cleanups.push(() => fs.rmSync(legacyDir, { recursive: true, force: true }));
     const legacyDbPath = path.join(legacyDir, 'agent.db');

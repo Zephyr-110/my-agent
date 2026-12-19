@@ -89,9 +89,11 @@ export class HeartbeatScheduler {
             ? existingTarget.kind === 'pet'
             : existingTarget.kind === 'main' || existingTarget.kind === 'heartbeat');
 
-        const sess = canReuseTarget
-          ? existingTarget
-          : this.db.createSession({
+        if (input.targetSessionId !== null && !canReuseTarget) {
+          throw new Error(`Unavailable scheduled session: ${input.targetSessionId}`);
+        }
+        const sess = existingTarget ??
+          this.db.createSession({
               kind: requestedKind,
               title: input.title,
             });
@@ -107,7 +109,7 @@ export class HeartbeatScheduler {
           sessionId: sess.id,
           messageId: enq.messageId,
           taskId: enq.taskId,
-          createdNewSession: !canReuseTarget,
+          createdNewSession: existingTarget === null,
         };
       },
       executeSessionTask: (taskId: string) => this.runtime.executeTask(taskId),

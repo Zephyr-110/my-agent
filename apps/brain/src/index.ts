@@ -49,6 +49,7 @@ import { createBaseTools } from './runtime/base-tools.js';
 import { RuntimeEngine } from './runtime/engine.js';
 import { HeartbeatScheduler } from './runtime/heartbeat.js';
 import { createHeartbeatChecklistJob } from './runtime/heartbeat-checklist-job.js';
+import { HeartbeatAlerts } from './runtime/heartbeat-alerts.js';
 import { OpsPetBridgeService } from './runtime/ops-pet-bridge.js';
 import { ScheduledTaskRunner } from './runtime/scheduled-tasks.js';
 import { createScheduledTasksJob } from './runtime/scheduled-tasks-job.js';
@@ -82,7 +83,8 @@ export function bootstrapBrain(
   });
   vault.ensureInitialized();
   seedSkillsFromDir(config.seedSkillsDir, config.opsSkillsDir);
-  db.ensureDefaultSessions();
+  const { main } = db.ensureDefaultSessions();
+  const primarySession = db.getSession('sess_main');
   backfillMissingPetDraftReviews({ db, vault });
 
   const skills = new SkillRegistry(config.skillsDir, {
@@ -168,12 +170,19 @@ export function bootstrapBrain(
   const wsTickets = new WsTicketStore();
   const backup = new BackupService(config, db, vault, notify);
   const heartbeat = new HeartbeatScheduler(db, runtime);
+  const heartbeatAlerts = new HeartbeatAlerts(
+    db,
+    primarySession?.kind === 'main' ? primarySession.id : main.id,
+    (sessionId) => wsHub.broadcast({
+      type: 'chat.system_notice',
+      payload: { session_id: sessionId },
+    })
+  );
   heartbeat.registerJob(createOpsMetricsBroadcastJob({ hand, wsHub }));
   heartbeat.registerJob(
     createOpsHealthCheckJob({
       hand,
-      llm,
-      notify,
+      alerts: heartbeatAlerts,
       intervalMs: config.heartbeatIntervalMs,
     })
   );
@@ -196,7 +205,7 @@ export function bootstrapBrain(
     })
   );
   heartbeat.registerJob(createBackupWatchdogJob(backup));
-  heartbeat.registerJob(createHeartbeatChecklistJob({ llm, vault }));
+  heartbeat.registerJob(createHeartbeatChecklistJob({ alerts: heartbeatAlerts, vault }));
   heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
   heartbeat.registerJob(createUploadsGcJob(uploads));
 

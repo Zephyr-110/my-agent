@@ -270,6 +270,8 @@ export const ScheduledTaskLastStatusSchema = z.enum([
 ]);
 export type ScheduledTaskLastStatus = z.infer<typeof ScheduledTaskLastStatusSchema>;
 
+export const DEFAULT_SCHEDULED_TASK_TARGET = 'default';
+
 export const PetScheduledTaskCreateSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(4000),

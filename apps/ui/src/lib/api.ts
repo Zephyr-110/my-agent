@@ -64,6 +64,7 @@ export interface AuthSessionMeta {
 const TOKEN_STORAGE_KEY = 'my_agent_session_token';
 const BASE_URL_STORAGE_KEY = 'my_agent_base_url';
 const DEVICE_STORAGE_KEY = 'my_agent_device_id';
+const ACCOUNT_SESSION_TIMEOUT_MS = 10_000;
 const sessionEvents = new EventTarget();
 const publicAuthPaths = new Set([
   '/api/auth/login', '/api/auth/register', '/api/auth/user/login', '/api/auth/logout',
@@ -218,8 +219,24 @@ export const api = {
     if (token === getStoredToken() && base === getStoredBaseUrl()) setStoredToken('');
   },
 
-  me(signal?: AbortSignal): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
-    return request('/api/auth/me', { signal });
+  async me(signal?: AbortSignal): Promise<{ authenticated: boolean; session_id: string | null; role: AccountRole }> {
+    if (signal?.aborted) throw signal.reason;
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', abort, { once: true });
+    const timeoutError = new DOMException('Account validation timed out', 'TimeoutError');
+    const timer = setTimeout(() => {
+      controller.abort(timeoutError);
+    }, ACCOUNT_SESSION_TIMEOUT_MS);
+    try {
+      return await request('/api/auth/me', { signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.reason === timeoutError) throw timeoutError;
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    }
   },
 
   issueWsTicket(signal?: AbortSignal): Promise<{ ticket: string; expires_in_ms: number }> {

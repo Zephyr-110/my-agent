@@ -4,7 +4,7 @@ export interface HeartbeatSessionEnqueueInput {
   title: string;
   content: string;
   kind?: 'heartbeat' | 'pet';
-  targetSessionId?: string | null;
+  targetSessionId: string | null;
   maxSteps?: number;
   deferExecution?: boolean;
   source?: MessageSource;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   WsApprovalCreatedEventSchema,
   WsChatDeltaEventSchema,
+  WsChatSystemNoticeEventSchema,
   WsChatToolCallEventSchema,
   WsPongEventSchema,
   WsTaskStatusEventSchema,
@@ -18,6 +19,7 @@ export * from './pet/ws.js';
 
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsChatDeltaEventSchema,
+  WsChatSystemNoticeEventSchema,
   WsChatToolCallEventSchema,
   WsTaskStatusEventSchema,
   WsApprovalCreatedEventSchema,

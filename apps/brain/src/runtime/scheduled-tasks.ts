@@ -1,9 +1,10 @@
-import type {
-  ScheduledTaskDto,
-  ScheduledTaskLastStatus,
-  ScheduledTaskPersona,
-  ScheduledTaskSchedule,
-  SessionKind,
+import {
+  DEFAULT_SCHEDULED_TASK_TARGET,
+  type ScheduledTaskDto,
+  type ScheduledTaskLastStatus,
+  type ScheduledTaskPersona,
+  type ScheduledTaskSchedule,
+  type SessionKind,
 } from '@my-agent/shared';
 import type { LlmRouter } from '../adapters/llm.js';
 import type { NotifyAdapter } from '../adapters/notify.js';
@@ -167,23 +168,28 @@ export class ScheduledTaskRunner {
   resolveDefaultTargetSessionId(
     sessionId: string | null | undefined,
     persona: ScheduledTaskPersona
+  ): string {
+    return this.findCompatibleTarget(sessionId, persona) ?? DEFAULT_SCHEDULED_TASK_TARGET;
+  }
+
+  private findCompatibleTarget(
+    sessionId: string | null | undefined,
+    persona: ScheduledTaskPersona
   ): string | null {
     const id = sessionId?.trim();
-    if (!id) return null;
-    const sess = this.deps.db.getSession(id);
-    if (!sess) return null;
-    return isSessionCompatibleWithPersona(sess.kind, persona) ? sess.id : null;
+    const session = id ? this.deps.db.getSession(id) : null;
+    return session && isSessionCompatibleWithPersona(session.kind, persona) ? session.id : null;
   }
 
   private validateTargetSession(
     targetSessionId: string | null | undefined,
     persona: ScheduledTaskPersona
   ): string | null {
-    if (targetSessionId === undefined || targetSessionId === null) {
-      return null;
-    }
-    const id = targetSessionId.trim();
-    if (!id) return null;
+    // Existing tasks and callers use an explicit null to request a dedicated session.
+    if (targetSessionId === null) return null;
+    const id = targetSessionId?.trim() || DEFAULT_SCHEDULED_TASK_TARGET;
+    if (id === 'new') return null;
+    if (id === DEFAULT_SCHEDULED_TASK_TARGET) return id;
     const sess = this.deps.db.getSession(id);
     if (!sess) {
       throw new Error(`目标会话 "${id}" 不存在。`);
@@ -253,7 +259,11 @@ export class ScheduledTaskRunner {
     let validatedTarget: string | null | undefined;
     if (patch.target_session_id !== undefined) {
       validatedTarget = this.validateTargetSession(patch.target_session_id, nextPersona);
-    } else if (nextPersona !== existing.persona && existing.target_session_id) {
+    } else if (
+      nextPersona !== existing.persona &&
+      existing.target_session_id &&
+      existing.target_session_id !== DEFAULT_SCHEDULED_TASK_TARGET
+    ) {
       // Prevent changing persona while leaving an incompatible target_session_id attached
       const existingSess = this.deps.db.getSession(existing.target_session_id);
       if (existingSess && !isSessionCompatibleWithPersona(existingSess.kind, nextPersona)) {
@@ -396,13 +406,35 @@ export class ScheduledTaskRunner {
       enabled: nextEnabled,
     });
 
-    // If targeting an existing same-persona session, wait for any in-flight task in that session
-    // to finish before inserting the prompt so messages stay strictly ordered and never interleave.
-    const rawTargetId = scheduled.target_session_id?.trim() || null;
-    if (rawTargetId && ctx.waitForSessionIdle) {
-      const targetSession = this.deps.db.getSession(rawTargetId);
-      if (targetSession && isSessionCompatibleWithPersona(targetSession.kind, scheduled.persona)) {
-        await ctx.waitForSessionIdle(targetSession.id);
+    const { persona, target_session_id: requestedTarget } = scheduled;
+    let targetSessionId: string | null = null;
+    if (requestedTarget !== null) {
+      targetSessionId = requestedTarget === DEFAULT_SCHEDULED_TASK_TARGET
+        ? null
+        : this.findCompatibleTarget(requestedTarget, persona);
+      if (targetSessionId) {
+        await ctx.waitForSessionIdle?.(targetSessionId);
+        // A target can disappear while its current turn is finishing.
+        targetSessionId = this.findCompatibleTarget(targetSessionId, persona);
+      }
+      if (!targetSessionId) {
+        const defaultId = persona === 'pet' ? 'sess_pet' : 'sess_main';
+        targetSessionId = this.findCompatibleTarget(defaultId, persona);
+        if (targetSessionId) await ctx.waitForSessionIdle?.(targetSessionId);
+        targetSessionId = this.findCompatibleTarget(targetSessionId, persona);
+      }
+      if (!targetSessionId) {
+        this.deps.db.updateScheduledTask(scheduled.id, {
+          last_status: 'failed',
+          last_result_ref: null,
+        });
+        await this.deps.notify.send({
+          title: `[定时任务失败] ${scheduled.title}`,
+          message: '目标会话不可用，未找到可用的同人格默认会话。请在定时任务设置中重新选择目标。',
+          priority: 4,
+          tags: ['warning'],
+        });
+        return;
       }
     }
 
@@ -412,7 +444,7 @@ export class ScheduledTaskRunner {
       title: sessionTitle,
       content: scheduled.prompt,
       kind: sessionKind,
-      targetSessionId: rawTargetId,
+      targetSessionId,
       maxSteps: this.maxSteps,
       deferExecution: true,
       source: 'scheduled_task',
