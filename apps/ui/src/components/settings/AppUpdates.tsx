@@ -63,7 +63,7 @@ export function CheckForUpdates() {
     <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
       <div className="text-sm">
         当前版本 {version ? `${version.versionName} (${version.versionCode})` : '—'}
-        <p role="status" className="text-xs text-[var(--text-secondary)]">{state.message}</p>
+        <p role="status" className="text-sm text-[var(--text-secondary)]">{state.message}</p>
       </div>
       <button type="button" className="btn-secondary px-4 py-2 text-sm" disabled={state.checking} onClick={state.check}>
         {state.checking ? '正在检查…' : '检查更新'}
@@ -113,10 +113,10 @@ function UpdateDialog({ update, dismiss }: { update: AppUpdate; dismiss: () => v
     <dialog ref={dialog} aria-labelledby="update-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) dismiss(); }}
       onKeyDown={(event) => event.stopPropagation()}
-      className="m-auto w-[min(90vw,24rem)] max-h-[85dvh] overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 space-y-4 shadow-xl backdrop:bg-[var(--bg-overlay)]">
+      className="m-auto w-[min(90vw,24rem)] max-h-[85dvh] overflow-y-auto rounded-[var(--radius-card)] bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4 shadow-xl backdrop:bg-[var(--bg-overlay)]">
       <h2 id="update-title" className="font-semibold break-words">发现新版本 {update.versionName}</h2>
       <p className="text-sm whitespace-pre-wrap break-words text-[var(--text-secondary)]">{update.notes}</p>
-      <div role="status" className="text-xs text-[var(--text-secondary)]">
+      <div role="status" className="text-sm text-[var(--text-secondary)]">
         {error || (busy && !downloaded ? '正在下载安装包…' : '如系统提示，请允许 Coco 安装未知应用并返回。')}
       </div>
       <div className="flex justify-end gap-3 text-sm">

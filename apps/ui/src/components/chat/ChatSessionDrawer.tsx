@@ -57,13 +57,13 @@ export function ChatSessionDrawer({
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}
     >
-      <div className="h-12 px-3 border-b border-[var(--border)] flex items-center justify-between gap-1.5">
-        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{drawerTitle}</span>
+      <div className="h-12 px-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-[var(--text-primary)] truncate">{drawerTitle}</span>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => onCreate(chatMode)}
-            className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+            className="btn-secondary h-10 md:h-7 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
           >
             <Plus className="h-3 w-3" />
             新建会话
@@ -83,10 +83,10 @@ export function ChatSessionDrawer({
         data-mobile-solid-list="true"
         data-scroll-fade={scrollFade}
         data-session-drawer-mode={chatMode}
-        className="flex-1 overflow-y-auto p-2.5 space-y-1"
+        className="flex-1 overflow-y-auto p-3 space-y-1"
       >
         {visibleSessions.length === 0 && !loading ? (
-          <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+          <div className="px-2 py-4 text-center text-sm text-[var(--text-muted)]">
             暂无会话，点击上方新建
           </div>
         ) : (
@@ -112,13 +112,13 @@ export function ChatSessionDrawer({
                   staggerIdx !== undefined ? 'list-item-stagger' : ''
                 } ${
                   active
-                    ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                    ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-medium'
                     : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs truncate">{s.title}</span>
-                  {!petName && <span className="text-[10px] px-1.5 py-0.2 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                  <span className="text-sm truncate">{s.title}</span>
+                  {!petName && <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                     {s.kind === 'pet' ? '陪伴' : s.kind === 'subagent' ? '后台' : '运维'}
                   </span>}
                 </div>

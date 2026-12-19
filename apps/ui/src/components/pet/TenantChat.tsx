@@ -148,7 +148,7 @@ export function TenantChat({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <PetAvatar name={profile.name} state={petState} variant="badge" size="md" />
-            <span className="pet-display-title truncate text-lg font-bold">{profile.name}</span>
+            <span className="pet-display-title truncate text-xl font-bold">{profile.name}</span>
           </div>
           <button type="button" className="btn-icon md:hidden!" onClick={() => setSidebarOpen(false)} aria-label="关闭账号侧栏"><X className="h-5 w-5" /></button>
         </div>
@@ -158,7 +158,7 @@ export function TenantChat({
             onClick={() => navigateView('chat')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'chat'
-                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -170,7 +170,7 @@ export function TenantChat({
             onClick={() => navigateView('schedules')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'schedules'
-                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -182,7 +182,7 @@ export function TenantChat({
             onClick={() => navigateView('memory')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'memory'
-                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -194,7 +194,7 @@ export function TenantChat({
             onClick={() => navigateView('profile')}
             className={`w-full rounded-[var(--radius-control)] px-3 py-2 text-sm inline-flex items-center gap-2 transition-colors cursor-pointer ${
               activeView === 'profile'
-                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -211,7 +211,7 @@ export function TenantChat({
               type="button"
               data-tenant-back="true"
               onClick={handleAppBack}
-              className="btn-secondary h-9 md:h-8 px-2.5 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              className="btn-secondary h-9 md:h-8 px-3 text-sm inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>返回对话</span>
@@ -221,7 +221,7 @@ export function TenantChat({
           )}
           <PetAvatar name={profile.name} state={petState} variant="badge" size="xs" />
           <h1 className="pet-display-title min-w-0 truncate font-bold">{profile.name}</h1>
-          <span className="ml-auto shrink-0 text-xs text-[var(--text-secondary)]">{connected ? PET_STATE_LABELS[petState] : '正在重连…'}</span>
+          <span className="ml-auto shrink-0 text-sm text-[var(--text-secondary)]">{connected ? PET_STATE_LABELS[petState] : '正在重连…'}</span>
         </header>
         <div className={activeView === 'chat' ? 'min-h-0 flex-1' : 'hidden'}>
           <ChatView

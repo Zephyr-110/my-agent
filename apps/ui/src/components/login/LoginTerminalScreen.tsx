@@ -117,7 +117,7 @@ export function LoginTerminalScreen({
             <span aria-hidden="true" className="login-terminal-dot" />
           </div>
 
-          {ownerMode && <div className="space-y-0.5">
+          {ownerMode && <div className="space-y-1">
             {BOOT_LINES.map((line, idx) => (
               <div
                 key={line}

@@ -68,15 +68,10 @@ const CodeBlock = memo(function CodeBlock({
   const highlighted = useMemo(() => highlightCodeToHtml(code, language), [code, language]);
 
   return (
-    <div className="ops-chat-codeblock my-2.5 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-clip">
-      <div className="pl-3.5 pr-1.5 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span data-code-dots="true" className="inline-flex items-center gap-1.5 mr-1 shrink-0">
-            <span className="h-2 w-2 rounded-full bg-[#D4564A]/85 shrink-0" />
-            <span className="h-2 w-2 rounded-full bg-[#E5A93B]/85 shrink-0" />
-            <span className="h-2 w-2 rounded-full bg-[#2A8556]/85 shrink-0" />
-          </span>
-          <span className="text-[11px] font-mono text-[var(--terminal-muted)] truncate">
+    <div className="ops-chat-codeblock my-3 first:mt-0 last:mb-0 w-full min-w-0 max-w-full rounded-[var(--radius-card)] bg-[var(--terminal-bg)] overflow-clip">
+      <div className="pl-4 pr-2 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-mono text-[var(--terminal-muted)] truncate">
             {language || 'code'}
           </span>
         </div>
@@ -90,7 +85,7 @@ const CodeBlock = memo(function CodeBlock({
         />
       </div>
 
-      <pre className="px-4 py-3 text-[12px] font-mono text-[var(--terminal-text)] overflow-auto max-w-full leading-5 whitespace-pre [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
+      <pre className="px-4 py-3 text-sm font-mono text-[var(--terminal-text)] overflow-auto max-w-full leading-5 whitespace-pre [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
         <code
           data-hl-lang={highlighted.resolvedLanguage ?? 'plain'}
           className="code-hl block w-max min-w-full"
@@ -107,28 +102,28 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
 
   return (
     <div
-      className={`min-w-0 max-w-full text-[14px] leading-[1.7] text-[var(--text-primary)] break-words [overflow-wrap:anywhere] ${className}`}
+      className={`min-w-0 max-w-full text-sm leading-[var(--leading-copy)] text-[var(--text-primary)] break-words [overflow-wrap:anywhere] ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1 className="text-[18px] font-bold text-[var(--text-primary)] mt-4 mb-2 first:mt-0">
+            <h1 className="text-xl font-bold text-[var(--text-primary)] mt-4 mb-2 first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-[16px] font-bold text-[var(--text-primary)] mt-3.5 mb-1.5 first:mt-0">
+            <h2 className="text-base font-bold text-[var(--text-primary)] mt-4 mb-2 first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-[14.5px] font-semibold text-[var(--text-primary)] mt-3 mb-1 first:mt-0">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)] mt-3 mb-1 first:mt-0">
               {children}
             </h3>
           ),
           h4: ({ children }) => (
-            <h4 className="text-[13.5px] font-semibold text-[var(--text-secondary)] mt-2.5 mb-1 first:mt-0">
+            <h4 className="text-sm font-semibold text-[var(--text-secondary)] mt-3 mb-1 first:mt-0">
               {children}
             </h4>
           ),
@@ -138,26 +133,26 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             </p>
           ),
           strong: ({ children }) => (
-            <strong className="font-semibold text-[var(--text-primary)]">{children}</strong>
+            <strong className="font-medium text-[var(--text-primary)]">{children}</strong>
           ),
           em: ({ children }) => <em className="italic text-[var(--text-secondary)]">{children}</em>,
           ul: ({ children }) => (
-            <ul className="my-2 first:mt-0 last:mb-0 pl-5 list-disc space-y-1 marker:text-[var(--primary)]">
+            <ul className="my-2 first:mt-0 last:mb-0 pl-6 list-disc space-y-1 marker:text-[var(--primary)]">
               {children}
             </ul>
           ),
           ol: ({ children, start }) => (
-            <ol start={start} className="my-2 first:mt-0 last:mb-0 pl-[3ch] list-decimal space-y-1 marker:text-[var(--primary)] marker:font-mono marker:text-xs">
+            <ol start={start} className="my-2 first:mt-0 last:mb-0 pl-8 list-decimal space-y-1 marker:text-[var(--primary)] marker:font-mono marker:text-sm">
               {children}
             </ol>
           ),
           li: ({ children }) => (
-            <li className="leading-[1.68]">
+            <li className="leading-[var(--leading-copy)]">
               <CopyIdNodes>{children}</CopyIdNodes>
             </li>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="my-2.5 rounded-r-[var(--radius-control)] border-l-[3px] border-[var(--primary)] bg-[var(--bg-soft)] px-3.5 py-2 text-[13.5px] text-[var(--text-secondary)]">
+            <blockquote className="my-3 rounded-r-[var(--radius-control)] border-l-[3px] border-[var(--primary)] bg-[var(--bg-soft)] px-4 py-2 text-sm text-[var(--text-secondary)]">
               {children}
             </blockquote>
           ),
@@ -193,8 +188,8 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             );
           },
           table: ({ children }) => (
-            <div className="my-2.5 max-w-full overflow-auto rounded-[var(--radius-control)] border border-[var(--border)] [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
-              <table className="w-full text-left text-xs border-collapse">{children}</table>
+            <div className="my-3 max-w-full overflow-auto rounded-[var(--radius-card)] bg-[var(--bg-soft)] [[data-session-persona]_&]:max-h-80 [[data-session-persona]_&]:overscroll-y-auto!">
+              <table className="w-full text-left text-sm border-collapse">{children}</table>
             </div>
           ),
           thead: ({ children }) => (
@@ -203,7 +198,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
             </thead>
           ),
           th: ({ children }) => (
-            <th className="min-w-24 px-3 py-2 font-semibold border-b border-[var(--border)]">{children}</th>
+            <th className="min-w-24 px-3 py-2 font-medium border-b border-[var(--border)]">{children}</th>
           ),
           td: ({ children }) => (
             <td className="px-3 py-2 border-b border-[var(--border)] last:border-b-0">
@@ -226,7 +221,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
               return <CopyIdTag id={raw} className="mx-0.5" />;
             }
             return (
-              <code className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[var(--neutral-bg)] font-mono text-[12px] text-[var(--text-primary)]">
+              <code className="px-1 rounded-[var(--radius-control)] bg-[var(--neutral-bg)] font-mono text-sm text-[var(--text-primary)]">
                 {children}
               </code>
             );

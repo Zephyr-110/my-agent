@@ -504,7 +504,7 @@ function OwnerApp({
 
   const statusDotColor =
     headerTurnState === 'alert'
-      ? 'bg-[var(--danger)]'
+      ? 'bg-[var(--text-primary)]'
       : headerTurnState === 'working' || headerTurnState === 'awake'
         ? 'bg-[var(--primary)] animate-pulse'
         : headerTurnState === 'thinking'
@@ -815,10 +815,10 @@ function OwnerApp({
                 onClick={() => setMobileSidebarOpen(true)}
                 aria-label="打开导航边栏"
                 title="打开导航与会话边栏"
-                className="md:hidden btn-tactile h-10 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] inline-flex items-center gap-2 shrink-0 cursor-pointer"
               >
                 <PetAvatar persona={activeTheme} variant="badge" size="xs" state={headerTurnState} />
-                <span className="pet-display-title text-[13.5px] font-bold text-[var(--text-primary)] leading-none">
+                <span className="pet-display-title text-sm font-bold text-[var(--text-primary)] leading-none">
                   Coco
                 </span>
                 <Menu className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
@@ -830,7 +830,7 @@ function OwnerApp({
                 onClick={handleAppBack}
                 aria-label="返回"
                 title="返回上一页"
-                className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer"
+                className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-2 text-sm font-medium shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4 text-[var(--text-secondary)]" />
                 <span>返回</span>
@@ -847,14 +847,14 @@ function OwnerApp({
                   navigateConsole('ops');
                 }
               }}
-              className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[85%] ${
+              className={`btn-tactile inline-flex items-center gap-2 h-10 md:h-8 px-3 rounded-[var(--radius-pill)] text-sm font-medium cursor-pointer min-w-0 max-w-full sm:max-w-[85%] ${
                 headerTurnState === 'alert'
-                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                  ? 'bg-[var(--neutral-bg)] border-transparent text-[var(--text-primary)]'
                   : headerTurnState === 'thinking'
                     ? 'bg-[var(--thinking-soft)] border-[var(--thinking-border)] text-[var(--thinking)]'
                     : headerTurnState === 'sleeping'
                       ? 'bg-[var(--sleeping-soft)] border-[var(--sleeping-border)] text-[var(--sleeping)]'
-                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <span
@@ -865,7 +865,7 @@ function OwnerApp({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               data-memory-prose-entry="true"
@@ -890,7 +890,7 @@ function OwnerApp({
               }}
               aria-label="命令面板"
               title="命令面板（Ctrl/⌘ + K）"
-              className="btn-icon h-10 w-10 md:h-8 md:w-8 border border-[var(--border)] bg-[var(--bg-surface)] cursor-pointer shrink-0"
+              className="btn-icon h-10 w-10 md:h-8 md:w-8 bg-[var(--bg-surface)] cursor-pointer shrink-0"
             >
               <Command className="h-4 w-4" />
             </button>

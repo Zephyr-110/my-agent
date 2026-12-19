@@ -349,7 +349,7 @@
   max-width: 88%;
   text-align: center;
   color: rgba(235, 224, 206, 0.56);
-  font-size: clamp(36px, 4.4vw, 68px);
+  font-size: var(--text-3xl);
   font-weight: 500;
   letter-spacing: 0.08em;
   line-height: 1.3;
@@ -364,7 +364,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25em;
-  font-size: 0.72em;
+  font-size: var(--text-xl);
   color: rgba(235, 224, 206, 0.42);
   white-space: nowrap;
 }
@@ -394,13 +394,13 @@
   justify-content: center;
   gap: 0.4rem;
   height: 38px;
-  padding: 0 13px;
-  border-radius: 9999px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(235, 224, 206, 0.16);
   background-color: rgba(20, 17, 14, 0.68);
   color: rgba(226, 218, 204, 0.78);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   letter-spacing: 0.02em;
   text-decoration: none;
   cursor: pointer;
@@ -428,13 +428,13 @@
   align-items: center;
   gap: 0.48rem;
   height: 38px;
-  padding: 0 14px;
-  border-radius: 9999px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(235, 224, 206, 0.2);
   background-color: rgba(20, 17, 14, 0.72);
   color: rgba(238, 231, 218, 0.86);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   letter-spacing: 0.02em;
   cursor: pointer;
   transition:
@@ -466,7 +466,7 @@
 
 .login-ghost-enter-sub {
   color: rgba(214, 204, 188, 0.72);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 /* Portrait mobile bottom safe-area explicit primary entry CTA + secondary APK download */
@@ -481,7 +481,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 12px 20px max(22px, calc(env(safe-area-inset-bottom, 0px) + 14px));
+  padding: 12px 24px max(24px, calc(env(safe-area-inset-bottom, 0px) + 16px));
   pointer-events: none;
   background: linear-gradient(
     to top,
@@ -496,7 +496,7 @@
   min-height: 40px;
   height: auto;
   padding: 0 16px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .login-mobile-enter-btn {
@@ -508,12 +508,12 @@
   min-height: 48px;
   min-width: 196px;
   padding: 0 24px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(242, 232, 214, 0.34);
   background-color: rgba(26, 22, 18, 0.82);
   color: #f4eee2;
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.04em;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
@@ -586,7 +586,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: clamp(16px, 4vw, 48px);
+  padding: 24px;
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
@@ -634,8 +634,8 @@
   margin: auto 0;
   width: min(520px, 100%);
   box-sizing: border-box;
-  padding: clamp(22px, 3.6vw, 36px);
-  border-radius: 6px;
+  padding: 24px;
+  border-radius: var(--radius-control);
   border: 1px solid rgba(235, 224, 206, 0.14);
   background-color: rgba(34, 31, 29, 0.92);
   box-shadow:
@@ -646,7 +646,7 @@
   justify-content: space-between;
   gap: 1.25rem;
   color: #e9e2d6;
-  font-size: clamp(12.5px, 1.45vw, 14.5px);
+  font-size: var(--text-sm);
   line-height: 1.6;
   text-shadow: 0 0 8px rgba(242, 230, 208, 0.12);
 }
@@ -731,7 +731,7 @@
 .login-terminal-dot {
   width: 0.55em;
   height: 0.55em;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   background-color: #34d399;
   box-shadow: 0 0 6px rgba(52, 211, 153, 0.55);
   flex-shrink: 0;
@@ -767,10 +767,10 @@
   display: flex;
   align-items: center;
   gap: 0.5em;
-  padding: 0.55em 0.7em;
+  padding: 8px 12px;
   border: 1px solid rgba(235, 224, 206, 0.24);
   background-color: rgba(16, 14, 13, 0.78);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   transition: border-color 150ms ease;
 }
 
@@ -820,10 +820,10 @@
   background-color: #f2efe9;
   color: #141210;
   font-family: inherit;
-  font-size: 0.88em;
+  font-size: var(--text-xs);
   font-weight: 600;
-  padding: 0.28em 0.78em;
-  border-radius: 2px;
+  padding: 4px 12px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -869,10 +869,10 @@
 .login-flag-btn {
   background: transparent;
   border: 0;
-  padding: 0.2em 0;
+  padding: 4px 0;
   color: #9e968a;
   font-family: inherit;
-  font-size: 0.9em;
+  font-size: var(--text-sm);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -891,10 +891,10 @@
 
 .login-options-panel {
   margin-top: 0.6em;
-  padding: 0.65em 0.75em;
+  padding: 8px 12px;
   border: 1px solid rgba(235, 224, 206, 0.18);
   background-color: rgba(16, 14, 13, 0.82);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   display: flex;
   flex-direction: column;
   gap: 0.4em;
@@ -905,11 +905,11 @@
   box-sizing: border-box;
   background-color: rgba(26, 23, 21, 0.95);
   border: 1px solid rgba(235, 224, 206, 0.24);
-  border-radius: 2px;
-  padding: 0.42em 0.6em;
+  border-radius: var(--radius-control);
+  padding: 8px;
   color: #f2efe9;
   font-family: inherit;
-  font-size: 0.92em;
+  font-size: var(--text-sm);
   outline: none;
   user-select: text;
 }
@@ -922,7 +922,7 @@
   padding-top: 0.65em;
   border-top: 1px solid rgba(235, 224, 206, 0.1);
   color: #7d766c;
-  font-size: 0.85em;
+  font-size: var(--text-xs);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1093,8 +1093,8 @@
   .login-crt-card {
     width: 100%;
     max-width: 100%;
-    padding: 20px 18px;
-    font-size: 14px;
+    padding: 24px 16px;
+    font-size: var(--text-sm);
     gap: 1rem;
   }
 
@@ -1104,33 +1104,33 @@
 
   .login-prompt-row {
     min-height: 48px;
-    padding: 6px 8px 6px 12px;
+    padding: 8px 8px 8px 12px;
     gap: 8px;
   }
 
   .login-prompt-input {
-    font-size: 16px;
+    font-size: var(--text-base);
     min-height: 36px;
   }
 
   .login-submit-btn {
     min-height: 44px;
     min-width: 68px;
-    padding: 0 14px;
-    font-size: 14px;
+    padding: 0 16px;
+    font-size: var(--text-sm);
     justify-content: center;
   }
 
   .login-flag-btn {
     min-height: 44px;
-    padding: 0 6px;
-    font-size: 13px;
+    padding: 0 8px;
+    font-size: var(--text-sm);
   }
 
   .login-options-input {
     min-height: 44px;
-    font-size: 16px;
-    padding: 8px 10px;
+    font-size: var(--text-base);
+    padding: 8px 12px;
   }
 }
 
@@ -1144,7 +1144,7 @@
   }
 
   .login-crt-card {
-    padding: 16px 20px;
+    padding: 16px 24px;
     gap: 0.75rem;
   }
 

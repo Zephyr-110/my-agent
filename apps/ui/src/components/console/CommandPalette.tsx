@@ -130,7 +130,7 @@ export function CommandPalette({
   if (!presence.mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[12vh] md:pt-[14vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-8">
       <div
         aria-hidden="true"
         data-overlay-stage={presence.stage}
@@ -146,11 +146,11 @@ export function CommandPalette({
         aria-label="命令面板"
         data-command-palette="true"
         data-overlay-stage={presence.stage}
-        className={`modal-panel-${presence.stage} relative z-10 w-full max-w-lg muse-card bg-[var(--bg-card)] border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[70vh] ${
+        className={`modal-panel-${presence.stage} relative z-10 w-full max-w-lg muse-card bg-[var(--bg-card)] shadow-2xl overflow-hidden flex flex-col max-h-[70vh] ${
           presence.stage === 'exit' ? 'pointer-events-none' : ''
         }`}
       >
-        <div className="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center gap-2.5 shrink-0">
+        <div className="px-4 py-3 border-b border-[var(--border)] flex items-center gap-3 shrink-0">
           <Search className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
           <input
             ref={inputRef}
@@ -163,7 +163,7 @@ export function CommandPalette({
             placeholder="直达后台各页、记忆散文或会话…（回车跳转）"
             aria-label="过滤命令面板"
             autoComplete="off"
-            className="flex-1 min-w-0 bg-transparent text-xs md:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none h-8"
+            className="flex-1 min-w-0 bg-transparent text-sm md:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none h-8"
           />
           {query && (
             <button
@@ -183,7 +183,7 @@ export function CommandPalette({
 
         <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
           {filteredItems.length === 0 ? (
-            <div className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="px-3 py-8 text-center text-sm text-[var(--text-muted)]">
               没有匹配「{query.trim()}」的入口
             </div>
           ) : (
@@ -204,7 +204,7 @@ export function CommandPalette({
                       : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <Icon
                       className={`h-4 w-4 shrink-0 ${
                         selected ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'
@@ -212,14 +212,14 @@ export function CommandPalette({
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                        <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {item.title}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           {item.group}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">
+                      <div className="text-sm text-[var(--text-muted)] truncate">
                         {item.subtitle}
                       </div>
                     </div>
@@ -231,7 +231,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-[var(--border)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] shrink-0">
+        <div className="px-4 py-2 border-t border-[var(--border)] bg-[var(--bg-sidebar)] flex items-center justify-between text-sm font-mono text-[var(--text-muted)] shrink-0">
           <span>↑↓ 选择 · Enter 跳转</span>
           <span>Esc 关闭</span>
         </div>

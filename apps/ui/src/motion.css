@@ -18,13 +18,6 @@
   --deco-warm-apricot: #ffe6cf;
   --deco-warm-glow-strong: rgba(255, 217, 184, 0.54);
   --deco-warm-glow-soft: rgba(255, 230, 207, 0.34);
-  --deco-warm-divider: rgba(242, 188, 152, 0.54);
-  --deco-warm-empty-halo: radial-gradient(
-    ellipse 68% 54% at 50% 42%,
-    rgba(255, 217, 184, 0.34) 0%,
-    rgba(255, 230, 207, 0.14) 50%,
-    rgba(255, 217, 184, 0) 76%
-  );
 }
 
 [data-theme='ops'] {
@@ -33,8 +26,6 @@
   --deco-warm-apricot: transparent;
   --deco-warm-glow-strong: transparent;
   --deco-warm-glow-soft: transparent;
-  --deco-warm-divider: var(--border);
-  --deco-warm-empty-halo: none;
 }
 
 .deco-pet-warm-corners {
@@ -183,11 +174,11 @@
   .btn-icon,
   .btn-tactile {
     transition:
-      background-color 140ms ease,
-      border-color 140ms ease,
-      color 140ms ease,
-      opacity 140ms ease,
-      filter 120ms ease,
+      background-color var(--motion-duration-control) var(--motion-ease-signature),
+      border-color var(--motion-duration-control) var(--motion-ease-signature),
+      color var(--motion-duration-control) var(--motion-ease-signature),
+      opacity var(--motion-duration-control) var(--motion-ease-signature),
+      filter var(--motion-duration-control) var(--motion-ease-signature),
       transform 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
       box-shadow 150ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
   }
@@ -298,16 +289,16 @@
 
 @keyframes composer-flash-cyan {
   0% {
-    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
   28% {
     border-color: #22d3ee;
     box-shadow:
-      0 0 0 2px rgba(34, 211, 238, 0.34),
-      0 0 14px rgba(34, 211, 238, 0.24);
+      0 0 0 2px color-mix(in srgb, var(--primary) 34%, transparent),
+      0 0 14px color-mix(in srgb, var(--primary) 24%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -385,7 +376,7 @@
 @keyframes msg-assistant-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 5px, 0) scale(0.992);
+    transform: translate3d(0, 5px, 0);
   }
   100% {
     opacity: 1;
@@ -489,7 +480,7 @@
  * - Running: neutral gray + flowing light streak
  * - Completed: cyan (Ops --primary / Pet --success) + checkmark draw
  * - L2 waiting: yellow (--warning) + slow breathe
- * - L3 / Error: red (--danger) + slow pulse
+ * - L3 approval: red (--danger) + slow pulse
  * - STRICTLY ZERO orange anywhere in ToolCallCard
  * ============================================================================ */
 
@@ -565,30 +556,12 @@
   animation: tool-bar-light-flow 1.4s linear infinite;
 }
 
-[data-theme='ops'] .tool-card-bar[data-tool-tone='completed'] {
+.tool-card-bar[data-tool-tone='completed'] {
   background-color: var(--primary);
 }
 
-[data-theme='pet'] .tool-card-bar[data-tool-tone='completed'] {
-  background-color: var(--success);
-}
-
-[data-theme='ops'] .tool-card-done-pill {
-  background-color: var(--primary-soft);
+.tool-card-done-icon {
   color: var(--primary);
-}
-
-[data-theme='pet'] .tool-card-done-pill {
-  background-color: var(--success-soft);
-  color: var(--success);
-}
-
-[data-theme='ops'] .tool-card-done-icon {
-  color: var(--primary);
-}
-
-[data-theme='pet'] .tool-card-done-icon {
-  color: var(--success);
 }
 
 .tool-card-bar[data-tool-tone='l2'] {
@@ -663,10 +636,6 @@
   font-family: 'PetDisplayRound', 'PetDisplayFallback', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-weight: 400;
   letter-spacing: 0.015em;
-  text-shadow:
-    0 1px 0 var(--deco-warm-peach),
-    1px 0 0 var(--deco-warm-apricot),
-    0 2px 6px rgba(255, 217, 184, 0.36);
 }
 
 /* Prevent ancestor [data-theme='pet'] from leaking PetDisplayRound/peach glow into nested [data-theme='ops'] subtrees */
@@ -726,7 +695,6 @@
 
 .ops-ai-bubble {
   background-color: color-mix(in srgb, var(--bg-card) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
   border-radius: var(--radius-bubble);
   box-shadow:
     inset 0 1px 0 rgba(255, 248, 238, 0.045),
@@ -735,9 +703,6 @@
   -webkit-backdrop-filter: blur(12px);
 }
 
-.ops-ai-bubble-streaming {
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border-strong));
-}
 
 .ops-md-flow .md-segment + .md-segment {
   margin-top: 0.75rem;
@@ -768,28 +733,8 @@
   animation: ops-thinking-shimmer 2.4s linear infinite;
 }
 
-[data-theme='ops'] [data-surface='chat'] .ops-chat-codeblock {
-  border-radius: 0.875rem;
-}
-
-[data-theme='ops'] [data-surface='chat'] .ops-chat-codeblock [data-code-dots='true'] {
-  display: none;
-}
-
-[data-theme='ops'] [data-surface='chat'] [data-tool-card='true'] {
-  border-radius: 0.875rem;
-}
-
-[data-theme='ops'] [data-surface='chat'] [data-inline-approval='true'] {
-  border-radius: 1rem;
-}
-
-[data-theme='ops'] [data-surface='chat'] [data-chat-composer='true'] {
-  border-radius: var(--radius-composer);
-}
-
 [data-theme='ops'] [data-surface='chat'] .ops-chat-pill {
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
 }
 
 /* Ops warm monochrome selected-state indicators (lifted surface + bold white + 2-3px ivory bar) */
@@ -799,8 +744,7 @@
 }
 
 [data-theme='ops'] .segmented-tab-slider {
-  border: 1px solid var(--border-strong);
-  box-shadow: inset 0 -2px 0 var(--primary);
+  box-shadow: none;
 }
 
 [data-theme='ops'] [data-nav-active='true'] {
@@ -831,25 +775,6 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
-[data-theme='ops'] [data-ops-short-scrim='true']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(12, 11, 10, 0.16) 0%,
-    rgba(12, 11, 10, 0.13) 55%,
-    rgba(12, 11, 10, 0.16) 100%
-  );
-}
-
-[data-theme='ops'] [data-ops-short-scrim='true'] > * {
-  position: relative;
-  z-index: 1;
-}
-
 /* ============================================================================
  * Craft Batch Item 5: Display Typography (strictly 3 Ops showcase spots only)
  * (a) Kuku OPS wordmark  (b) OPS BRIEF section kicker  (c) PageHeader h2 title
@@ -861,7 +786,6 @@
 }
 
 [data-theme='ops'] .ops-display-kicker {
-  font-family: var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.12em;
   font-weight: 600;
@@ -870,60 +794,6 @@
 [data-theme='ops'] .ops-display-heading {
   font-weight: 700;
   letter-spacing: -0.025em;
-}
-
-/* ============================================================================
- * Craft Batch Item 7: Restrained Muted Gold Hairlines (Ops-only, 5 spots total)
- * - Low-saturation matte gold `rgba(212, 175, 120, 0.28)` ONLY for thin lines / 1px bevels
- * - NEVER on approval cards (L2/L3 or inline), NEVER fills, NEVER button backgrounds
- * - 5 spots: (1) Kuku wordmark underline, (2) Sidebar brand divider, (3) OPS BRIEF divider,
- *   (4) Ops AI reply surface 1px inner top highlight, (5) Ops Health & Settings card 1px inner top highlight
- * ============================================================================ */
-
-[data-theme='ops'] {
-  --deco-ops-gold-line: rgba(212, 175, 120, 0.28);
-  --deco-ops-gold-bevel: rgba(212, 175, 120, 0.22);
-}
-
-/* Spot 1: Kuku wordmark underline */
-[data-theme='ops'] [data-ops-display-spot='brand'] {
-  display: inline-flex;
-  position: relative;
-  padding-bottom: 3px;
-}
-
-[data-theme='ops'] [data-ops-display-spot='brand']::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: linear-gradient(90deg, var(--deco-ops-gold-line) 0%, rgba(212, 175, 120, 0.08) 100%);
-  pointer-events: none;
-}
-
-/* Spot 2 & Spot 3: Sidebar brand divider & OPS BRIEF section divider */
-[data-theme='ops'] [data-ops-gold-divider='sidebar-brand'] {
-  border-bottom-color: var(--deco-ops-gold-line);
-}
-
-[data-theme='ops'] [data-ops-gold-divider='ops-brief'] {
-  border-bottom: 1px solid var(--deco-ops-gold-line);
-}
-
-/* Spot 4: Ops AI reply surface 1px inner top highlight */
-[data-theme='ops'] .ops-ai-bubble {
-  box-shadow:
-    inset 0 1px 0 var(--deco-ops-gold-bevel),
-    0 4px 20px rgba(0, 0, 0, 0.36);
-}
-
-/* Spot 5: Non-approval Ops Health & Settings card 1px inner top highlight (strictly excludes approval cards) */
-[data-theme='ops'] [data-ops-short-scrim='true'] .muse-card:not([data-approval-card]):not([data-inline-approval]) {
-  box-shadow:
-    inset 0 1px 0 var(--deco-ops-gold-bevel),
-    0 4px 16px rgba(0, 0, 0, 0.46);
 }
 
 /* Craft Batch Item 8: Ops Send button disabled legibility (clearly disabled, WCAG-AA readable) */
@@ -948,7 +818,7 @@
 
 /* ============================================================================
  * Feel Batch (2026-12-10) — Item 1: Directional Page Choreography + First-Enter Stagger
- * - Forward (down/right in sidebar order): +8px -> 0; Backward (up/left): -8px -> 0
+ * - Entering panes fade in and rise by 8px.
  * - Desktop 260ms, Mobile 200ms, signature curve cubic-bezier(0.16, 1, 0.3, 1)
  * - Exiting pane fades out in 150ms without translating (zero bidirectional clash)
  * - Target page pointer-events activates immediately (zero blocked clicks)
@@ -956,25 +826,14 @@
  *   strictly gated by `[data-pane-entering='true']` so in-page refreshes never replay
  * ============================================================================ */
 
-@keyframes page-pane-slide-forward {
-  0% {
+@keyframes page-pane-rise {
+  from {
     opacity: 0;
-    transform: translate3d(8px, 0, 0);
+    transform: translateY(8px);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes page-pane-slide-backward {
-  0% {
-    opacity: 0;
-    transform: translate3d(-8px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translateY(0);
   }
 }
 
@@ -997,19 +856,14 @@
   animation: none !important;
 }
 
-.page-pane-active[data-pane-dir='forward'] {
-  animation: page-pane-slide-forward 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
-  will-change: transform, opacity;
-}
-
-.page-pane-active[data-pane-dir='backward'] {
-  animation: page-pane-slide-backward 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)) both;
+.page-pane-active[data-pane-dir] {
+  animation: page-pane-rise 260ms var(--motion-ease-signature) both;
   will-change: transform, opacity;
 }
 
 .page-pane-inactive {
   transition:
-    opacity 150ms ease,
+    opacity var(--motion-duration-control) var(--motion-ease-signature),
     visibility 0s linear 150ms;
   transform: none;
 }
@@ -1076,8 +930,8 @@
 [data-segmented-tab='true'] {
   transition:
     color 260ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1)),
-    background-color 140ms ease,
-    transform 120ms var(--motion-ease-signature, cubic-bezier(0.16, 1, 0.3, 1));
+    background-color var(--motion-duration-control) var(--motion-ease-signature),
+    transform var(--motion-duration-control) var(--motion-ease-signature);
 }
 
 .nav-indicator,
@@ -1392,7 +1246,7 @@ body,
 
   ::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--scrollbar-thumb) 82%, transparent);
-    border-radius: 9999px;
+    border-radius: var(--radius-pill);
   }
 
   ::-webkit-scrollbar-thumb:hover {
@@ -1625,19 +1479,19 @@ body,
 }
 
 .pet-sleeping-zzz-1 {
-  font-size: 16px;
+  font-size: var(--text-base);
   left: 2px;
   animation-delay: 0s;
 }
 
 .pet-sleeping-zzz-2 {
-  font-size: 22px;
+  font-size: var(--text-xl);
   left: 14px;
   animation-delay: 1.1s;
 }
 
 .pet-sleeping-zzz-3 {
-  font-size: 28px;
+  font-size: var(--text-3xl);
   left: 26px;
   animation-delay: 2.2s;
 }

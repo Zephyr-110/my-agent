@@ -19,11 +19,11 @@ export function PageHeader({ title, description, actions, tabs }: PageHeaderProp
         <div className="min-w-0">
           <h2
             data-ops-display-spot="page-title"
-            className="pet-display-title ops-display-heading text-[20px] font-bold text-[var(--text-primary)] leading-tight"
+            className="pet-display-title ops-display-heading text-xl font-bold text-[var(--text-primary)] leading-tight"
           >
             {title}
           </h2>
-          <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-snug">
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
             {description}
           </p>
         </div>
@@ -98,14 +98,14 @@ export function SegmentedTabs<K extends string>({
   return (
     <div
       ref={containerRef}
-      className="relative inline-flex flex-wrap items-center rounded-[var(--radius-pill)] bg-[var(--bg-sidebar)] border border-[var(--border)] p-1 gap-0.5 max-w-full"
+      className="relative inline-flex flex-wrap items-center rounded-[var(--radius-pill)] bg-[var(--bg-sidebar)] p-1 gap-1 max-w-full"
     >
       {slider.ready && (
         <span
           aria-hidden="true"
           data-tab-slider="true"
           data-slider-ready="true"
-          className="segmented-tab-slider pointer-events-none absolute top-0 left-0 z-0 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] shadow-sm"
+          className="segmented-tab-slider pointer-events-none absolute top-0 left-0 z-0 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)]"
           style={{
             width: `${slider.w}px`,
             height: `${slider.h}px`,
@@ -125,13 +125,13 @@ export function SegmentedTabs<K extends string>({
             data-segmented-tab="true"
             data-active-tab={active ? 'true' : undefined}
             onClick={() => onChange(item.key)}
-            className={`btn-tactile btn-touch relative z-10 rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`btn-tactile btn-touch relative z-10 rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-2 cursor-pointer ${
               size === 'sm'
-                ? 'min-h-[40px] md:min-h-[30px] px-3 py-1 text-xs'
-                : 'min-h-[40px] md:min-h-[34px] px-3.5 py-1.5 text-[13px]'
+                ? 'min-h-[40px] md:min-h-[30px] px-3 py-1 text-sm'
+                : 'min-h-[40px] md:min-h-[34px] px-4 py-1 text-sm'
             } ${
               active
-                ? `${slider.ready ? 'bg-transparent' : 'bg-[var(--bg-active-pill)] shadow-sm'} text-[var(--text-active-pill)] font-semibold`
+                ? `${slider.ready ? 'bg-transparent' : 'bg-[var(--bg-active-pill)]'} text-[var(--text-active-pill)] font-medium`
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
             }`}
           >
@@ -139,7 +139,7 @@ export function SegmentedTabs<K extends string>({
             <span>{item.label}</span>
             {item.badge !== undefined && item.badge !== null && (
               <span
-                className={`font-mono text-[11px] tabular-nums px-1.5 py-0.2 rounded-[var(--radius-pill)] ${
+                className={`font-mono text-xs tabular-nums px-2 rounded-[var(--radius-pill)] ${
                   active
                     ? 'bg-[var(--bg-active-pill-badge)] text-[var(--text-active-pill)]'
                     : 'bg-[var(--bg-inactive-pill-badge)] text-[var(--text-secondary)]'

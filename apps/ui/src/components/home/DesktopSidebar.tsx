@@ -41,24 +41,23 @@ export function DesktopSidebar({
   return (
     <aside className="relative z-10 hidden md:flex w-[224px] shrink-0 flex-col app-sidebar-surface border-r border-[var(--border)]">
       <div
-        data-ops-gold-divider="sidebar-brand"
         data-persona-handover="true"
         className="px-4 py-4 flex items-center gap-3 border-b border-[var(--border)]"
       >
         <PetAvatar persona={activeTheme} variant="badge" size="sm" state={avatarState} />
         <div className="min-w-0">
-          <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
+          <div data-ops-display-spot="brand" className="flex items-baseline gap-2">
             <span
               data-persona-brand-name="desktop"
-              className="pet-display-title ops-display-brand text-[16px] font-bold text-[var(--text-primary)] leading-tight"
+              className="pet-display-title ops-display-brand text-base font-bold text-[var(--text-primary)] leading-tight"
             >
               Coco
             </span>
-            <span className="ops-display-kicker text-[11px] font-mono text-[var(--text-muted)]">
+            <span className="ops-display-kicker text-xs text-[var(--text-muted)]">
               {activePersona.name}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 mt-0.5 text-sm text-[var(--text-secondary)]">
             <span
               className={`h-2 w-2 rounded-full ${
                 connected ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
@@ -76,7 +75,7 @@ export function DesktopSidebar({
               <span
                 aria-hidden="true"
                 data-nav-bg-slider="true"
-                className="nav-bg-slider pointer-events-none absolute inset-x-0 top-0 h-10 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-soft)] z-0"
+                className="nav-bg-slider pointer-events-none absolute inset-x-0 top-0 h-10 rounded-[var(--radius-card)] bg-[var(--bg-surface)] shadow-[var(--shadow-soft)] z-0"
                 style={{ transform: `translate3d(0, ${activeNavIndex * 44}px, 0)` }}
               />
               <span
@@ -96,13 +95,13 @@ export function DesktopSidebar({
                 data-top-nav-entry={item.key}
                 data-sidebar-nav-item="true"
                 onClick={() => onNavigateTab(item.key)}
-                className={`btn-tactile relative z-10 w-full h-10 flex items-center justify-between px-3.5 rounded-[var(--radius-card)] text-[13.5px] cursor-pointer border border-transparent ${
+                className={`btn-tactile relative z-10 w-full h-10 flex items-center justify-between px-4 rounded-[var(--radius-card)] text-sm cursor-pointer border border-transparent ${
                   active
-                    ? 'bg-transparent text-[var(--text-primary)] font-semibold'
+                    ? 'bg-transparent text-[var(--text-primary)] font-medium'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center gap-3">
                   <Icon
                     className={`h-4 w-4 ${active ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}
                   />
@@ -123,9 +122,9 @@ export function DesktopSidebar({
           data-nav-active={tab === 'console' ? 'true' : undefined}
           onClick={() => onNavigateTab('console')}
           title="后台屏幕（酷酷的体检、审批历史、原始记忆与设置 · Ctrl/⌘+K）"
-          className={`btn-tactile flex-1 h-9 flex items-center justify-between px-3 rounded-[var(--radius-control)] text-xs font-medium cursor-pointer border ${
+          className={`btn-tactile flex-1 h-9 flex items-center justify-between px-3 rounded-[var(--radius-control)] text-sm font-medium cursor-pointer border ${
             tab === 'console'
-              ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] font-semibold'
+              ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] font-medium'
               : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
           }`}
         >
@@ -137,7 +136,7 @@ export function DesktopSidebar({
             />
             <span>后台</span>
           </span>
-          <span className="font-mono text-[10px] text-[var(--text-muted)]">⌘K</span>
+          <span className="font-mono text-xs text-[var(--text-muted)]">⌘K</span>
         </button>
 
         <button
@@ -145,7 +144,7 @@ export function DesktopSidebar({
           onClick={onLogout}
           aria-label="退出登录"
           title="退出登录"
-          className="btn-icon h-9 w-9 border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+          className="btn-icon h-9 w-9 bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
         >
           <LogOut className="h-3.5 w-3.5" />
         </button>

@@ -63,21 +63,21 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
 
   return (
     <section aria-label="宠物档案设置">
-      <form onSubmit={(e) => void handleSubmit(e)} className="muse-card p-5 md:p-7 space-y-5">
+      <form onSubmit={(e) => void handleSubmit(e)} className="muse-card p-6 md:p-8 space-y-6">
         <div className="flex items-center gap-4">
           <PetAvatar name={name.trim() || undefined} variant="badge" size="lg" />
           <div className="min-w-0">
             <h2 className="pet-display-title text-xl font-bold text-[var(--text-primary)]">
               宠物档案
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
               修改猫咪名字与性格设定，保存后立即在对话中生效。
             </p>
           </div>
         </div>
 
-        <fieldset disabled={saving} className="space-y-5">
-          <label className="grid gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+        <fieldset disabled={saving} className="space-y-6">
+          <label className="grid gap-2 text-sm font-medium text-[var(--text-primary)]">
             <span>猫咪名字</span>
             <input
               value={name}
@@ -88,7 +88,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
               required
               maxLength={40}
               placeholder="例如：奶盖"
-              className="w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
+              className="w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--primary)]"
             />
           </label>
 
@@ -100,7 +100,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
               {(templates ?? []).map((template) => (
                 <label
                   key={template.id}
-                  className="flex cursor-pointer items-start gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 has-checked:border-[var(--primary)]"
+                  className="flex cursor-pointer items-start gap-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] p-3 has-checked:border-[var(--primary)]"
                 >
                   <input
                     type="radio"
@@ -115,13 +115,13 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
                   />
                   <span className="grid gap-1 text-sm">
                     <span className="font-medium text-[var(--text-primary)]">{template.label}</span>
-                    <span className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    <span className="text-sm leading-relaxed text-[var(--text-secondary)]">
                       {template.prompt}
                     </span>
                   </span>
                 </label>
               ))}
-              <label className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-sm has-checked:border-[var(--primary)] sm:col-span-2">
+              <label className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] p-3 text-sm has-checked:border-[var(--primary)] sm:col-span-2">
                 <input
                   type="radio"
                   name="tenant-personality"
@@ -138,13 +138,13 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
             </div>
 
             {!templates && !templateError && (
-              <p role="status" className="mt-2 text-xs text-[var(--text-secondary)]">
+              <p role="status" className="mt-2 text-sm text-[var(--text-secondary)]">
                 正在加载性格模板…
               </p>
             )}
             {templateError && (
-              <div className="mt-2 flex items-center gap-3 text-xs">
-                <p role="alert" className="text-[var(--warning)]">
+              <div className="mt-2 flex items-center gap-3 text-sm">
+                <p role="alert" className="text-[var(--text-secondary)]">
                   性格模板加载失败。
                 </p>
                 <button
@@ -161,7 +161,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
             )}
 
             {custom && (
-              <label className="mt-3 grid gap-1.5 text-sm text-[var(--text-primary)]">
+              <label className="mt-3 grid gap-2 text-sm text-[var(--text-primary)]">
                 <span>描述你想要的性格</span>
                 <textarea
                   required
@@ -180,7 +180,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
           </fieldset>
 
           {error && (
-            <p role="alert" className="text-xs text-[var(--danger)]">
+            <p role="alert" className="text-sm text-[var(--text-secondary)]">
               {error}
             </p>
           )}
@@ -190,7 +190,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
               {savedNotice && (
                 <span
                   role="status"
-                  className="inline-flex items-center gap-1 text-xs text-[var(--success)]"
+                  className="inline-flex items-center gap-1 text-sm text-[var(--text-secondary)]"
                 >
                   <Check className="h-3.5 w-3.5" />
                   <span>已保存宠物档案</span>
@@ -200,7 +200,7 @@ export function TenantProfilePanel({ profile, onSaved }: TenantProfilePanelProps
             <button
               type="submit"
               disabled={!canSave || saving}
-              className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-primary h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{saving ? '正在保存…' : '保存修改'}</span>

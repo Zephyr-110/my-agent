@@ -143,16 +143,14 @@ export function SubmissionCard({
       data-skip-motion={skipMotion ? 'true' : undefined}
       className={`${
         skipMotion ? '' : 'submission-card-enter'
-      } muse-card overflow-hidden border ${
-        isL3 ? 'border-[var(--danger-border)]' : 'border-[var(--warning-border)]'
-      }`}
+      } muse-card overflow-hidden`}
     >
       <div
         aria-hidden="true"
-        className={`h-0.5 w-full ${isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'}`}
+        className={`h-1 w-full ${isL3 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'}`}
       />
 
-      <div className="p-3.5 md:p-4 space-y-2.5">
+      <div className="p-4 space-y-3">
         {/* Header: Strict Persona Attribution + Risk Badge */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
@@ -164,17 +162,17 @@ export function SubmissionCard({
             />
             <span
               data-submission-deliverer={copy.deliverer}
-              className="text-xs font-semibold text-[var(--text-primary)] truncate"
+              className="text-sm font-medium text-[var(--text-primary)] truncate"
             >
               {copy.delivererVerb}
             </span>
           </div>
 
           <span
-            className={`inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] shrink-0 ${
+            className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded-[var(--radius-pill)] shrink-0 ${
               isL3
-                ? 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]'
-                : 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]'
+                ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                : 'bg-[var(--warning-soft)] text-[var(--warning)]'
             }`}
           >
             <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -185,7 +183,7 @@ export function SubmissionCard({
         {/* Human Summary */}
         <div
           data-submission-summary="true"
-          className="text-[13.5px] font-semibold text-[var(--text-primary)] leading-snug break-words"
+          className="text-sm font-medium text-[var(--text-primary)] leading-snug break-words"
         >
           {copy.summary}
         </div>
@@ -193,9 +191,9 @@ export function SubmissionCard({
         {/* Persona Suggestion & Rationale */}
         <div
           data-submission-suggestion="true"
-          className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)] leading-relaxed break-words"
+          className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2 text-sm text-[var(--text-secondary)] leading-relaxed break-words"
         >
-          <span className="font-semibold text-[var(--text-primary)] mr-1.5">
+          <span className="font-medium text-[var(--text-primary)] mr-1.5">
             {copy.deliverer === 'pet' ? '抠抠的说明：' : '酷酷的建议：'}
           </span>
           <span>{copy.suggestion}</span>
@@ -208,7 +206,7 @@ export function SubmissionCard({
             aria-expanded={isExpanded}
             data-submission-raw-toggle="true"
             onClick={toggleExpanded}
-            className="btn-tactile inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] py-1 cursor-pointer"
+            className="btn-tactile inline-flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] py-1 cursor-pointer"
           >
             {copy.isCommand && <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)]" />}
             <span>{isExpanded ? `收起${copy.rawLabel}` : `展开查看${copy.rawLabel}`}</span>
@@ -222,11 +220,11 @@ export function SubmissionCard({
           {isExpanded && (
             <div data-submission-raw-content="true" className="mt-1.5">
               {copy.isCommand ? (
-                <pre className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] px-3.5 py-2.5 font-mono text-xs text-[var(--terminal-text)] whitespace-pre-wrap break-all overflow-x-auto max-h-56">
+                <pre className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] px-4 py-3 font-mono text-sm text-[var(--terminal-text)] whitespace-pre-wrap break-all overflow-x-auto max-h-56">
                   $ {copy.rawText}
                 </pre>
               ) : (
-                <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed max-h-56 overflow-y-auto">
+                <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-4 py-3 text-sm text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed max-h-56 overflow-y-auto">
                   {copy.rawText}
                 </div>
               )}
@@ -237,21 +235,21 @@ export function SubmissionCard({
         {decisionError && (
           <div
             role="alert"
-            className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)] break-words"
+            className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-sm text-[var(--text-secondary)] break-words"
           >
             {decisionError}
           </div>
         )}
 
         {/* Single-Item One-Click Actions (NO batch approve) */}
-        <div className="flex items-center gap-2 pt-0.5">
+        <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
             disabled={deciding !== null}
             data-loading={deciding === 'approve' ? 'true' : undefined}
             data-submission-approve="true"
             onClick={() => void handleDecision('approve')}
-            className="btn-approve ops-chat-pill h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-primary ops-chat-pill h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
           >
             {deciding === 'approve' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -267,7 +265,7 @@ export function SubmissionCard({
             data-loading={deciding === 'reject' ? 'true' : undefined}
             data-submission-reject="true"
             onClick={() => void handleDecision('reject')}
-            className="btn-danger-outline ops-chat-pill h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-secondary ops-chat-pill h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
           >
             {deciding === 'reject' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -9,20 +9,20 @@ interface OpsThinkingPillProps {
 
 /**
  * Flagship AI waiting/thinking indicator for Ops chat (replaces in-chat floating avatar):
- * calm pulsing cyan orb + subtle shimmer label inside a soft rounded pill.
+ * calm pulsing activity indicator + subtle shimmer label inside a soft rounded pill.
  */
 export function OpsThinkingPill({ phase }: OpsThinkingPillProps) {
   return (
     <div
       data-ops-thinking="true"
       data-live-turn-avatar={phase}
-      className="msg-assistant-enter inline-flex items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--bg-card)]/85 backdrop-blur-md px-3.5 py-2"
+      className="msg-assistant-enter inline-flex items-center gap-3 rounded-full bg-[var(--bg-card)]/85 backdrop-blur-md px-4 py-2"
     >
       <span
         aria-hidden="true"
         className="ops-thinking-orb h-2 w-2 rounded-full bg-[var(--primary)] shrink-0"
       />
-      <span className="ops-thinking-shimmer text-xs font-medium tracking-wide">
+      <span className="ops-thinking-shimmer text-sm font-medium tracking-wide">
         {phase === 'awake' ? '已收到指令，准备处理…' : '正在思考…'}
       </span>
     </div>
@@ -92,20 +92,20 @@ export function OpsReplySurface({
       {showBubble && (
         <div
           data-assistant-bubble="true"
-          className={`ops-ai-bubble min-w-0 w-full max-w-[98%] md:max-w-[95%] px-4 sm:px-5 py-3.5 sm:py-4 ${
+          className={`ops-ai-bubble min-w-0 w-full max-w-[98%] md:max-w-[95%] px-4 sm:px-6 py-4 ${
             subagentHeader ? 'border-l-2 border-l-[var(--primary)]' : ''
-          } ${streaming ? 'ops-ai-bubble-streaming' : ''} ${
+          } ${
             animateEntrance || streaming ? 'msg-assistant-enter' : ''
           } ${animateEntrance && hasTools ? 'msg-stagger-1' : ''}`}
         >
           {(subagentHeader || systemLabel) && (
-            <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--border)]/60 text-[11.5px]">
-              <span className="font-semibold text-[var(--text-primary)]">
+            <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--border)]/60 text-sm">
+              <span className="font-medium text-[var(--text-primary)]">
                 {subagentHeader ? '后台分身回报' : systemLabel}
               </span>
               {subagentHeader && (
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  {subagentHeader.status} · {subagentHeader.taskId}
+                <span className="text-xs text-[var(--text-muted)]">
+                  {subagentHeader.status} · <span className="font-mono">{subagentHeader.taskId}</span>
                 </span>
               )}
             </div>
@@ -116,7 +116,6 @@ export function OpsReplySurface({
             onNavigate={onNavigate}
             streaming={streaming}
             seamless
-            className="leading-[1.74]"
           />
         </div>
       )}
@@ -125,7 +124,7 @@ export function OpsReplySurface({
       {streaming ? (
         <div
           data-ops-streaming-footer="true"
-          className="inline-flex items-center gap-2 px-1.5 text-[11px] text-[var(--text-muted)]"
+          className="inline-flex items-center gap-2 px-2 text-sm text-[var(--text-muted)]"
         >
           <span
             aria-hidden="true"
@@ -136,7 +135,7 @@ export function OpsReplySurface({
       ) : (
         <div
           data-ops-action-bar="true"
-          className="ops-action-bar flex items-center gap-0.5 px-1"
+          className="ops-action-bar flex items-center gap-1 px-1"
         >
           <CopyButton
             text={content}
@@ -173,7 +172,7 @@ export function OpsReplySurface({
           )}
 
           {timestampLabel && (
-            <span className="ml-1.5 text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+            <span className="ml-2 text-xs font-mono text-[var(--text-muted)] tabular-nums">
               {timestampLabel}
             </span>
           )}

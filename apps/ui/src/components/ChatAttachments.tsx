@@ -42,7 +42,7 @@ function ImageAttachmentTile({
 
   if (media.loading) {
     return (
-      <div className="h-32 w-32 rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] flex items-center justify-center">
+      <div className="h-32 w-32 rounded-[var(--radius-control)] bg-[var(--bg-soft)] flex items-center justify-center">
         <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
       </div>
     );
@@ -50,7 +50,7 @@ function ImageAttachmentTile({
 
   if (media.error || !media.url) {
     return (
-      <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-muted)] inline-flex items-center gap-1.5">
+      <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2 text-sm text-[var(--text-muted)] inline-flex items-center gap-2">
         <ImageIcon className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate max-w-[180px]">{att.name}（加载失败）</span>
       </div>
@@ -61,7 +61,7 @@ function ImageAttachmentTile({
     <button
       type="button"
       onClick={() => onOpenLightbox(media.url!, att.name)}
-      className="group relative block rounded-[var(--radius-control)] overflow-hidden border border-[var(--border)] bg-[var(--bg-soft)] cursor-pointer max-w-[240px]"
+      className="group relative block rounded-[var(--radius-control)] overflow-hidden bg-[var(--bg-soft)] cursor-pointer max-w-[240px]"
       aria-label={`查看大图 ${att.name}`}
     >
       <img
@@ -80,12 +80,12 @@ function VideoAttachmentCard({ att }: { att: Attachment }) {
   return (
     <div className="w-full max-w-[300px] rounded-[var(--radius-control)] overflow-hidden border border-[var(--border)] bg-[var(--terminal-bg)]">
       {media.loading ? (
-        <div className="h-40 flex items-center justify-center text-xs text-[var(--terminal-muted)] gap-2">
+        <div className="h-40 flex items-center justify-center text-sm text-[var(--terminal-muted)] gap-2">
           <Loader2 className="h-4 w-4 animate-spin" />
           <span>正在加载视频…</span>
         </div>
       ) : media.error || !media.url ? (
-        <div className="px-3 py-3 text-xs text-[var(--terminal-muted)] flex items-center gap-2">
+        <div className="px-3 py-3 text-sm text-[var(--terminal-muted)] flex items-center gap-2">
           <Film className="h-4 w-4 shrink-0" />
           <span className="truncate">{att.name}（视频加载失败）</span>
         </div>
@@ -98,7 +98,7 @@ function VideoAttachmentCard({ att }: { att: Attachment }) {
           className="w-full max-h-60 bg-black block"
         />
       )}
-      <div className="px-2.5 py-1.5 bg-[var(--terminal-header)] text-[11px] text-[var(--terminal-muted)] flex items-center justify-between gap-2">
+      <div className="px-3 py-2 bg-[var(--terminal-header)] text-sm text-[var(--terminal-muted)] flex items-center justify-between gap-2">
         <span className="truncate font-mono">{att.name}</span>
         <span className="shrink-0 font-mono tabular-nums">{formatFileSize(att.size_bytes)}</span>
       </div>
@@ -123,16 +123,16 @@ function FileAttachmentCard({ att }: { att: Attachment }) {
       type="button"
       onClick={() => void handleDownload()}
       disabled={downloading}
-      className="btn-tactile min-h-[44px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3 py-2 flex items-center gap-2.5 text-left cursor-pointer"
+      className="btn-tactile min-h-[44px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-3 py-2 flex items-center gap-3 text-left cursor-pointer"
     >
-      <span className="h-8 w-8 rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] flex items-center justify-center shrink-0 text-[var(--primary)]">
+      <span className="h-8 w-8 rounded-[var(--radius-control)] bg-[var(--bg-soft)] flex items-center justify-center shrink-0 text-[var(--primary)]">
         <FileText className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-xs font-medium text-[var(--text-primary)] truncate max-w-[180px]">
+        <span className="block text-sm font-medium text-[var(--text-primary)] truncate max-w-[180px]">
           {att.name}
         </span>
-        <span className="block text-[10.5px] font-mono text-[var(--text-muted)] tabular-nums">
+        <span className="block text-xs font-mono text-[var(--text-muted)] tabular-nums">
           {formatFileSize(att.size_bytes)}
         </span>
       </span>
@@ -168,7 +168,7 @@ export function MessageAttachmentsList({
     >
       {images.length > 0 && (
         <div
-          className={`flex flex-wrap gap-1.5 ${
+          className={`flex flex-wrap gap-2 ${
             align === 'end' ? 'justify-end' : 'justify-start'
           }`}
         >
@@ -182,7 +182,7 @@ export function MessageAttachmentsList({
       ))}
       {files.length > 0 && (
         <div
-          className={`flex flex-wrap gap-1.5 ${
+          className={`flex flex-wrap gap-2 ${
             align === 'end' ? 'justify-end' : 'justify-start'
           }`}
         >
@@ -240,7 +240,7 @@ export function ImageLightbox({
       }}
     >
       <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3">
-        <span className="text-xs font-mono text-white/85 truncate">{activeImage.name}</span>
+        <span className="text-sm font-mono text-white/85 truncate">{activeImage.name}</span>
         <button
           type="button"
           aria-label="关闭大图预览"

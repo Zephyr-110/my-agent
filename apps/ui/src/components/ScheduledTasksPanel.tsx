@@ -129,12 +129,12 @@ function describeLastStatus(status: ScheduledTaskLastStatus): { label: string; c
     case 'completed':
       return {
         label: '已完成',
-        className: 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]',
+        className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]',
       };
     case 'failed':
       return {
         label: '执行失败',
-        className: 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]',
+        className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]',
       };
     case 'aborted':
       return {
@@ -144,12 +144,12 @@ function describeLastStatus(status: ScheduledTaskLastStatus): { label: string; c
     case 'waiting_approval':
       return {
         label: '等待审批',
-        className: 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]',
+        className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]',
       };
     case 'waiting_continue':
       return {
         label: '等待继续',
-        className: 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]',
+        className: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]',
       };
     case 'skipped':
       return {
@@ -392,7 +392,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
 
   const enabledCount = tasks.filter((t) => t.enabled).length;
   const inputClass =
-    'w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]';
+    'w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]';
 
   return (
     <section
@@ -401,7 +401,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
     >
       {/* Quiet panel header */}
       <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <CalendarClock className="h-4 w-4 text-[var(--primary)] shrink-0" />
             <h3 className="text-sm font-bold text-[var(--text-primary)]">
@@ -413,7 +413,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
               </span>
             )}
           </div>
-          <p className="text-xs text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-secondary)]">
             {isOps
               ? '按计划自动创建酷酷或抠抠会话执行提示词任务，支持每日、定时间隔与一次性调度。'
               : '设置你的专属宠物提醒，到点后会自动在对话里为你执行。'}
@@ -425,7 +425,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
             type="button"
             disabled={refreshing}
             onClick={() => void refreshTasks()}
-            className="btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-secondary h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             刷新
@@ -433,7 +433,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
           <button
             type="button"
             onClick={openCreateForm}
-            className="btn-primary h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-primary h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             {isOps ? '新建任务' : '新建提醒'}
@@ -444,7 +444,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
       {error && (
         <div
           role="alert"
-          className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
+          className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)]"
         >
           {error}
         </div>
@@ -454,7 +454,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
       {formOpen && (
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="muse-card p-[var(--density-card-pad)] space-y-3.5 border-[var(--border-strong)]"
+          className="muse-card p-[var(--density-card-pad)] space-y-4 border-[var(--border-strong)]"
         >
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-bold text-[var(--text-primary)]">
@@ -519,7 +519,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
             <div className="sm:col-span-2">
               <label
                 htmlFor={`sched-target-session-${mode}`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                className="block text-sm font-medium text-[var(--text-secondary)] mb-1"
               >
                 目标会话
               </label>
@@ -693,7 +693,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={form.enabled}
@@ -707,14 +707,14 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
               <button
                 type="button"
                 onClick={closeForm}
-                className="btn-secondary h-9 px-3.5 text-xs cursor-pointer"
+                className="btn-secondary h-9 px-4 text-sm cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="btn-primary h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-primary h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {submitting ? '正在保存…' : editingId ? '保存修改' : '确认创建'}
@@ -723,7 +723,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
           </div>
 
           {formError && (
-            <p role="alert" className="text-xs text-[var(--danger)]">
+            <p role="alert" className="text-sm text-[var(--text-secondary)]">
               {formError}
             </p>
           )}
@@ -732,7 +732,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
 
       {/* Task list */}
       {loading ? (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="skeleton h-20 w-full rounded-[var(--radius-card)]" />
           <div className="skeleton h-20 w-full rounded-[var(--radius-card)]" />
         </div>
@@ -741,21 +741,21 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
           <p className="text-sm font-medium text-[var(--text-primary)]">
             {isOps ? '还没有配置定时任务' : '还没有设置定时提醒'}
           </p>
-          <p className="text-xs text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-secondary)]">
             {isOps
               ? '点击右上角「新建任务」即可添加每日巡检或定时提示。'
               : '点击右上角「新建提醒」，也可以直接在聊天里让猫咪帮你定闹钟。'}
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {tasks.map((task) => {
             const statusMeta = describeLastStatus(task.last_status);
             const isBusy = busyTaskId === task.id;
             return (
               <article
                 key={task.id}
-                className={`muse-card p-[var(--density-card-pad)] space-y-2.5 transition-opacity ${
+                className={`muse-card p-[var(--density-card-pad)] space-y-3 transition-opacity ${
                   task.enabled ? '' : 'opacity-75'
                 }`}
               >
@@ -766,17 +766,17 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                         {task.title}
                       </h4>
                       {isOps && (
-                        <span className="px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-mono bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--text-secondary)]">
+                        <span className="px-2 py-1 rounded-[var(--radius-pill)] text-xs font-mono bg-[var(--bg-soft)] text-[var(--text-secondary)]">
                           {task.persona === 'pet' ? '抠抠 · pet' : '酷酷 · ops'}
                         </span>
                       )}
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${statusMeta.className}`}
+                        className={`inline-flex items-center px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${statusMeta.className}`}
                       >
                         {statusMeta.label}
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] line-clamp-2 break-words">
+                    <p className="text-sm text-[var(--text-secondary)] line-clamp-2 break-words">
                       {task.prompt}
                     </p>
                   </div>
@@ -811,7 +811,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                       disabled={isBusy}
                       onClick={() => openEditForm(task)}
                       aria-label={`编辑 ${task.title}`}
-                      className="btn-secondary h-8 px-2.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                      className="btn-secondary h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                       <span>编辑</span>
@@ -822,7 +822,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                       disabled={isBusy || !task.enabled}
                       onClick={() => void handleDisable(task)}
                       aria-label={`停用 ${task.title}`}
-                      className="btn-danger-outline h-8 px-2.5 text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                      className="btn-secondary h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                     >
                       <PowerOff className="h-3.5 w-3.5" />
                       <span>{task.enabled ? '停用' : '已停用'}</span>
@@ -831,7 +831,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                 </div>
 
                 <div
-                  className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border)] tabular-nums ${
+                  className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border)] tabular-nums ${
                     isOps ? 'font-mono' : ''
                   }`}
                 >

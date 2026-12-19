@@ -122,7 +122,7 @@ export function ConsoleScreenView({
       className="h-full flex flex-col min-w-0 min-h-0 overflow-hidden"
     >
       {/* Compact Console Section Switcher Bar */}
-      <div className="shrink-0 px-3 md:px-6 py-2.5 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 px-3 md:px-6 py-3 border-b border-[var(--border)] bg-[var(--bg-reading-scrim)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           <button
             type="button"
@@ -130,19 +130,19 @@ export function ConsoleScreenView({
             onClick={onBack}
             aria-label="返回"
             title="返回上一页"
-            className="hidden md:inline-flex btn-secondary h-8 px-2.5 text-xs items-center gap-1 cursor-pointer shrink-0"
+            className="hidden md:inline-flex btn-secondary h-8 px-3 text-sm items-center gap-1 cursor-pointer shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回</span>
           </button>
-          <span className="md:hidden h-7 w-7 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--primary)] inline-flex items-center justify-center shrink-0">
+          <span className="md:hidden h-7 w-7 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--primary)] inline-flex items-center justify-center shrink-0">
             <Monitor className="h-3.5 w-3.5" />
           </span>
-          <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">
               后台屏幕
             </span>
-            <span className="ops-display-kicker text-[10px] font-mono text-[var(--text-muted)] hidden sm:inline">
+            <span className="ops-display-kicker text-xs text-[var(--text-muted)] hidden sm:inline">
               CONSOLE
             </span>
           </div>
@@ -159,10 +159,10 @@ export function ConsoleScreenView({
       </div>
 
       {/* Housed Existing Views (mounted verbatim without modifying internals) */}
-      <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+      <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative bg-[var(--bg-reading-scrim)]">
         <Suspense fallback={null}>
         {section === 'ops' && (
-          <div data-ops-short-scrim="true" className="h-full min-w-0 overflow-hidden">
+          <div className="h-full min-w-0 overflow-hidden">
             <OpsView
               isActive={isActive && section === 'ops'}
               focusAnchor={opsFocusAnchor}
@@ -202,7 +202,7 @@ export function ConsoleScreenView({
         )}
 
         {section === 'settings' && (
-          <div data-ops-short-scrim="true" className="h-full min-w-0 overflow-hidden">
+          <div className="h-full min-w-0 overflow-hidden">
             <SettingsView
               isActive={isActive && section === 'settings'}
               activeSection={settingsSection}
