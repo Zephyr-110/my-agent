@@ -106,7 +106,7 @@ export function parseDeepLink(
     };
   }
   if (pathname === '/approvals') {
-    return { tab: 'console', consoleSection: 'approvals', approvalId: null };
+    return { tab: 'console', consoleSection: 'approvals', approvalId: params.get('approval') || null };
   }
 
   if (pathname === '/pet' || pathname.startsWith('/pet/')) {
@@ -176,7 +176,8 @@ export function buildCanonicalPath(input: {
   consoleSection?: ConsoleSection;
   approvalId?: string | null;
   settingsSection?: SettingsSection;
-  vaultSubTab?: ParsedVaultSubTab;
+  vaultFilePath?: string | null;
+  opsAnchor?: OpsAnchor;
 }): string {
   switch (input.tab) {
     case 'home':
@@ -187,16 +188,21 @@ export function buildCanonicalPath(input: {
       return '/memory';
     case 'console': {
       const sec = input.consoleSection ?? 'ops';
-      if (sec === 'approvals') return '/approvals';
+      if (sec === 'approvals') {
+        return input.approvalId ? `/approvals?approval=${encodeURIComponent(input.approvalId)}` : '/approvals';
+      }
       if (sec === 'settings') {
         return input.settingsSection && input.settingsSection !== 'providers'
           ? `/settings?section=${input.settingsSection}`
           : '/settings';
       }
       if (sec === 'vault' || sec === 'skills' || sec === 'backup') {
-        return sec === 'vault' ? '/vault' : `/vault?tab=${sec}`;
+        const query = new URLSearchParams();
+        if (sec !== 'vault') query.set('tab', sec);
+        if (input.vaultFilePath) query.set('file', input.vaultFilePath);
+        return query.size ? `/vault?${query}` : '/vault';
       }
-      return '/ops';
+      return input.opsAnchor ? `/ops#${input.opsAnchor}` : '/ops';
     }
   }
 }

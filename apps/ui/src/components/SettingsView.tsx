@@ -61,6 +61,8 @@ import { LoadError } from './LoadError';
 import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
 import { UserManagement } from './settings/UserManagement';
 import { PageHeader, SegmentedTabs } from './PageHeader';
+import { ErrorDetails } from './ErrorDetails';
+import { ConfirmProviderSave } from './settings/ConfirmProviderSave';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
 
 export type { SettingsSection };
@@ -234,7 +236,7 @@ const PROVIDER_PRESETS: Array<{
     label: '自定义中转站',
     id: 'custom_relay',
     protocol: 'openai-compatible',
-    baseURL: 'https://',
+    baseURL: '',
   },
 ];
 
@@ -327,22 +329,22 @@ export function SettingsView({
   const [modelsFailed, setModelsFailed] = useState(false);
   const [securityFailed, setSecurityFailed] = useState(false);
   const [passkeyLabel, setPasskeyLabel] = useState('本机 Passkey');
-  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string; raw?: string } | null>(null);
 
-  // Provider form
-  const [provId, setProvId] = useState('deepseek');
-  const [protocol, setProtocol] = useState<LlmProtocol>('openai-compatible');
-  const [baseURL, setBaseURL] = useState('https://api.deepseek.com/v1');
+  const [provId, setProvId] = useState('');
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const [protocol, setProtocol] = useState<LlmProtocol | ''>('');
+  const [baseURL, setBaseURL] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [autoProtocolHint, setAutoProtocolHint] = useState(false);
   const [showAdvancedHelp, setShowAdvancedHelp] = useState(false);
   const [savingProvider, setSavingProvider] = useState(false);
+  const [confirmProvider, setConfirmProvider] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [testResult, setTestResult] = useState<{ reachable: boolean; message: string } | null>(
     null
   );
 
-  // Role route drafts — ALL default promptCache: false
   const [savingRoutes, setSavingRoutes] = useState(false);
   const [routeDrafts, setRouteDrafts] = useState<
     Record<
@@ -464,6 +466,8 @@ export function SettingsView({
   }, []);
 
   const applyPreset = (preset: (typeof PROVIDER_PRESETS)[number]) => {
+    setPresetId(preset.id);
+    if (provId !== preset.id) setApiKey('');
     setProvId(preset.id);
     setProtocol(preset.protocol);
     setBaseURL(preset.baseURL);
@@ -483,6 +487,7 @@ export function SettingsView({
   };
 
   const handleTestConnection = async () => {
+    if (!protocol) return;
     setTestingConn(true);
     setTestResult(null);
     try {
@@ -505,8 +510,14 @@ export function SettingsView({
     }
   };
 
-  const handleSaveProvider = async (e: React.FormEvent) => {
+  const requestProviderSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (provId.trim() && protocol && !savingProvider) setConfirmProvider(true);
+  };
+
+  const handleSaveProvider = async () => {
+    if (!provId.trim() || !protocol || savingProvider) return;
+    setConfirmProvider(false);
     setMsg(null);
     setSavingProvider(true);
     try {
@@ -527,12 +538,18 @@ export function SettingsView({
     } catch (err) {
       setMsg({
         tone: 'error',
-        text: err instanceof Error ? err.message : '保存失败，请检查表单内容',
+        text: '保存凭证失败，请检查表单内容后重试。',
+        raw: err instanceof Error ? err.message : String(err),
       });
     } finally {
       setSavingProvider(false);
     }
   };
+  useEffect(() => {
+    if (isActive && section === 'providers') return;
+    const frame = requestAnimationFrame(() => setConfirmProvider(false));
+    return () => cancelAnimationFrame(frame);
+  }, [isActive, section]);
 
   const handleSaveAllRoutes = async () => {
     const readyRoles = ROLES.filter(
@@ -567,7 +584,8 @@ export function SettingsView({
     } catch (err) {
       setMsg({
         tone: 'error',
-        text: err instanceof Error ? err.message : '保存角色路由失败',
+        text: '保存角色路由失败，请检查服务商和模型配置。',
+        raw: err instanceof Error ? err.message : String(err),
       });
     } finally {
       setSavingRoutes(false);
@@ -583,7 +601,8 @@ export function SettingsView({
     } catch (err) {
       setMsg({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Passkey 添加失败',
+        text: '添加通行密钥失败，请重试。',
+        raw: err instanceof Error ? err.message : String(err),
       });
     }
   };
@@ -716,7 +735,6 @@ export function SettingsView({
           />
         )}
 
-        {/* Guardrail banner when provider exists but main_ops is still unbound */}
         {!loading && !modelsFailed && hasSavedProvider && !hasMainOpsRoute && (
           <div className="rounded-[var(--radius-card)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-medium">
@@ -738,16 +756,15 @@ export function SettingsView({
 
         {msg && (
           <div
-            role={msg.tone === 'error' ? 'alert' : 'status'}
+            role={msg.tone === 'success' ? 'status' : undefined}
             className="rounded-[var(--radius-card)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-primary)]"
           >
-            {msg.text}
+            {msg.tone === 'error' ? <ErrorDetails key={msg.raw} raw={msg.raw ?? ''} fallback={msg.text} /> : msg.text}
           </div>
         )}
 
         {section === 'users' && isActive && <UserManagement />}
 
-        {/* Section 1: Provider Pool + 0-Config 3-Step Wizard */}
         {section === 'providers' && !modelsFailed && (
           <div className="space-y-4">
             {!loading && !securityFailed && providers.length === 0 && (
@@ -779,9 +796,9 @@ export function SettingsView({
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-              {/* Form (3 cols wide for comfortable inputs & full protocol text) */}
               <form
-                onSubmit={handleSaveProvider}
+                onSubmit={requestProviderSave}
+                autoComplete="off"
                 className="lg:col-span-3 min-w-0 muse-card p-[var(--density-card-pad)] space-y-4"
               >
                 <div className="space-y-2">
@@ -793,10 +810,11 @@ export function SettingsView({
                       <button
                         key={preset.id}
                         type="button"
-                        data-active-tab={provId === preset.id ? 'true' : undefined}
+                        aria-pressed={presetId === preset.id}
+                        data-active-tab={presetId === preset.id ? 'true' : undefined}
                         onClick={() => applyPreset(preset)}
                         className={`btn-tactile min-h-[40px] md:min-h-[30px] px-3 py-1 rounded-[var(--radius-pill)] text-sm border cursor-pointer ${
-                          provId === preset.id
+                          presetId === preset.id
                             ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                             : 'bg-[var(--bg-soft)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                         }`}
@@ -809,24 +827,27 @@ export function SettingsView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="provider-id" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       服务商名字
                     </label>
                     <input
+                      id="provider-id"
                       value={provId}
-                      onChange={(e) => setProvId(e.target.value)}
-                      placeholder="例如 deepseek 或 my_relay"
+                      onChange={(e) => { setProvId(e.target.value); setPresetId(null); setTestResult(null); }}
+                      placeholder="选择服务商或输入自定义名称"
                       required
                       className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     />
                   </div>
 
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="provider-protocol" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       接口协议
                     </label>
                     <select
+                      id="provider-protocol"
                       value={protocol}
+                      required
                       onChange={(e) => {
                         setProtocol(e.target.value as LlmProtocol);
                         setAutoProtocolHint(false);
@@ -834,6 +855,7 @@ export function SettingsView({
                       }}
                       className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     >
+                      <option value="" disabled>请选择接口协议</option>
                       <option value="openai-compatible">OpenAI 兼容协议</option>
                       <option value="anthropic">Anthropic 协议</option>
                       <option value="google">Google Gemini 协议</option>
@@ -848,23 +870,26 @@ export function SettingsView({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="provider-endpoint" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     接口地址（官方默认可留空）
                   </label>
                   <input
+                    id="provider-endpoint"
                     value={baseURL}
                     onChange={(e) => handleBaseUrlChange(e.target.value)}
-                    placeholder="https://api.deepseek.com/v1"
+                    placeholder="https://"
                     className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="provider-key" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     API 密钥
                   </label>
                   <input
+                    id="provider-key"
                     type="password"
+                    autoComplete="new-password"
                     value={apiKey}
                     onChange={(e) => {
                       setApiKey(e.target.value);
@@ -884,14 +909,16 @@ export function SettingsView({
                     ) : (
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     )}
-                    <span>{testResult.message}</span>
+                    {testResult.reachable
+                      ? <span role="status">连接成功</span>
+                      : <ErrorDetails key={testResult.message} raw={testResult.message} fallback="测试连接失败，请检查接口地址、协议和密钥。" />}
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
-                    disabled={testingConn}
+                    disabled={testingConn || !protocol}
                     data-loading={testingConn ? 'true' : undefined}
                     onClick={() => void handleTestConnection()}
                     className="btn-secondary h-10 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
@@ -906,7 +933,7 @@ export function SettingsView({
 
                   <button
                     type="submit"
-                    disabled={savingProvider || !provId.trim()}
+                    disabled={savingProvider || !provId.trim() || !protocol}
                     data-loading={savingProvider ? 'true' : undefined}
                     className="btn-primary h-10 px-6 text-sm inline-flex items-center gap-2 cursor-pointer"
                   >
@@ -919,7 +946,6 @@ export function SettingsView({
                   </button>
                 </div>
 
-                {/* Technical hints tucked into collapsible Advanced Help */}
                 <div className="pt-2 border-t border-[var(--border)]">
                   <button
                     type="button"
@@ -941,7 +967,6 @@ export function SettingsView({
                 </div>
               </form>
 
-              {/* Saved Providers List (2 cols) */}
               <div className="lg:col-span-2 min-w-0 muse-card p-[var(--density-card-pad)] space-y-3">
                 <div className="text-sm font-medium text-[var(--text-primary)] tabular-nums">
                   已保存的服务商（{loading ? '…' : providers.length}）
@@ -964,6 +989,7 @@ export function SettingsView({
                         type="button"
                         onClick={() => {
                           setProvId(p.id);
+                          setPresetId(null);
                           setProtocol(p.protocol);
                           setBaseURL(p.base_url ?? '');
                           setApiKey('');
@@ -997,7 +1023,6 @@ export function SettingsView({
           </div>
         )}
 
-        {/* Section 2: 4 Role Routes — Human-First Titles + Single "全部保存" Button */}
         {section === 'routes' && !modelsFailed && (
           <div className="space-y-4">
             <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
@@ -1251,7 +1276,7 @@ export function SettingsView({
 
                 {bgError && (
                   <div className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-2 text-sm text-[var(--text-secondary)]">
-                    {bgError}
+                    <ErrorDetails key={bgError} raw={bgError} fallback="未能更新背景，请检查文件或稍后重试。" />
                   </div>
                 )}
 
@@ -1610,6 +1635,11 @@ export function SettingsView({
           </div>
         )}
       </div>
+      {confirmProvider && isActive && section === 'providers' && protocol && (
+        <ConfirmProviderSave provider={provId.trim()} protocol={protocol} endpoint={baseURL.trim()}
+          replacesKey={Boolean(apiKey.trim())} cancel={() => setConfirmProvider(false)}
+          confirm={() => void handleSaveProvider()} />
+      )}
     </div>
   );
 }

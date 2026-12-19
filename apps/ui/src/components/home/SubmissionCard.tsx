@@ -1,3 +1,4 @@
+import { ErrorDetails } from '../ErrorDetails';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -234,10 +235,9 @@ export function SubmissionCard({
 
         {decisionError && (
           <div
-            role="alert"
             className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-sm text-[var(--text-secondary)] break-words"
           >
-            {decisionError}
+            <ErrorDetails key={decisionError} raw={decisionError} fallback="审批操作失败，请刷新列表后重试。" />
           </div>
         )}
 

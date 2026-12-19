@@ -1,3 +1,4 @@
+import { ErrorDetails } from '../ErrorDetails';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -231,10 +232,9 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
         <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
           {abortError && (
             <div
-              role="alert"
               className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-[var(--text-secondary)]"
             >
-              中止失败：{abortError}
+              <ErrorDetails key={abortError} raw={abortError} fallback="未能中止后台任务，请稍后重试。" />
             </div>
           )}
 
@@ -245,11 +245,10 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
             </div>
           ) : error ? (
             <div
-              role="alert"
               data-ops-tasks-error="true"
               className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-3 flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]"
             >
-              <span>后台任务加载失败：{error}</span>
+              <ErrorDetails key={error} raw={error} fallback="后台任务加载失败，请稍后重试。" />
               <button
                 type="button"
                 disabled={loading}

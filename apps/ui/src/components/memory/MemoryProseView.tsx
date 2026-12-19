@@ -1,3 +1,4 @@
+import { ErrorDetails } from '../ErrorDetails';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -178,7 +179,7 @@ export function MemoryProseView({
             </div>
           ) : error && !snapshot ? (
             <div className="py-6 text-center space-y-3">
-              <p className="text-sm text-[var(--text-secondary)] break-words">{error}</p>
+              <ErrorDetails key={error} raw={error} fallback="读取记忆失败，请检查网络后重试。" />
               <button
                 type="button"
                 onClick={() => void loadSnapshot()}

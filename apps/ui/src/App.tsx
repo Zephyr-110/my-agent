@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/shared';
 import { CommandPalette } from './components/console/CommandPalette';
+import { ConsoleCamera } from './components/console/ConsoleCamera';
 import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
@@ -84,6 +85,7 @@ import {
 } from './lib/submissionQueue';
 import { applyTheme, type AppTheme } from './lib/theme';
 import { useAccountSession } from './lib/useAccountSession';
+import { useConsoleCamera } from './lib/useConsoleCamera';
 import { type AgentConnection, useAgentWebSocket } from './lib/ws';
 
 export type { AppTheme, TabKey };
@@ -526,6 +528,7 @@ function OwnerApp({
       historyDepthRef.current = recordHistoryPush(historyDepthRef.current);
     }
   }, []);
+  const { play: playConsoleCamera, transition: consoleTransition, finish: finishConsoleTransition } = useConsoleCamera();
 
   const navigateTab = useCallback(
     (
@@ -535,36 +538,50 @@ function OwnerApp({
         historyMode?: 'replace' | 'push';
         overrideTheme?: AppTheme;
         consoleSection?: ConsoleSection;
+        settingsSection?: SettingsSection;
+        homeApproval?: { id: string; instant: boolean };
       } = {}
     ) => {
       const prevTab = tabRef.current;
-      const nextConsoleSec = options.consoleSection ?? consoleSection;
-      if (options.consoleSection) setConsoleSection(options.consoleSection);
-      setFocusApprovalId(null);
-      setInstantApprovalFocus(false);
-      setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
-      setTab(next);
-      if (options.overrideTheme) {
-        setLastPersonaTheme(options.overrideTheme);
-      } else if (next === 'console') {
-        setLastPersonaTheme('ops');
-      } else if (next === 'home' || next === 'memory') {
-        setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
-      }
-      if (options.syncUrl !== false) {
-        const mode = options.historyMode ?? (prevTab !== next ? 'push' : 'replace');
-        syncUrlWithDepth(
-          buildCanonicalPath({
-            tab: next,
-            consoleSection: next === 'console' ? nextConsoleSec : undefined,
-            settingsSection:
-              next === 'console' && nextConsoleSec === 'settings' ? settingsSection : undefined,
-          }),
-          mode
-        );
-      }
+      const nextConsoleSec = options.consoleSection ?? 'ops';
+      const direction = prevTab === 'home' && next === 'console' ? 'push'
+        : prevTab === 'console' && next === 'home' ? 'pull' : null;
+      playConsoleCamera(direction, () => {
+        if (next === 'console') {
+          setConsoleSection(nextConsoleSec);
+          setSettingsSection(options.settingsSection ?? 'providers');
+          if (!options.consoleSection) {
+            setHistoryApprovalId(null);
+            setOpsAnchorReq((prev) => ({ anchor: null, nonce: prev.nonce + 1 }));
+            setVaultFileReq((prev) => ({ path: null, nonce: prev.nonce + 1 }));
+          }
+        }
+        setFocusApprovalId(options.homeApproval?.id ?? null);
+        setInstantApprovalFocus(options.homeApproval?.instant ?? false);
+        setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
+        setTab(next);
+        if (options.overrideTheme) {
+          setLastPersonaTheme(options.overrideTheme);
+        } else if (next === 'console') {
+          setLastPersonaTheme('ops');
+        } else if (next === 'home' || next === 'memory') {
+          setLastPersonaTheme(chatMode === 'pet' ? 'pet' : 'ops');
+        }
+        if (options.syncUrl !== false) {
+          const mode = options.historyMode ?? (prevTab !== next ? 'push' : 'replace');
+          syncUrlWithDepth(
+            buildCanonicalPath({
+              tab: next,
+              consoleSection: next === 'console' ? nextConsoleSec : undefined,
+              settingsSection:
+                next === 'console' && nextConsoleSec === 'settings' ? options.settingsSection : undefined,
+            }),
+            mode
+          );
+        }
+      });
     },
-    [chatMode, consoleSection, settingsSection, syncUrlWithDepth]
+    [chatMode, playConsoleCamera, syncUrlWithDepth]
   );
 
   useBackRoute(historyDepthRef, tab === 'home', () => navigateTab('home', { historyMode: 'replace' }));
@@ -572,6 +589,9 @@ function OwnerApp({
   const navigateConsole = useCallback(
     (section: ConsoleSection, nextHistoryApprovalId?: string | null) => {
       setHistoryApprovalId(nextHistoryApprovalId ?? null);
+      if (section === 'ops') {
+        setOpsAnchorReq((prev) => ({ anchor: null, nonce: prev.nonce + 1 }));
+      }
       navigateTab('console', { consoleSection: section });
     },
     [navigateTab]
@@ -581,16 +601,16 @@ function OwnerApp({
     (nextSec: ConsoleSection) => {
       setHistoryApprovalId(null);
       setConsoleSection(nextSec);
+      setSettingsSection('providers');
       syncBrowserPath(
         buildCanonicalPath({
           tab: 'console',
           consoleSection: nextSec,
-          settingsSection: nextSec === 'settings' ? settingsSection : undefined,
         }),
         'replace'
       );
     },
-    [settingsSection]
+    []
   );
 
   const handleSettingsSectionChange = useCallback((nextSection: SettingsSection) => {
@@ -671,32 +691,26 @@ function OwnerApp({
 
   const applyParsedDeepLink = useCallback(
     (parsed: ReturnType<typeof parseDeepLink>, syncCanonical: boolean) => {
-      if (parsed.settingsSection) setSettingsSection(parsed.settingsSection);
-      if (parsed.consoleSection) setConsoleSection(parsed.consoleSection);
       const targetSession = resolveSessionTarget(sessions, parsed.sessionId);
       if (targetSession) {
         setStoredChatPersonaMode(targetSession.mode);
         setChatMode(targetSession.mode);
       }
       if (parsed.sessionId) setActiveChatSessionId(parsed.sessionId);
-      if (parsed.opsAnchor) {
+      if (parsed.tab === 'console') {
         setOpsAnchorReq((prev) => ({ anchor: parsed.opsAnchor ?? null, nonce: prev.nonce + 1 }));
-      }
-      if (parsed.vaultFilePath) {
         setVaultFileReq((prev) => ({ path: parsed.vaultFilePath ?? null, nonce: prev.nonce + 1 }));
+        setHistoryApprovalId(parsed.approvalId);
       }
       navigateTab(parsed.tab, {
         syncUrl: false,
         overrideTheme: targetSession?.theme,
         consoleSection: parsed.consoleSection,
+        settingsSection: parsed.settingsSection,
+        homeApproval: parsed.tab === 'home' && parsed.approvalId
+          ? { id: parsed.approvalId, instant: Boolean(parsed.instantApproval) }
+          : undefined,
       });
-      if (parsed.tab === 'home' && parsed.approvalId) {
-        setFocusApprovalId(parsed.approvalId);
-        setInstantApprovalFocus(Boolean(parsed.instantApproval));
-        setHistoryApprovalId(null);
-      } else if (parsed.tab === 'console' && parsed.approvalId) {
-        setHistoryApprovalId(parsed.approvalId);
-      }
       if (syncCanonical) {
         const targetPath =
           parsed.redirectPath ??
@@ -705,6 +719,8 @@ function OwnerApp({
             consoleSection: parsed.consoleSection,
             approvalId: parsed.approvalId,
             settingsSection: parsed.settingsSection,
+            vaultFilePath: parsed.vaultFilePath,
+            opsAnchor: parsed.opsAnchor,
           });
         syncUrlWithDepth(targetPath, parsed.redirectPath ? 'replace' : 'push');
       } else if (parsed.redirectPath) {
@@ -758,6 +774,7 @@ function OwnerApp({
         loginHandover ? 'app-login-handover-in' : ''
       }`}
     >
+      {consoleTransition && <ConsoleCamera transition={consoleTransition} finish={finishConsoleTransition} />}
       {/* Unified Root Full-Screen Background Stage (300ms crossfade on Ops <-> Pet switch) */}
       <RootSceneStage
         activeTheme={activeTheme}
@@ -980,7 +997,7 @@ function OwnerApp({
                     isActive={tab === 'console'}
                     section={consoleSection}
                     onSectionChange={handleConsoleSectionChange}
-                    onBack={handleAppBack}
+                    onBack={() => navigateTab('home', { historyMode: 'replace' })}
                     activeTheme={activeTheme}
                     subscribeWs={subscribe}
                     sendWs={send}

@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCanonicalPath, parseDeepLink } from '../src/lib/routes.ts';
 
+test('console links keep their original target through URL normalization', () => {
+  const links = [
+    ['/console/ops?anchor=snapshots', '/ops#snapshots', 'opsAnchor', 'snapshots'],
+    ['/console/skills?file=skills%2Fpet%2Fkoukou-voice.md', '/vault?tab=skills&file=skills%2Fpet%2Fkoukou-voice.md', 'vaultFilePath', 'skills/pet/koukou-voice.md'],
+    ['/console/approvals?approval=apr_123', '/approvals?approval=apr_123', 'approvalId', 'apr_123'],
+  ];
+  for (const [source, canonical, field, expected] of links) {
+    assert.equal(buildCanonicalPath(parseDeepLink(source)), canonical);
+    assert.equal(parseDeepLink(canonical)[field], expected);
+  }
+});
+
 test('parses /memory and /memory/prose into foreground memory tab', () => {
   assert.deepEqual(parseDeepLink('/memory'), { tab: 'memory', approvalId: null });
   assert.deepEqual(parseDeepLink('/memory/prose'), { tab: 'memory', approvalId: null });

@@ -1,3 +1,4 @@
+import { ErrorDetails } from './ErrorDetails';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
@@ -443,10 +444,9 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
 
       {error && (
         <div
-          role="alert"
           className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)]"
         >
-          {error}
+          <ErrorDetails key={error} raw={error} fallback="定时任务操作失败，请稍后重试。" />
         </div>
       )}
 
@@ -723,9 +723,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
           </div>
 
           {formError && (
-            <p role="alert" className="text-sm text-[var(--text-secondary)]">
-              {formError}
-            </p>
+            <ErrorDetails key={formError} raw={formError} fallback="保存定时任务失败，请检查输入后重试。" />
           )}
         </form>
       )}

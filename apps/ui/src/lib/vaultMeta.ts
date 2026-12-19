@@ -101,6 +101,10 @@ export function describeVaultFile(vaultPath: string): FriendlyDocMeta {
     'ops/ops-memory-management.md': { title: '记忆管理', desc: '查证、更新与保留重点', tag: '技能' },
     'ops/ops-health-report.md': { title: '巡检与汇报', desc: '用实测数字报告异常', tag: '技能' },
     'ops/ops-work-order.md': { title: '工单写作', desc: '范围、约束与验收', tag: '技能' },
+    'ops/ops-l3-etckeeper.md': { title: '高危审批与配置快照', desc: '审批、快照与回滚流程', tag: '技能' },
+    'ops/ops-hand-connectivity.md': { title: '运维连接排查', desc: '检查运维服务的连通性和配置', tag: '技能' },
+    'ops/ops-release-rollout.md': { title: '滚动发布与验收', desc: '发布步骤和验收检查', tag: '技能' },
+    'ops/ops-project-maintenance.md': { title: '项目维护守则', desc: '仓库维护约定和日常检查', tag: '技能' },
     'pet/koukou-voice.md': { title: '网感语言', desc: '抠抠的聊天节奏与语感', tag: '技能' },
     'pet/pet-gentle-companion.md': { title: '可爱说话方式', desc: '抠抠的温柔陪伴', tag: '技能' },
   };

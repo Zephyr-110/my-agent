@@ -1,3 +1,4 @@
+import { ErrorDetails } from './ErrorDetails';
 import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1245,12 +1246,8 @@ export function ChatView({
                         )}
                         {isFailed ? (
                           <div className="flex flex-wrap items-center justify-end gap-2 px-2 text-sm">
-                            <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] font-medium">
-                              <AlertTriangle className="h-3 w-3 shrink-0" />
-                              <span className="max-w-[220px] truncate">
-                                发送失败{opt.error ? ` · ${opt.error}` : ''}
-                              </span>
-                            </span>
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <ErrorDetails key={opt.error} raw={opt.error ?? ''} fallback="消息发送失败，可以重发。" />
                             <button
                               type="button"
                               onClick={() => void handleRetryOptimistic(opt.localId)}
@@ -1481,9 +1478,7 @@ export function ChatView({
                             </div>
                           </div>
                         ) : item.status === 'error' ? (
-                          <div className="text-sm text-[var(--text-secondary)] truncate">
-                            {item.error || '上传失败'}
-                          </div>
+                          <ErrorDetails key={item.error} raw={item.error ?? ''} fallback="附件上传失败。" />
                         ) : (
                           <div className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                             {formatFileSize(item.sizeBytes)}

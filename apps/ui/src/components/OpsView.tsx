@@ -313,14 +313,19 @@ export function OpsView({
   // Instant jump when navigated to /ops#health|snapshots (no smooth scroll animation; once per request nonce)
   const lastHandledAnchorNonceRef = useRef(0);
   useEffect(() => {
-    if (!isActive || !focusAnchor || focusAnchorNonce === lastHandledAnchorNonceRef.current) return;
-    lastHandledAnchorNonceRef.current = focusAnchorNonce;
+    if (!isActive || focusAnchorNonce === lastHandledAnchorNonceRef.current) return;
     const raf = window.requestAnimationFrame(() => {
-      setActiveAnchor(focusAnchor);
-      scrollToSectionInstant(focusAnchor);
+      if (activeAnchor === 'schedules') {
+        setActiveAnchor(focusAnchor ?? 'health');
+        return;
+      }
+      lastHandledAnchorNonceRef.current = focusAnchorNonce;
+      setActiveAnchor(focusAnchor ?? 'health');
+      if (focusAnchor) scrollToSectionInstant(focusAnchor);
+      else if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [isActive, focusAnchor, focusAnchorNonce, scrollToSectionInstant]);
+  }, [activeAnchor, isActive, focusAnchor, focusAnchorNonce, scrollToSectionInstant]);
 
   const handleContainerScroll = useCallback(() => {
     if (activeAnchor === 'schedules') return;
@@ -439,9 +444,6 @@ export function OpsView({
               <span
                 className={`inline-flex items-center gap-2 px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${backupBadge.toneClass}`}
               >
-                {backupBadge.dotClass && (
-                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
-                )}
                 {backupBadge.text}
               </span>
               <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">

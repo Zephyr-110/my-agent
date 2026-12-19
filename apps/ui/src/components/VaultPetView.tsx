@@ -27,7 +27,9 @@ import { useAnimatedPresence } from '../lib/motionOrchestration';
 import { getPersonaIdentity } from '../lib/persona';
 import type { AppTheme } from '../lib/theme';
 import { describeVaultFile } from '../lib/vaultMeta';
+import { ErrorDetails } from './ErrorDetails';
 import { MarkdownBody } from './MarkdownBody';
+import { VaultSkills } from './memory/VaultSkills';
 import { PageHeader, SegmentedTabs } from './PageHeader';
 import { PersonaPortrait } from './pet/PersonaPortrait';
 
@@ -111,6 +113,7 @@ export function VaultPetView({
   const [runningBackup, setRunningBackup] = useState(false);
   const [showManifest, setShowManifest] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   // Slide-over Preview / Edit Drawer
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -207,6 +210,7 @@ export function VaultPetView({
   const handleRunBackup = async () => {
     setRunningBackup(true);
     setBackupNotice('');
+    setBackupError(null);
     try {
       const next = await api.runBackupNow();
       setBackupStatus(next);
@@ -215,7 +219,7 @@ export function VaultPetView({
       );
       onBackupChanged?.();
     } catch (err) {
-      setBackupNotice(`备份失败：${err instanceof Error ? err.message : String(err)}`);
+      setBackupError(err instanceof Error ? err.message : String(err));
       const latest = await api.getBackupStatus().catch(() => null);
       if (latest) setBackupStatus(latest);
       onBackupChanged?.();
@@ -286,8 +290,8 @@ export function VaultPetView({
   };
 
   const handleToggleSkill = async (skill: SkillMeta) => {
-    await api.toggleSkill(skill.path, !skill.enabled);
-    await refreshVault();
+    const updated = await api.toggleSkill(skill.path, !skill.enabled);
+    setSkills((current) => current.map((item) => item.path === skill.path ? { ...item, enabled: updated.enabled } : item));
   };
 
   const memoryFiles = useMemo(() => files.filter((f) => f.root === 'memories' && f.path.endsWith('.md')), [files]);
@@ -321,15 +325,20 @@ export function VaultPetView({
   const parsedDoc = useMemo(() => parseFrontmatter(content), [content]);
   const hasFrontmatter = Object.keys(parsedDoc.meta).length > 0;
   const backupBadge = describeBackupStatus(backupStatus);
+  const drawerSkill = skills.find((skill) => skill.path === displayDrawerPath);
+  const heading = {
+    vault: { title: '记忆档案', description: `查看与编辑${getPersonaIdentity(activeTheme).name}的长期记忆档案` },
+    skills: { title: '技能插槽', description: '查看技能指令并启用或停用技能' },
+    backup: { title: '备份与恢复', description: '查看记忆与数据库的备份状态和恢复信息' },
+  }[subTab];
 
   return (
     <div className="relative h-full overflow-hidden">
       <div className="relative z-10 h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
         <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-6">
         <PageHeader
-          title="记忆"
-          description={`查看与编辑${getPersonaIdentity(activeTheme).name}的长期记忆档案、技能指令开关以及记忆与数据库备份恢复`}
-          actions={
+          {...heading}
+          actions={subTab === 'vault' && (
             <button
               type="button"
               onClick={() => setNewModalOpen(true)}
@@ -338,7 +347,7 @@ export function VaultPetView({
               <Plus className="h-3.5 w-3.5" />
               新增记忆
             </button>
-          }
+          )}
           tabs={
             <SegmentedTabs
               activeKey={subTab}
@@ -501,83 +510,8 @@ export function VaultPetView({
           </div>
         )}
 
-        {/* Sub-tab 2: Skills Toggle Cards */}
         {subTab === 'skills' && (
-          <div data-mobile-solid-list="true" className="space-y-3">
-            {loading ? (
-              <div className="space-y-3">
-                <div className="skeleton h-20 rounded-[var(--radius-card)]" />
-                <div className="skeleton h-20 rounded-[var(--radius-card)]" />
-              </div>
-            ) : (
-              (['ops', 'pet'] as const).map((persona) => {
-                const items = skills.filter((skill) => skill.path.startsWith('skills/' + persona + '/'));
-                if (!items.length) return null;
-                return (
-                  <section key={persona} className="space-y-3">
-                    <h3 className="text-sm font-bold text-[var(--text-primary)]">{persona === 'ops' ? '酷酷' : '抠抠'}</h3>
-                    {items.map((s) => (
-                      <div
-                        key={s.path}
-                        className="muse-card p-[var(--density-card-pad)] flex items-center justify-between gap-4"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-medium text-[var(--text-primary)]">
-                              {describeVaultFile(s.path).title}
-                            </span>
-                            <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-medium">
-                              {s.mode === 'pet_social' ? '社媒技能（暂停）' : s.mode}
-                            </span>
-                            <span className="text-sm font-mono text-[var(--text-muted)] break-words [overflow-wrap:anywhere]">
-                              {s.name}
-                            </span>
-                          </div>
-                          <p className="text-sm text-[var(--text-secondary)] mt-1">{s.description}</p>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void openDocument(s.path)}
-                            className="btn-secondary h-10 md:h-8 px-4 text-sm inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            查看指令
-                          </button>
-
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={s.enabled}
-                            aria-label={`切换技能 ${s.name}`}
-                            onClick={() => void handleToggleSkill(s)}
-                            className="btn-tactile min-h-[40px] px-1 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <span
-                              className={`relative h-7 w-12 shrink-0 rounded-[var(--radius-pill)] border transition flex items-center ${
-                                s.enabled
-                                  ? 'bg-[var(--primary)] border-[var(--primary)]'
-                                  : 'bg-[var(--neutral-bg)] border-[var(--border-strong)]'
-                              }`}
-                            >
-                              <span
-                                className={`block h-5 w-5 rounded-[var(--radius-pill)] shadow-sm transition-transform ${
-                                  s.enabled
-                                    ? 'translate-x-5.5 bg-[var(--primary-fg)]'
-                                    : 'translate-x-0.5 bg-white'
-                                }`}
-                              />
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </section>
-                );
-              })
-            )}
-          </div>
+          <VaultSkills skills={skills} loading={loading} open={(path) => void openDocument(path)} toggle={handleToggleSkill} />
         )}
 
         {/* Sub-tab 3: Backup & Recovery (9a status card migrated verbatim from OpsView) */}
@@ -592,9 +526,6 @@ export function VaultPetView({
                     <span
                       className={`inline-flex items-center gap-2 px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${backupBadge.toneClass}`}
                     >
-                      {backupBadge.dotClass && (
-                        <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
-                      )}
                       {backupBadge.text}
                     </span>
                   )}
@@ -641,8 +572,12 @@ export function VaultPetView({
             {backupStatus?.last_status === 'failed' && backupStatus.last_error && (
               <div className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)]">
                 <strong>备份失败告警：</strong>
-                {backupStatus.last_error}
+                <ErrorDetails key={backupStatus.last_error} raw={backupStatus.last_error} fallback="最近一次备份未完成，请查看原始信息。" />
               </div>
+            )}
+
+            {backupError !== null && backupError !== backupStatus?.last_error && (
+              <ErrorDetails key={backupError} raw={backupError} fallback="未能完成备份，请查看原始信息。" />
             )}
 
             {backupNotice && (
@@ -794,11 +729,11 @@ export function VaultPetView({
             </div>
 
             {/* Clean 1-line frontmatter metadata strip in preview mode */}
-            {drawerMode === 'preview' && hasFrontmatter && !loadingDoc && (
+            {drawerMode === 'preview' && (hasFrontmatter || drawerSkill) && !loadingDoc && (
               <div className="px-6 py-3 bg-[var(--bg-soft)] border-b border-[var(--border)] flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)]">
-                {parsedDoc.meta.name && (
+                {(drawerSkill?.name || parsedDoc.meta.name) && (
                   <span>
-                    名称：<strong className="text-[var(--text-primary)]">{parsedDoc.meta.name}</strong>
+                    {drawerSkill ? '技能标识' : '名称'}：<code className="text-[var(--text-primary)]">{drawerSkill?.name ?? parsedDoc.meta.name}</code>
                   </span>
                 )}
                 {parsedDoc.meta.mode && (

@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   BookOpen,
   History,
-  Monitor,
   Puzzle,
   Sliders,
 } from 'lucide-react';
@@ -128,16 +127,11 @@ export function ConsoleScreenView({
             type="button"
             data-console-back="true"
             onClick={onBack}
-            aria-label="返回"
-            title="返回上一页"
-            className="hidden md:inline-flex btn-secondary h-8 px-3 text-sm items-center gap-1 cursor-pointer shrink-0"
+            className="btn-primary inline-flex h-10 md:h-9 px-4 text-sm items-center gap-2 cursor-pointer shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回</span>
+            <span>回家</span>
           </button>
-          <span className="md:hidden h-7 w-7 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--primary)] inline-flex items-center justify-center shrink-0">
-            <Monitor className="h-3.5 w-3.5" />
-          </span>
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="text-sm font-medium text-[var(--text-primary)] whitespace-nowrap">
               后台屏幕
