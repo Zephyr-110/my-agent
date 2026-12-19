@@ -229,6 +229,7 @@ interface QueuedToolCall {
 
 interface TaskCheckpoint {
   messages: ModelMessage[];
+  streamedText?: string;
   pendingTool?: PendingToolApprovalCheckpoint;
   completedToolResults?: ToolResultPartItem[];
   remainingToolCalls?: QueuedToolCall[];
@@ -241,6 +242,7 @@ interface TaskCheckpoint {
 }
 
 interface RestoredTurnState {
+  streamedText?: string;
   completedToolResults: ToolResultPartItem[];
   remainingToolCalls: QueuedToolCall[];
 }
@@ -542,15 +544,20 @@ export class RuntimeEngine {
     return { sessionId: subSession.id, taskId: task.id };
   }
 
+  private saveInterruptedTurn(sessionId: string, text: string, calls: RecordedToolCall[]): void {
+    const executed = calls.filter((call) => call.status !== 'waiting_approval');
+    if (!text && executed.length === 0) return;
+    this.db.addMessage({
+      sessionId,
+      role: 'assistant',
+      content: text ? `[已中断] ${text}` : '[已中断]',
+      toolCalls: executed.length > 0 ? executed : null,
+    });
+  }
+
   abortTask(taskId: string): TaskRecord | null {
     const task = this.db.getTask(taskId);
     if (!task) return null;
-
-    const controller = this.runningControllers.get(taskId);
-    if (controller) {
-      controller.abort();
-      this.runningControllers.delete(taskId);
-    }
 
     if (
       task.status === 'PENDING' ||
@@ -558,6 +565,13 @@ export class RuntimeEngine {
       task.status === 'WAITING_APPROVAL' ||
       task.status === 'WAITING_CONTINUE'
     ) {
+      const controller = this.runningControllers.get(taskId);
+      if (controller && task.status === 'RUNNING') {
+        controller.abort();
+      } else if (task.status === 'WAITING_APPROVAL' && task.checkpoint_json) {
+        const checkpoint = this.readApprovalCheckpoint(task);
+        this.saveInterruptedTurn(task.session_id, checkpoint.streamedText ?? '', checkpoint.recordedToolCalls ?? []);
+      }
       const updated = this.db.updateTask(taskId, {
         status: 'ABORTED',
         checkpoint_json: null,
@@ -567,6 +581,15 @@ export class RuntimeEngine {
       return updated;
     }
     return task;
+  }
+
+  private readApprovalCheckpoint(task: TaskRecord): TaskCheckpoint {
+    if (!task.checkpoint_json) return { messages: [] };
+    try {
+      return JSON.parse(task.checkpoint_json) as TaskCheckpoint;
+    } catch {
+      return { messages: [] };
+    }
   }
 
   /**
@@ -583,14 +606,7 @@ export class RuntimeEngine {
     const task = this.db.getTask(input.taskId);
     if (!task || task.status !== 'WAITING_APPROVAL') return;
 
-    let checkpoint: TaskCheckpoint = { messages: [] };
-    if (task.checkpoint_json) {
-      try {
-        checkpoint = JSON.parse(task.checkpoint_json) as TaskCheckpoint;
-      } catch {
-        checkpoint = { messages: [] };
-      }
-    }
+    const checkpoint = this.readApprovalCheckpoint(task);
 
     if (!checkpoint.pendingTool) {
       // Non-shell approval (e.g. social promo approved/rejected)
@@ -671,6 +687,8 @@ export class RuntimeEngine {
       });
       toolOutput = resp;
     }
+
+    if (this.db.getTask(task.id)?.status === 'ABORTED') return;
 
     // If this was a direct `/shell` command without an LLM, finish cleanly with output
     if (checkpoint.messages.length === 0) {
@@ -774,9 +792,7 @@ export class RuntimeEngine {
       task.id,
       resumedMessages,
       resumedToolCalls,
-      remainingToolCalls.length > 0
-        ? { completedToolResults: combinedResults, remainingToolCalls }
-        : undefined,
+      { completedToolResults: combinedResults, remainingToolCalls, streamedText: checkpoint.streamedText },
       checkpoint.recentToolSigs ?? [],
       checkpoint.deliveredAttachments ?? [],
       {
@@ -858,6 +874,12 @@ export class RuntimeEngine {
     };
 
     const controller = new AbortController();
+    const initialSessionId = task.session_id;
+    const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
+    let streamedText = restoredTurnState?.streamedText ?? '';
+    controller.signal.addEventListener('abort', () => {
+      this.saveInterruptedTurn(initialSessionId, streamedText, recordedToolCalls);
+    }, { once: true });
     this.runningControllers.set(taskId, controller);
 
     task = this.db.updateTask(taskId, { status: 'RUNNING' })!;
@@ -873,6 +895,7 @@ export class RuntimeEngine {
         await this.handleDirectShellCommand(
           task,
           task.goal.trim().slice('/shell '.length).trim(),
+          controller.signal,
           captureMetrics
         );
         return;
@@ -883,6 +906,7 @@ export class RuntimeEngine {
         task,
         isRestored: Boolean(restoredMessages),
       });
+      controller.signal.throwIfAborted();
       if (intercepted) {
         this.db.addMessage({
           sessionId: task.session_id,
@@ -956,6 +980,7 @@ export class RuntimeEngine {
             hasCurrentAttachments: false,
           }
         : await this.loadSessionModelMessages(task.session_id);
+      controller.signal.throwIfAborted();
 
       const resolvedTargets = this.llm.resolveRoleTargets(role);
       const primaryTarget = resolvedTargets[0];
@@ -987,6 +1012,7 @@ export class RuntimeEngine {
         }
         // Image + text on a text-only model: notify clearly and still answer the text!
         visionNoticePrefix = `> ${ignoreNotice}\n\n`;
+        streamedText += visionNoticePrefix;
         this.wsHub.broadcast({
           type: 'chat.delta',
           payload: {
@@ -1011,7 +1037,6 @@ export class RuntimeEngine {
           deliveredAttachments.push(att);
         }
       });
-      const recordedToolCalls: RecordedToolCall[] = restoredToolCalls ? [...restoredToolCalls] : [];
       const recentToolSigs: string[] = restoredRecentSigs
         ? restoredRecentSigs.slice(-LOOP_SIG_WINDOW)
         : [];
@@ -1026,6 +1051,7 @@ export class RuntimeEngine {
           messages,
           toolCalls: restoredTurnState.remainingToolCalls,
           initialResults: restoredTurnState.completedToolResults,
+          streamedText,
           executors,
           recordedToolCalls,
           deliveredAttachments,
@@ -1063,6 +1089,7 @@ export class RuntimeEngine {
             abortSignal: controller.signal,
             onUsage: addUsage,
           });
+          controller.signal.throwIfAborted();
 
           if (canAutoContinue && checkIn.verdict === 'continue') {
             autoContinuationsUsed += 1;
@@ -1168,6 +1195,8 @@ export class RuntimeEngine {
           tools,
           abortSignal: controller.signal,
           onTextDelta: (delta) => {
+            if (controller.signal.aborted) return;
+            streamedText += delta;
             this.wsHub.broadcast({
               type: 'chat.delta',
               payload: {
@@ -1180,6 +1209,7 @@ export class RuntimeEngine {
         });
         isFirstModelTurn = false;
         addUsage(stepResult.usage);
+        controller.signal.throwIfAborted();
 
         if (stepResult.visionRejectedByModel && !visionNoticePrefix) {
           const runtimeIgnore = `当前模型（${stepResult.visionRejectedByModel}）看不了图片，本次图片已忽略。`;
@@ -1296,6 +1326,7 @@ export class RuntimeEngine {
           messages,
           toolCalls: stepResult.toolCalls,
           initialResults: [],
+          streamedText,
           executors,
           recordedToolCalls,
           deliveredAttachments,
@@ -1312,10 +1343,12 @@ export class RuntimeEngine {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'TASK_ABORTED' || controller.signal.aborted) {
+        controller.abort();
         const existing = this.db.getTask(task.id);
         const alreadyAborted = existing?.status === 'ABORTED';
         const aborted = this.db.updateTask(task.id, {
           status: 'ABORTED',
+          checkpoint_json: null,
           ...(alreadyAborted && existing?.result_summary ? {} : { result_summary: 'Task aborted' }),
           ...captureMetrics(),
         });
@@ -1371,6 +1404,7 @@ export class RuntimeEngine {
    */
   private async executeTurnToolCalls(params: {
     task: TaskRecord;
+    streamedText: string;
     messages: ModelMessage[];
     toolCalls: QueuedToolCall[];
     initialResults: ToolResultPartItem[];
@@ -1483,6 +1517,7 @@ export class RuntimeEngine {
 
       try {
         const output = await executor(tc.input, tc.toolCallId);
+        abortSignal.throwIfAborted();
         this.db.updateTask(task.id, { last_error_sig: null, same_error_count: 0 });
         const summaryStr = JSON.stringify(output).slice(0, 160);
         const shellExitCode = SHELL_TOOL_NAMES.has(tc.toolName)
@@ -1515,6 +1550,7 @@ export class RuntimeEngine {
           },
         });
       } catch (err) {
+        abortSignal.throwIfAborted();
         if (err instanceof ApprovalPauseSignal) {
           recordedToolCalls.push({
             tool: tc.toolName,
@@ -1525,6 +1561,7 @@ export class RuntimeEngine {
           });
           const cp: TaskCheckpoint = {
             messages: this.stripBinaryImagesFromMessages(messages),
+            streamedText: params.streamedText,
             pendingTool: err.pendingTool,
             completedToolResults: toolResultParts,
             remainingToolCalls: toolCalls.slice(i + 1),
@@ -1641,6 +1678,7 @@ export class RuntimeEngine {
   private async handleDirectShellCommand(
     task: TaskRecord,
     command: string,
+    abortSignal: AbortSignal,
     captureMetrics: () => { prompt_tokens: number; completion_tokens: number; duration_ms: number }
   ): Promise<void> {
     if (!command) {
@@ -1665,6 +1703,7 @@ export class RuntimeEngine {
 
     const params = { command };
     const resp = await this.hand.execShell(params, { taskId: task.id });
+    abortSignal.throwIfAborted();
 
     if (resp.requires_approval) {
       const rule = resp.error?.rule ?? 'l3_guard';
@@ -1686,6 +1725,7 @@ export class RuntimeEngine {
         },
         paramsSha256: computeParamsSha256(params),
       });
+      abortSignal.throwIfAborted();
 
       const cp: TaskCheckpoint = {
         messages: [],
@@ -1827,7 +1867,10 @@ export class RuntimeEngine {
       if (!isCurrentUser) {
         // Historical turns: degrade ALL attachments to [历史附件: 文件名] text placeholders
         const histMarkers = atts.map((a) => `[历史附件: ${a.name}]`).join('\n');
-        const combined = [m.content.trim(), histMarkers].filter(Boolean).join('\n');
+        const interruptedTools = m.role === 'assistant' && m.content.startsWith('[已中断]') && Array.isArray(m.tool_calls)
+          ? m.tool_calls.map((call) => `${call.tool}: ${call.status}`).join(', ')
+          : '';
+        const combined = [m.content.trim(), interruptedTools, histMarkers].filter(Boolean).join('\n');
         const msg: ModelMessage = {
           role: m.role as 'user' | 'assistant',
           content: combined || m.content,

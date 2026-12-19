@@ -424,14 +424,17 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
     ctx.llm.streamSingleStep = async (_role, opts) => {
       abortStep += 1;
       if (abortStep === 1) {
+        opts.onTextDelta?.('开始检查。');
         return {
-          text: '',
+          text: '开始检查。',
           toolCalls: [{ toolCallId: 'tc_abt_1', toolName: 'get_sys_metrics', input: {} }],
           usage: { promptTokens: 33, completionTokens: 11 },
           providerId: 'mock',
           modelId: 'mock',
         };
       }
+      opts.onTextDelta?.('当前');
+      opts.onTextDelta?.('负载为');
       resolveStep2Started();
       return await new Promise((_resolve, reject) => {
         opts.abortSignal?.addEventListener('abort', () => reject(new Error('TASK_ABORTED')), {
@@ -458,6 +461,78 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
     expect(aborted.prompt_tokens).toBe(33);
     expect(aborted.completion_tokens).toBe(11);
     expect(aborted.duration_ms).toBeGreaterThanOrEqual(0);
+    ctx.runtime.abortTask(abtEnq.taskId);
+    const interrupted = ctx.db.listMessages(sess.id).filter((message) => message.content.startsWith('[已中断]'));
+    expect(interrupted).toHaveLength(1);
+    expect(interrupted[0]).toMatchObject({
+      role: 'assistant',
+      content: '[已中断] 开始检查。当前负载为',
+      tool_calls: [{ tool: 'get_sys_metrics', input: {}, status: 'completed', summary: expect.any(String) }],
+    });
+
+    let history: unknown;
+    ctx.llm.streamSingleStep = async (_role, opts) => {
+      history = opts.messages;
+      return { text: '继续检查。', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+    };
+    const next = ctx.runtime.enqueueUserMessage({ sessionId: sess.id, content: '接着说', deferExecution: true });
+    await ctx.runtime.executeTask(next.taskId);
+    expect(history).toContainEqual({
+      role: 'assistant',
+      content: '[已中断] 开始检查。当前负载为\nget_sys_metrics: completed',
+    });
+  });
+
+  it('keeps only completed tools when a stream returns normally after abort', async () => {
+    const ctx = createBrain();
+    ctx.llm.hasConfiguredRole = () => true;
+    const { taskId } = ctx.runtime.enqueueUserMessage({ sessionId: 'sess_main', content: '检查', deferExecution: true });
+    let step = 0;
+    ctx.llm.streamSingleStep = async (_role, opts) => {
+      if (++step === 1) {
+        return {
+          text: '', providerId: 'mock', modelId: 'mock',
+          toolCalls: [{ toolCallId: 'metrics', toolName: 'get_sys_metrics', input: {} }],
+        };
+      }
+      ctx.runtime.abortTask(taskId);
+      opts.onTextDelta?.('late delta');
+      return { text: 'late result', toolCalls: [], providerId: 'mock', modelId: 'mock' };
+    };
+    await ctx.runtime.executeTask(taskId);
+    expect(ctx.db.getTask(taskId)?.status).toBe('ABORTED');
+    expect(ctx.db.listMessages('sess_main').filter((message) => message.role === 'assistant')).toMatchObject([
+      { content: '[已中断]', tool_calls: [{ tool: 'get_sys_metrics', status: 'completed' }] },
+    ]);
+  });
+
+  it('preserves streamed progress but not unexecuted calls when aborting an approval pause', async () => {
+    const ctx = createBrain({
+      async execShell() {
+        return {
+          req_id: 'req_l3', ok: false, requires_approval: true,
+          error: { code: 'APPROVAL_REQUIRED', message: 'needs approval', rule: 'systemctl_restart' },
+        };
+      },
+    });
+    ctx.llm.hasConfiguredRole = () => true;
+    ctx.llm.streamSingleStep = async (_role, opts) => {
+      opts.onTextDelta?.('检查中');
+      return {
+        text: '检查中', providerId: 'mock', modelId: 'mock',
+        toolCalls: [
+          { toolCallId: 'metrics', toolName: 'get_sys_metrics', input: {} },
+          { toolCallId: 'pending', toolName: 'exec_shell', input: { command: 'systemctl restart caddy' } },
+        ],
+      };
+    };
+    const { taskId } = ctx.runtime.enqueueUserMessage({ sessionId: 'sess_main', content: '检查', deferExecution: true });
+    await ctx.runtime.executeTask(taskId);
+    expect(ctx.db.getTask(taskId)?.status).toBe('WAITING_APPROVAL');
+    expect(ctx.runtime.abortTask(taskId)?.status).toBe('ABORTED');
+    expect(ctx.db.listMessages('sess_main').filter((message) => message.role === 'assistant')).toMatchObject([
+      { content: '[已中断] 检查中', tool_calls: [{ tool: 'get_sys_metrics', status: 'completed' }] },
+    ]);
   });
 
   it('4) enforces owner auth on GET /api/ops/tasks and POST /api/ops/tasks/:id/abort (clamping, WAITING_CONTINUE abort, 404, idempotency)', async () => {
