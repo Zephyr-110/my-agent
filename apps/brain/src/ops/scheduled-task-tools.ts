@@ -12,6 +12,7 @@ const ScheduleKindInputSchema = z.enum(['daily_at', 'every_n_hours', 'once']);
  * - `list_scheduled_tasks`
  * - `update_scheduled_task`
  * - `disable_scheduled_task`
+ * - `delete_scheduled_task`
  *
  * When `deps.petOnly || isPetMode`, the tools are strictly locked to `persona: 'pet'`:
  * `persona` is removed from schemas, ops/ntfy copy is omitted, and operations against
@@ -274,6 +275,25 @@ export function createScheduledTaskTools(deps: {
           ok: true,
           task: disabled,
         };
+      },
+    },
+    {
+      name: 'delete_scheduled_task',
+      scope,
+      buildDefinition: () =>
+        tool({
+          description: 'Permanently delete a scheduled task by ID. To pause it instead, use disable_scheduled_task.',
+          inputSchema: z.object({
+            id: z.string().trim().min(1).describe('Scheduled task ID to delete'),
+          }),
+        }),
+      execute: async (input, { isPetMode }) => {
+        const id = String(input.id).trim();
+        if (deps.petOnly || isPetMode) {
+          assertPetTaskTarget(id);
+        }
+        deps.scheduledTasks.deleteTask(id);
+        return { ok: true, id, deleted: true };
       },
     },
   ];

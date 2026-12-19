@@ -2058,6 +2058,10 @@ export class AgentDatabase {
     });
   }
 
+  deleteScheduledTask(id: string): boolean {
+    return this.sqlite.prepare('DELETE FROM scheduled_tasks WHERE id = ?').run(id).changes > 0;
+  }
+
   private mapScheduledTaskRow(row: Record<string, unknown>): ScheduledTaskDto {
     let schedule: ScheduledTaskSchedule;
     try {

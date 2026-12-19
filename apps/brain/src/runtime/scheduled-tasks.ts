@@ -302,6 +302,12 @@ export class ScheduledTaskRunner {
     return disabled;
   }
 
+  deleteTask(id: string): void {
+    if (!this.getTask(id) || !this.deps.db.deleteScheduledTask(id)) {
+      throw new Error(`定时任务 "${id}" 不存在。`);
+    }
+  }
+
   getTask(id: string): ScheduledTaskDto | null {
     const existing = this.deps.db.getScheduledTask(id);
     if (!existing || (this.deps.petOnly && existing.persona !== 'pet')) {

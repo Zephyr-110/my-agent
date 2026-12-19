@@ -260,6 +260,7 @@ describe('multi-tenant backend', () => {
     expect(requests[0]?.messages[0]?.content).toContain('Makes quiet jokes');
     expect(requests[0]?.tools?.map(({ function: tool }) => tool.name).sort()).toEqual([
       'create_scheduled_task',
+      'delete_scheduled_task',
       'disable_scheduled_task',
       'list_scheduled_tasks',
       'memory_search',
@@ -594,6 +595,7 @@ describe('multi-tenant backend', () => {
       'list_scheduled_tasks',
       'update_scheduled_task',
       'disable_scheduled_task',
+      'delete_scheduled_task',
       'memory_search',
       'search_sessions',
       'read_session',

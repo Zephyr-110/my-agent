@@ -317,7 +317,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     };
     ctx.llm.hasConfiguredRole = () => false; // Unconfigured role -> must fail loudly
 
-    // Verify tool availability: 4 scheduled tools in both ops and owner pet mode,
+    // Verify tool availability in both ops and owner pet mode,
     // with pet mode strictly locked to persona='pet' and stripped of persona/ops/ntfy metadata.
     const opsTaskRec = ctx.db.createTask({
       sessionId: 'sess_main',
@@ -350,6 +350,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
       'list_scheduled_tasks',
       'update_scheduled_task',
       'disable_scheduled_task',
+      'delete_scheduled_task',
     ]) {
       expect(opsBuilt.tools).toHaveProperty(name);
       expect(petBuilt.tools).toHaveProperty(name);
@@ -360,7 +361,7 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     expect(petBuilt.tools.update_scheduled_task?.inputSchema?.shape).not.toHaveProperty('persona');
     expect(petBuilt.tools.update_scheduled_task?.description).not.toMatch(/persona|ops|ntfy/i);
 
-    // Exercise all 4 tools through ToolRegistry executors
+    // Exercise scheduled tools through ToolRegistry executors
     const createdRes = (await opsBuilt.executors.create_scheduled_task!(
       {
         title: '失败告警验证任务',
@@ -578,6 +579,17 @@ describe('Item 2: Scheduled prompt tasks (table, 1m job, tools, concurrency lock
     const deleted = ((await delRes.json()) as { ok: boolean; data: ScheduledTaskDto }).data;
     expect(deleted.enabled).toBe(false);
     expect(deleted.next_run_at).toBeNull();
+
+    const target = { id: recurringRes.task.id };
+    await expect(petBuilt.executors.delete_scheduled_task!(target, 'tc_pet_delete_ops'))
+      .rejects.toThrow(/无权/);
+    await expect(opsBuilt.executors.delete_scheduled_task!(target, 'tc_delete'))
+      .resolves.toEqual({ ok: true, id: target.id, deleted: true });
+    expect(ctx.db.getScheduledTask(target.id)).toBeNull();
+    await expect(opsBuilt.executors.delete_scheduled_task!(target, 'tc_delete_again'))
+      .rejects.toThrow(`定时任务 "${target.id}" 不存在`);
+    await petBuilt.executors.delete_scheduled_task!({ id: petCreated.task.id }, 'tc_pet_delete');
+    expect(ctx.db.getScheduledTask(petCreated.task.id)).toBeNull();
 
     expect(
       (
