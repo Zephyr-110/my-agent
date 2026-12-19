@@ -109,6 +109,12 @@ export function easeSignature(t: number): number {
   return evalCubicBezier(t, 0.16, 1, 0.3, 1);
 }
 
+// Interpolate from the displayed position. Re-easing the previous shot's
+// raw time with the opposite curve would jump on an interrupted pull-back.
+export function interpolateDollyProgress(start: number, target: number, fraction: number) {
+  return start + (target - start) * easeSignature(fraction);
+}
+
 /**
  * Exact closed-form 2D projective homography mapping rectangle (0,0)-(srcW,srcH)
  * onto destination quadrilateral (tl, tr, br, bl), returned in CSS column-major matrix3d order.

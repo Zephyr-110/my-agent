@@ -5,12 +5,10 @@ import { api, getBaseUrlOverride, setStoredBaseUrl } from '../lib/api';
 import {
   computeStageLayout,
   deriveLoginStageFlags,
-  DESKTOP_STAGE_LAYER_URLS,
   hasSeenLoginIntroInSession,
   LOGIN_ASSET_URLS,
   type LoginSceneVariant,
   markLoginIntroSeenInSession,
-  preloadImageAsset,
   supportsWebmVideo,
   toHumanLoginError,
 } from '../lib/loginScene';
@@ -60,7 +58,6 @@ export function LoginGate({
   const isCloseupEndpointMode = Boolean(previewCloseup) || exiting;
   const [seenInSession] = useState(() => hasSeenLoginIntroInSession());
   const [webmSupported] = useState(() => supportsWebmVideo());
-  const [layersReady, setLayersReady] = useState(isCloseupEndpointMode);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
   const [authSucceeded, setAuthSucceeded] = useState(isCloseupEndpointMode);
@@ -88,9 +85,8 @@ export function LoginGate({
   const layout = computeStageLayout(viewport.layoutWidth, viewport.layoutHeight, isPortraitMobile);
 
   const focusTokenInput = useCallback(() => {
-    if (!platform.allowsAutoFocus) return;
     window.requestAnimationFrame(() => {
-      tokenInputRef.current?.focus({ preventScroll: true });
+      if (platform.allowsAutoFocus) tokenInputRef.current?.focus({ preventScroll: true });
     });
   }, []);
 
@@ -167,32 +163,6 @@ export function LoginGate({
       cancelled = true;
     };
   }, [exiting]);
-
-  // Preload crisp 2560x1440 layered assets lazily so initial poster + entry CTA paint uncontested
-  useEffect(() => {
-    if (isStaticMode || layersReady) return;
-    let cancelled = false;
-    const startPreload = () => {
-      void Promise.all(DESKTOP_STAGE_LAYER_URLS.map((url) => preloadImageAsset(url)))
-        .then(() => {
-          if (!cancelled) setLayersReady(true);
-        })
-        .catch(() => {
-          // Poster remains underneath even if an optional layer fails
-        });
-    };
-    if (effectivePhase !== 'ambient') {
-      startPreload();
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = window.setTimeout(startPreload, 1200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [effectivePhase, isStaticMode, layersReady]);
 
   const finishAuthSuccess = useCallback((role: AccountRole) => {
     clearTimers();
@@ -323,7 +293,7 @@ export function LoginGate({
             onPosterError={() => setFailedPosterUrl(posterUrl)}
             isStaticMode={isStaticMode}
             isPortraitMobile={isPortraitMobile}
-            layersReady={layersReady}
+            handoverEndpoint={isCloseupEndpointMode}
             showVideoLayer={showVideoLayer}
             showTurnVideo={showTurnVideo}
             skipInstant={skippedToReady}
@@ -438,7 +408,6 @@ export function LoginGate({
             if (next === 'owner') focusTokenInput();
           }}
           phase={effectivePhase}
-          instant={terminalInstant}
           isStaticMode={isStaticMode}
           token={token}
           onTokenChange={(next) => {

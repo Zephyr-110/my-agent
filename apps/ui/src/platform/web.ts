@@ -7,6 +7,7 @@ function isTouchOrCompactViewport(): boolean {
   }
   if (typeof window.matchMedia === 'function') {
     if (window.matchMedia('(pointer: coarse)').matches) return true;
+    if (window.matchMedia('(any-pointer: coarse)').matches) return true;
     if (window.matchMedia('(hover: none)').matches) return true;
   }
   return false;

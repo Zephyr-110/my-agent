@@ -1,4 +1,5 @@
 import { ErrorDetails } from './ErrorDetails';
+import { platform } from '../platform/index.ts';
 import { detectChatErrorMessage } from '../lib/errorSummary';
 import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -965,7 +966,7 @@ export function ChatView({
 
   const insertShellPrefix = () => {
     setInput((prev) => (prev.startsWith('/shell ') ? prev : `/shell ${prev}`));
-    textareaRef.current?.focus();
+    if (platform.allowsAutoFocus) textareaRef.current?.focus();
   };
 
   const handleQuoteReply = useCallback((replyText: string) => {
@@ -976,7 +977,7 @@ export function ChatView({
     const snippet = firstLine ? firstLine.slice(0, 72) : replyText.trim().slice(0, 72);
     if (!snippet) return;
     setInput((prev) => (prev.trim() ? `${prev}\n> ${snippet}\n` : `> ${snippet}\n\n`));
-    textareaRef.current?.focus();
+    if (platform.allowsAutoFocus) textareaRef.current?.focus();
   }, [setInput]);
 
   // Auto-grow compact composer textarea from 1 line on mobile (capped cleanly at 136px)

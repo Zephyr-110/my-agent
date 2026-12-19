@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { availableUpdate, type AppUpdate } from '../../lib/appUpdate';
 import { useBackOverlay } from '../../lib/appBack';
+import { dismissMobileKeyboard } from '../../lib/mobileKeyboard';
 import { platform } from '../../platform/index.ts';
 import type { AppVersion } from '../../platform/types';
 
@@ -80,6 +81,7 @@ function UpdateDialog({ update, dismiss }: { update: AppUpdate; dismiss: () => v
   useBackOverlay(true, () => { if (!busy) dismiss(); });
   useEffect(() => {
     const element = dialog.current!;
+    dismissMobileKeyboard();
     element.showModal();
     return () => element.close();
   }, []);

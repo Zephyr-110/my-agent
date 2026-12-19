@@ -55,6 +55,12 @@ test('web allowsAutoFocus disables autofocus on mobile widths and touch/coarse p
   assert.equal(web.allowsAutoFocus, false);
 
   globalThis.window = {
+    innerWidth: 1180,
+    matchMedia: (query) => ({ matches: query === '(any-pointer: coarse)' }),
+  };
+  assert.equal(web.allowsAutoFocus, false);
+
+  globalThis.window = {
     innerWidth: 1024,
     matchMedia: (query) => ({ matches: query === '(hover: none)' }),
   };
@@ -64,4 +70,37 @@ test('web allowsAutoFocus disables autofocus on mobile widths and touch/coarse p
 test('web has no installed version or update source', async () => {
   assert.equal(await web.getAppVersion(), null);
   assert.equal(await web.getUpdateManifest(), null);
+});
+
+test('mobile backgrounding dismisses an editable field without restoring it on resume', async (t) => {
+  const { installMobileKeyboardDismissal } = await import('../src/lib/mobileKeyboard.ts');
+  class Field {
+    blurs = 0;
+    matches(selector) { return selector.includes('textarea'); }
+    blur() { this.blurs++; }
+  }
+  globalThis.HTMLElement = Field;
+  const field = new Field();
+  globalThis.document = Object.assign(new EventTarget(), { activeElement: field, hidden: true });
+  globalThis.window = Object.assign(new EventTarget(), { innerWidth: 390 });
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.HTMLElement;
+  });
+  const uninstall = installMobileKeyboardDismissal();
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(field.blurs, 1);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(field.blurs, 1);
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(field.blurs, 2);
+  window.innerWidth = 1440;
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(field.blurs, 2);
+  uninstall();
+  window.innerWidth = 390;
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(field.blurs, 2);
 });

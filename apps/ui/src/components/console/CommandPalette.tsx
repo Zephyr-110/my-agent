@@ -1,4 +1,5 @@
 import { useBackOverlay } from '../../lib/appBack';
+import { platform } from '../../platform/index.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -62,7 +63,7 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const frame = window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
+      if (platform.allowsAutoFocus) inputRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
@@ -171,7 +172,7 @@ export function CommandPalette({
               onClick={() => {
                 setQuery('');
                 setActiveIndex(0);
-                inputRef.current?.focus();
+                if (platform.allowsAutoFocus) inputRef.current?.focus();
               }}
               aria-label="清空关键词"
               className="btn-icon h-7 w-7 text-[var(--text-muted)] cursor-pointer shrink-0"

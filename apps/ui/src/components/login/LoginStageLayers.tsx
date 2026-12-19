@@ -1,4 +1,4 @@
-import type { CSSProperties, RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import {
   computeQuadClipPath,
   computeWallGalleryLayout,
@@ -19,7 +19,7 @@ interface LoginStageLayersProps {
   onPosterError: () => void;
   isStaticMode: boolean;
   isPortraitMobile: boolean;
-  layersReady: boolean;
+  handoverEndpoint: boolean;
   showVideoLayer: boolean;
   showTurnVideo: boolean;
   skipInstant: boolean;
@@ -52,7 +52,7 @@ export function LoginStageLayers({
   onPosterError,
   isStaticMode,
   isPortraitMobile,
-  layersReady,
+  handoverEndpoint,
   showVideoLayer,
   showTurnVideo,
   skipInstant,
@@ -66,6 +66,27 @@ export function LoginStageLayers({
   brandLogoRef,
 }: LoginStageLayersProps) {
   const useAnimatedScene = !isStaticMode;
+  const layers = useRef<HTMLDivElement>(null);
+  const [layerState, setLayerState] = useState<'loading' | 'decoded' | 'ready'>(
+    handoverEndpoint ? 'ready' : 'loading'
+  );
+
+  // Decode the mounted images once. A late decode must never swap the room
+  // under a moving camera. The poster covers the whole shot on a cold entry.
+  useEffect(() => {
+    if (!layers.current || handoverEndpoint || layerState !== 'loading') return;
+    let cancelled = false;
+    const images = Array.from(layers.current.querySelectorAll('img'));
+    void Promise.all(images.map(image => image.decode()))
+      .then(() => { if (!cancelled) setLayerState('decoded'); })
+      .catch(() => { /* Keep the poster if an optional layer fails. */ });
+    return () => { cancelled = true; };
+  }, [handoverEndpoint, layerState, useAnimatedScene]);
+
+  if (layerState === 'decoded' && phase !== 'zoom' && phase !== 'returning' && phase !== 'success') {
+    setLayerState('ready');
+  }
+
   const originStyle: CSSProperties = {
     transformOrigin: `${layout.originPct.x.toFixed(3)}% ${layout.originPct.y.toFixed(3)}%`,
   };
@@ -93,7 +114,8 @@ export function LoginStageLayers({
         {useAnimatedScene && (
           <div
             aria-hidden="true"
-            data-layers-ready={layersReady && (posterFailed || phase !== 'ambient') ? 'true' : 'false'}
+            ref={layers}
+            data-layers-ready={layerState === 'ready' && (posterFailed || phase !== 'ambient') ? 'true' : 'false'}
             data-skip-instant={skipInstant ? 'true' : undefined}
             className="login-static-layers"
           >
@@ -128,7 +150,7 @@ export function LoginStageLayers({
         )}
 
         {/* Unified video deck: dual-video crossfade on desktop, single-video loop on portrait mobile */}
-        {useAnimatedScene && (
+        {useAnimatedScene && !handoverEndpoint && (
           <LoginVideoDeck
             phase={phase}
             isPortraitMobile={isPortraitMobile}

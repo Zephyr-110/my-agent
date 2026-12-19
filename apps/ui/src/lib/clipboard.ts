@@ -57,7 +57,7 @@ export async function copyPlainText(
       const previousRange =
         selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
 
-      textarea.focus({ preventScroll: true });
+      textarea.inputMode = 'none';
       textarea.select();
       textarea.setSelectionRange(0, text.length);
 

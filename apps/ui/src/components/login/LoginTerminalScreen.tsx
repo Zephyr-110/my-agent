@@ -11,7 +11,6 @@ interface LoginTerminalScreenProps {
   sessionNotice?: string;
   onModeChange: (mode: LoginMode) => void;
   phase: LoginScenePhase;
-  instant: boolean;
   isStaticMode: boolean;
   token: string;
   onTokenChange: (next: string) => void;
@@ -48,7 +47,6 @@ export function LoginTerminalScreen({
   sessionNotice,
   onModeChange,
   phase,
-  instant,
   isStaticMode,
   token,
   onTokenChange,
@@ -68,7 +66,6 @@ export function LoginTerminalScreen({
   onPasskey,
 }: LoginTerminalScreenProps) {
   const interactive = phase === 'boot' || phase === 'ready' || phase === 'success';
-  const promptReady = phase === 'zoom' || phase === 'boot' || phase === 'ready' || phase === 'success';
   const isSuccess = phase === 'success';
   const ownerMode = mode === 'owner';
   const title = ownerMode ? 'OPS · 身份验证' : mode === 'register' ? '邀请码注册' : '用户登录';
@@ -78,7 +75,6 @@ export function LoginTerminalScreen({
       data-login-crt="true"
       data-screen-visible={interactive ? 'true' : 'false'}
       data-static-mode={isStaticMode ? 'true' : undefined}
-      data-instant={instant ? 'true' : undefined}
       className="login-crt-slot"
       style={{
         pointerEvents: interactive ? 'auto' : 'none',
@@ -98,11 +94,7 @@ export function LoginTerminalScreen({
         }}
       >
         <div>
-          <div
-            data-boot-idx="0"
-            data-boot-instant={instant || promptReady ? 'true' : undefined}
-            className="login-terminal-header login-boot-line"
-          >
+          <div className="login-terminal-header">
             <div className="login-terminal-brand">
               <img
                 src={LOGIN_BRAND_URLS.lockup}
@@ -118,24 +110,14 @@ export function LoginTerminalScreen({
           </div>
 
           {ownerMode && <div className="space-y-1">
-            {BOOT_LINES.map((line, idx) => (
-              <div
-                key={line}
-                data-boot-idx={String(idx + 1)}
-                data-boot-instant={instant || promptReady ? 'true' : undefined}
-                className="login-boot-line login-terminal-muted"
-              >
+            {BOOT_LINES.map((line) => (
+              <div key={line} className="login-terminal-muted">
                 {line}
               </div>
             ))}
           </div>}
 
-          <form
-            onSubmit={onSubmit}
-            data-prompt-ready={promptReady ? 'true' : 'false'}
-            data-instant={instant ? 'true' : undefined}
-            className="login-prompt-wrap"
-          >
+          <form onSubmit={onSubmit} className="login-prompt-wrap">
             {sessionNotice && !isSuccess && <p role="alert" className="login-error-line mb-3">{sessionNotice}</p>}
             {ownerMode ? <><label htmlFor="coco-master-token" className="sr-only">
               主口令
@@ -176,12 +158,6 @@ export function LoginTerminalScreen({
             {error && (
               <p role="alert" data-login-error="true" className="login-error-line">
                 ! {error}
-              </p>
-            )}
-
-            {isSuccess && (
-              <p role="status" data-login-success="true" className="login-success-line">
-                ✓ 身份已确认，正在展开控制台…
               </p>
             )}
 
@@ -261,13 +237,16 @@ export function LoginTerminalScreen({
               </a>
             )}
           </div>
-          {!isStaticMode && phase === 'ready' && (
+          {isSuccess && (
+            <p role="status" data-login-success="true" className="login-success-line">
+              ✓ 身份已确认，正在展开控制台…
+            </p>
+          )}
+          {!isStaticMode && !isSuccess && (
             <span className="login-terminal-dim">Esc / 点击外侧返回房间</span>
           )}
         </div>
       </div>
-
-      {isSuccess && <div aria-hidden="true" data-login-sweep="true" className="login-success-sweep" />}
     </div>
   );
 }

@@ -34,6 +34,7 @@ import { api } from './lib/api';
 import { isPetSocialApproval, summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import { installTouchPress } from './lib/touchPress';
+import { dismissMobileKeyboard, installMobileKeyboardDismissal } from './lib/mobileKeyboard';
 import { SCENE_MS } from './lib/motionTimings';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
 import {
@@ -97,6 +98,7 @@ export function App() {
 
 function AppContent() {
   useEffect(installTouchPress, []);
+  useEffect(installMobileKeyboardDismissal, []);
   useEffect(() => platform.onBackButton(handleAppBack), []);
   const {
     role, checking, notice, ownerHandover, login, logout,
@@ -316,6 +318,8 @@ function OwnerApp({
       cancelled = true;
     };
   }, [mobileSidebarOpen]);
+
+  useEffect(dismissMobileKeyboard, [tab, consoleSection, settingsSection, mobileSidebarOpen, paletteOpen]);
 
   // Auto-close mobile drawer if viewport expands into desktop breakpoint
   useEffect(() => {
@@ -803,9 +807,7 @@ function OwnerApp({
       data-shell-moving={cameraActive || enteringTab || personaSwitch.switching || loginHandover ? 'true' : undefined}
       data-console-active={tab === 'console' ? 'true' : undefined}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
-      className={`app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden ${
-        loginHandover ? 'app-login-handover-in' : ''
-      }`}
+      className="app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
       {consoleTransition && <ConsoleCamera transition={consoleTransition} finish={finishConsoleTransition} />}
       {/* Unified Root Full-Screen Background Stage (crossfade on Ops <-> Pet switch) */}

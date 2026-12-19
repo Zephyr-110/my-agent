@@ -220,13 +220,8 @@ export function LoginVideoDeck({
 
     const resetTurnVideo = () => {
       turnEl.pause();
-      if (turnEl.readyState >= 1) {
-        try {
-          turnEl.currentTime = 0;
-        } catch {
-          // Ignore seek failure
-        }
-      }
+      // Seek only on the next play. Seeking during the dolly competes with
+      // the room layers for decoding and can expose the movie's first frame.
       setTurnFrameReady(false);
     };
 

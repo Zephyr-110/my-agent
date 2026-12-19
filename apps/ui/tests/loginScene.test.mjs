@@ -9,6 +9,7 @@ import {
   easeSignature,
   evaluateDollyFrame,
   formatMatrix3d,
+  interpolateDollyProgress,
   LOGIN_TIMINGS,
 } from '../src/lib/loginCamera.ts';
 import {
@@ -388,4 +389,24 @@ test('portrait loop holds the poster over the seek and fades the restarted video
   assert.equal(ambientLoopOpacity(10, 0.12), 0.5);
   assert.equal(ambientLoopOpacity(10, 0.3), 1);
   assert.equal(ambientLoopOpacity(NaN, 0), 1);
+});
+
+test('interrupting a pull continues from the displayed CRT pose on both layouts', () => {
+  for (const layout of [computePortraitStageLayout(390, 844), computeLandscapeStageLayout(1280, 800)]) {
+    const shown = interpolateDollyProgress(1, 0, 0.19);
+    const before = evaluateDollyFrame(shown, layout, 'static');
+    const restart = interpolateDollyProgress(shown, 1, 0);
+    assert.deepEqual(evaluateDollyFrame(restart, layout, 'static'), before);
+    assert.ok(interpolateDollyProgress(shown, 1, 0.1) > shown);
+    assert.equal(interpolateDollyProgress(shown, 1, 1), 1);
+    for (const end of [0, 1]) {
+      let last = 1 - end;
+      for (let i = 1; i <= 120; i++) {
+        const next = interpolateDollyProgress(1 - end, end, i / 120);
+        assert.ok(end ? next >= last : next <= last);
+        last = next;
+      }
+      assert.equal(last, end);
+    }
+  }
 });

@@ -1,4 +1,5 @@
 import { useBackOverlay } from '../lib/appBack';
+import { dismissMobileKeyboard } from '../lib/mobileKeyboard';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Download, FileText, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Attachment } from '@my-agent/shared';
@@ -203,14 +204,9 @@ export function ImageLightbox({
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const previousFocus = document.activeElement;
+    dismissMobileKeyboard();
     dialog.showModal();
-    return () => {
-      dialog.close();
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
-        previousFocus.focus({ preventScroll: true });
-      }
-    };
+    return () => dialog.close();
   }, [presence.mounted]);
 
   const [renderedImage, setRenderedImage] = useState(image);

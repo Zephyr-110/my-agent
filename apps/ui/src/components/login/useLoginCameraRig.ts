@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   evaluateDollyFrame,
+  interpolateDollyProgress,
   formatForegroundTransform,
   formatMatrix3d,
   formatSceneTransform,
@@ -91,7 +92,7 @@ export function useLoginCameraRig({
   }, []);
 
   const applyFrame = useCallback(
-    (rawT: number, direction: 'push' | 'pull' | 'static') => {
+    (rawT: number) => {
       const clamped = Math.max(0, Math.min(1, rawT));
       progressRef.current = clamped;
 
@@ -126,7 +127,7 @@ export function useLoginCameraRig({
         return;
       }
 
-      const frame = evaluateDollyFrame(clamped, layoutRef.current, direction);
+      const frame = evaluateDollyFrame(clamped, layoutRef.current, 'static');
 
       if (stageRef.current) {
         stageRef.current.style.transform =
@@ -149,18 +150,15 @@ export function useLoginCameraRig({
         brandLogoRef.current.style.opacity = frame.brandLogoOpacity.toFixed(3);
       }
 
+      const transform = frame.terminalIsIdentity ? 'none' : formatMatrix3d(frame.terminalMatrix3d);
       if (crtIdleHintRef.current) {
-        crtIdleHintRef.current.style.transform = frame.terminalIsIdentity
-          ? 'none'
-          : formatMatrix3d(frame.terminalMatrix3d);
+        if (frame.easedP < 0.14) crtIdleHintRef.current.style.transform = transform;
         const hintOpacity = frame.easedP <= 0.0005 ? 1 : Math.max(0, 1 - frame.easedP / 0.14);
         crtIdleHintRef.current.style.opacity = hintOpacity.toFixed(3);
       }
 
       if (terminalPlaneRef.current) {
-        terminalPlaneRef.current.style.transform = frame.terminalIsIdentity
-          ? 'none'
-          : formatMatrix3d(frame.terminalMatrix3d);
+        terminalPlaneRef.current.style.transform = transform;
         terminalPlaneRef.current.style.opacity = frame.terminalOpacity.toFixed(3);
       }
 
@@ -182,7 +180,7 @@ export function useLoginCameraRig({
   const snapTo = useCallback(
     (targetT: number) => {
       cancelAnimation();
-      applyFrame(targetT, 'static');
+      applyFrame(targetT);
     },
     [applyFrame, cancelAnimation]
   );
@@ -191,32 +189,30 @@ export function useLoginCameraRig({
     (
       targetT: number,
       fullDurationMs: number,
-      direction: 'push' | 'pull',
       onComplete?: () => void
     ) => {
       cancelAnimation();
       const startT = progressRef.current;
       const distance = Math.abs(targetT - startT);
       if (fullDurationMs <= 0 || distance < 0.001) {
-        applyFrame(targetT, 'static');
+        applyFrame(targetT);
         onComplete?.();
         return;
       }
 
       const durationMs = Math.max(120, fullDurationMs * distance);
-      const startTime = performance.now();
+      let startTime: number | undefined;
       setCameraMoving(true);
 
       const tick = (now: number) => {
+        startTime ??= now;
         const frac = Math.min(1, (now - startTime) / durationMs);
-        const rawT = startT + (targetT - startT) * frac;
-        applyFrame(rawT, direction);
+        applyFrame(interpolateDollyProgress(startT, targetT, frac));
 
         if (frac < 1) {
           rafIdRef.current = window.requestAnimationFrame(tick);
         } else {
           rafIdRef.current = null;
-          applyFrame(targetT, 'static');
           setCameraMoving(false);
           onComplete?.();
         }
@@ -236,10 +232,11 @@ export function useLoginCameraRig({
         return;
       }
 
-      const startTime = performance.now();
+      let startTime: number | undefined;
       setCameraMoving(true);
 
       const tick = (now: number) => {
+        startTime ??= now;
         const frac = Math.min(1, (now - startTime) / durationMs);
         applyHandoverFrame(frac, persona);
 
@@ -247,7 +244,6 @@ export function useLoginCameraRig({
           rafIdRef.current = window.requestAnimationFrame(tick);
         } else {
           rafIdRef.current = null;
-          applyHandoverFrame(1, persona);
           setCameraMoving(false);
           onComplete?.();
         }
@@ -271,9 +267,9 @@ export function useLoginCameraRig({
       return;
     }
     if (isInstant) {
-      applyFrame(1, 'static');
+      applyFrame(1);
     } else if (rafIdRef.current === null) {
-      applyFrame(progressRef.current, 'static');
+      applyFrame(progressRef.current);
     }
   }, [applyFrame, applyHandoverFrame, handoverEndpointPersona, isInstant, isStaticMode, layout]);
 

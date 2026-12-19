@@ -22,10 +22,6 @@
   animation: login-handover-out var(--motion-duration-scene-exit) var(--motion-ease-exit) forwards;
 }
 
-.app-login-handover-in {
-  animation: app-handover-enter var(--motion-duration-scene) var(--motion-ease-signature) both;
-}
-
 /* Fullscreen 16:9 cover stage container (portrait extends matching upper room wall seamlessly) */
 .login-stage-viewport {
   position: absolute;
@@ -55,9 +51,6 @@
 .login-stage-canvas {
   position: absolute;
   transform: translate3d(0, 0, 0) scale(1);
-}
-
-.login-stage-canvas[data-camera-moving='true'] {
   will-change: transform;
 }
 
@@ -117,6 +110,11 @@
   pointer-events: none;
 }
 
+/* Keep the room opaque behind the returning video throughout its crossfade. */
+.login-static-layers[data-layers-ready='false'] {
+  transition-delay: var(--motion-duration-panel);
+}
+
 .login-static-layers[data-layers-ready='true'] {
   opacity: 1;
 }
@@ -131,7 +129,7 @@
 
 .login-z-lamp {
   z-index: 2;
-  animation: login-lamp-breathe 8.2s ease-in-out infinite;
+  opacity: 0.82;
 }
 
 .login-z-midground {
@@ -332,7 +330,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity var(--motion-duration-panel) var(--motion-ease-signature);
 }
 
 .login-crt-idle-plane[data-visible='false'] {
@@ -547,9 +544,6 @@
   opacity: 0;
   pointer-events: none;
   backface-visibility: hidden;
-}
-
-.login-terminal-plane[data-camera-moving='true'] {
   will-change: transform, opacity;
 }
 
@@ -645,31 +639,7 @@
   animation: login-screen-shake var(--motion-duration-scene) var(--motion-ease-signature) both;
 }
 
-/* Boot log lines rolling in cleanly */
-.login-boot-line {
-  opacity: 0;
-  transform: translate3d(0, 3px, 0);
-  animation: login-boot-reveal var(--motion-duration-panel) var(--motion-ease-signature) forwards;
-}
-
-.login-boot-line[data-boot-idx='0'] {
-  animation-delay: 0ms;
-}
-
-.login-boot-line[data-boot-idx='1'] {
-  animation-delay: 140ms;
-}
-
-.login-boot-line[data-boot-idx='2'] {
-  animation-delay: 260ms;
-}
-
-.login-boot-line[data-boot-instant='true'] {
-  opacity: 1;
-  transform: none;
-  animation: none !important;
-}
-
+/* The camera fades the whole terminal. Keep the contents stable in both directions. */
 .login-terminal-header {
   display: flex;
   align-items: center;
@@ -731,20 +701,6 @@
 
 .login-prompt-wrap {
   margin-top: 0.95em;
-  opacity: 0;
-  transform: translate3d(0, 4px, 0);
-  transition:
-    opacity var(--motion-duration-panel) var(--motion-ease-signature),
-    transform var(--motion-duration-panel) var(--motion-ease-signature);
-}
-
-.login-prompt-wrap[data-prompt-ready='true'] {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-}
-
-.login-prompt-wrap[data-instant='true'] {
-  transition: none !important;
 }
 
 .login-prompt-row {
@@ -829,7 +785,6 @@
 }
 
 .login-success-line {
-  margin-top: 0.55em;
   color: #34d399;
   font-weight: 500;
 }
@@ -910,57 +865,6 @@
   color: #d6cec1;
 }
 
-/* Success CRT top-to-bottom scanline sweep + warm glow flash */
-.login-success-sweep {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.login-success-sweep::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 28%;
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 224, 178, 0) 0%,
-    rgba(255, 232, 194, 0.52) 55%,
-    rgba(255, 246, 232, 0.82) 100%
-  );
-  transform: translate3d(0, -110%, 0);
-  animation: login-scan-sweep var(--motion-duration-scene) var(--motion-ease-signature) forwards;
-}
-
-.login-success-sweep::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    ellipse 75% 75% at 50% 50%,
-    rgba(255, 226, 184, 0.55) 0%,
-    rgba(255, 212, 158, 0.18) 60%,
-    transparent 100%
-  );
-  opacity: 0;
-  animation: login-warm-flash var(--motion-duration-scene) var(--motion-ease-signature) forwards;
-}
-
-/* Keyframes (transform & opacity ONLY) */
-@keyframes login-lamp-breathe {
-  0%,
-  100% {
-    opacity: 0.68;
-  }
-  50% {
-    opacity: 0.96;
-  }
-}
-
 @keyframes login-brand-breathe {
   0%,
   100% {
@@ -968,17 +872,6 @@
   }
   50% {
     opacity: 0.94;
-  }
-}
-
-@keyframes login-boot-reveal {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 3px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1012,29 +905,6 @@
   }
 }
 
-@keyframes login-scan-sweep {
-  0% {
-    transform: translate3d(0, -110%, 0);
-    opacity: 0.95;
-  }
-  100% {
-    transform: translate3d(0, 380%, 0);
-    opacity: 0.25;
-  }
-}
-
-@keyframes login-warm-flash {
-  0% {
-    opacity: 0;
-  }
-  42% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 @keyframes login-handover-out {
   0% {
     opacity: 1;
@@ -1043,17 +913,6 @@
   100% {
     opacity: 0;
     transform: scale(1.028);
-  }
-}
-
-@keyframes app-handover-enter {
-  0% {
-    opacity: 0.2;
-    transform: scale(0.988);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
   }
 }
 
@@ -1138,7 +997,6 @@
   .login-video-turn,
   .login-crt-hit-zone,
   .login-terminal-plane,
-  .login-prompt-wrap,
   .login-ghost-download-btn,
   .login-ghost-enter-btn,
   .login-mobile-enter-btn,
@@ -1148,21 +1006,14 @@
 
   .login-ghost-download-btn:is(:active, [data-touch-pressed]) { transform: none; }
 
-  .login-z-lamp,
   .login-wall-brand-halo,
-  .login-boot-line,
   .login-cursor-block,
   .login-crt-idle-cursor,
-  .login-crt-shake,
-  .login-success-sweep::before,
-  .login-success-sweep::after,
-  .login-cinema-root[data-handover='exiting'],
-  .app-login-handover-in {
+  .login-crt-shake {
     animation: none !important;
   }
 
-  .login-boot-line {
-    opacity: 1 !important;
-    transform: none !important;
+  .login-cinema-root[data-handover='exiting'] {
+    display: none;
   }
 }

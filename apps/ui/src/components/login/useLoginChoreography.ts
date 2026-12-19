@@ -28,7 +28,6 @@ interface UseLoginChoreographyOptions {
   animateTo: (
     targetT: number,
     fullDurationMs: number,
-    direction: 'push' | 'pull',
     onComplete?: () => void
   ) => void;
   snapTo: (targetT: number) => void;
@@ -120,7 +119,7 @@ export function useLoginChoreography({
     clearTimers();
     phaseRef.current = 'zoom';
     setTimelinePhase('zoom');
-    animateTo(1, LOGIN_TIMINGS.pushDurationMs, 'push', finishLandingToReady);
+    animateTo(1, LOGIN_TIMINGS.pushDurationMs, finishLandingToReady);
   }, [animateTo, authSucceeded, clearTimers, exiting, finishLandingToReady, isStaticMode]);
 
   const notifyTurnPushReady = useCallback(() => {
@@ -140,7 +139,7 @@ export function useLoginChoreography({
     if (source === 'quick') {
       phaseRef.current = 'zoom';
       setTimelinePhase('zoom');
-      animateTo(1, LOGIN_TIMINGS.quickZoomMs, 'push', () => {
+      animateTo(1, LOGIN_TIMINGS.quickZoomMs, () => {
         phaseRef.current = 'ready';
         setTimelinePhase('ready');
       });
@@ -148,7 +147,7 @@ export function useLoginChoreography({
     }
 
     // Interrupting a reverse pull-back pushes directly back into the terminal
-    if (progressRef.current > 0.02) {
+    if (cur === 'returning' || progressRef.current > 0.02) {
       startDollyPush();
       return;
     }
@@ -194,7 +193,7 @@ export function useLoginChoreography({
     }
     phaseRef.current = 'returning';
     setTimelinePhase('returning');
-    animateTo(0, LOGIN_TIMINGS.pullDurationMs, 'pull', () => {
+    animateTo(0, LOGIN_TIMINGS.pullDurationMs, () => {
       phaseRef.current = 'ambient';
       setTimelinePhase('ambient');
     });
@@ -209,7 +208,7 @@ export function useLoginChoreography({
       phaseRef.current = 'zoom';
       scheduleTimer(16, () => {
         setTimelinePhase('zoom');
-        animateTo(1, LOGIN_TIMINGS.shortZoomMs, 'push', () => {
+        animateTo(1, LOGIN_TIMINGS.shortZoomMs, () => {
           phaseRef.current = 'boot';
           setTimelinePhase('boot');
           const bootRemain = Math.max(40, LOGIN_TIMINGS.shortReadyMs - LOGIN_TIMINGS.shortZoomMs);

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useBackOverlay } from '../../lib/appBack';
+import { dismissMobileKeyboard } from '../../lib/mobileKeyboard';
 import type { LlmProtocol } from '@my-agent/shared';
 
 const PROTOCOL_LABELS: Record<LlmProtocol, string> = {
@@ -21,6 +22,7 @@ export function ConfirmProviderSave({ provider, protocol, endpoint, replacesKey,
   useBackOverlay(true, cancel);
   useEffect(() => {
     const element = dialog.current!;
+    dismissMobileKeyboard();
     element.showModal();
     return () => element.close();
   }, []);
@@ -41,7 +43,7 @@ export function ConfirmProviderSave({ provider, protocol, endpoint, replacesKey,
         <dt>密钥</dt><dd>{replacesKey ? '使用刚输入的密钥' : '保留原有密钥设置'}</dd>
       </dl>
       <div className="flex justify-end gap-2">
-        <button type="button" autoFocus onClick={cancel} className="btn-secondary px-4 py-2 cursor-pointer">取消</button>
+        <button type="button" onClick={cancel} className="btn-secondary px-4 py-2 cursor-pointer">取消</button>
         <button type="button" onClick={confirm} className="btn-primary px-4 py-2 cursor-pointer">确认保存</button>
       </div>
     </dialog>

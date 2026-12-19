@@ -120,19 +120,6 @@ export const LOGIN_ASSET_URLS = {
   fxScreenGlow: '/login-scene-v9/fx_screen_glow.webp',
 } as const;
 
-/**
- * 2560x1440 crisp layered static assets preloaded in background so the
- * video -> static crossfade at dolly push-in start has zero decode hitch.
- */
-export const DESKTOP_STAGE_LAYER_URLS: readonly string[] = [
-  LOGIN_ASSET_URLS.roomBg,
-  LOGIN_ASSET_URLS.midground,
-  LOGIN_ASSET_URLS.kukuTurn,
-  LOGIN_ASSET_URLS.koukouYarn,
-  LOGIN_ASSET_URLS.fxLampGlow,
-  LOGIN_ASSET_URLS.fxScreenGlow,
-];
-
 export type LoginScenePhase =
   | 'ambient'
   | 'turn'
@@ -527,37 +514,4 @@ export function toHumanLoginError(err: unknown): string {
     return '服务正在启动或暂不可用，请稍后再试';
   }
   return raw || '登录失败，请稍后重试';
-}
-
-export function preloadImageAsset(url: string, timeoutMs = 4500): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    let settled = false;
-    const timer = window.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`Timeout loading ${url}`));
-    }, timeoutMs);
-
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      if (ok) resolve();
-      else reject(new Error(`Failed loading ${url}`));
-    };
-
-    img.onload = () => {
-      if (typeof img.decode === 'function') {
-        img.decode().then(
-          () => finish(true),
-          () => finish(img.naturalWidth > 0)
-        );
-      } else {
-        finish(img.naturalWidth > 0);
-      }
-    };
-    img.onerror = () => finish(false);
-    img.src = url;
-  });
 }

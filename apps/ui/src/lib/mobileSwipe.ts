@@ -1,9 +1,9 @@
-export const LEFT_EDGE_ZONE_PX = 28;
-export const SWIPE_LOCK_START_PX = 12;
-export const SWIPE_LOCK_AXIS_RATIO = 1.2;
-export const SWIPE_VERTICAL_CANCEL_PX = 16;
-export const SWIPE_OPEN_MIN_DX_PX = 48;
-export const SWIPE_CLOSE_MIN_DX_PX = 48;
+const SYSTEM_BACK_EDGE_PX = 24;
+const LEFT_EDGE_ZONE_PX = 96;
+const SWIPE_LOCK_START_PX = 8;
+const SWIPE_LOCK_AXIS_RATIO = 1.2;
+const SWIPE_VERTICAL_CANCEL_PX = 16;
+const FLICK_SPEED_PX_MS = 0.5;
 
 export interface SwipePoint {
   x: number;
@@ -12,7 +12,6 @@ export interface SwipePoint {
 
 export type SwipeDirection = 'open' | 'close';
 export type SwipeAxisLock = 'undecided' | 'horizontal' | 'vertical';
-export type SwipeStepAction = 'none' | 'trigger' | 'cancel';
 
 export interface SwipeTrackerState {
   start: SwipePoint;
@@ -20,7 +19,7 @@ export interface SwipeTrackerState {
 }
 
 export function isLeftEdgeSwipeStart(clientX: number): boolean {
-  return clientX >= 0 && clientX <= LEFT_EDGE_ZONE_PX;
+  return clientX >= SYSTEM_BACK_EDGE_PX && clientX <= LEFT_EDGE_ZONE_PX;
 }
 
 export function createSwipeTracker(point: SwipePoint): SwipeTrackerState {
@@ -34,45 +33,50 @@ export function createSwipeTracker(point: SwipePoint): SwipeTrackerState {
  *    vertical thumb drift never cancels the swipe.
  * 2) Only cancel when vertical movement clearly dominates (`|dy| >= SWIPE_VERTICAL_CANCEL_PX`
  *    and `|dy| > |dx| * SWIPE_LOCK_AXIS_RATIO`), protecting vertical list scrolling.
- * 3) Trigger open/close once locked horizontally and directional distance reaches 48px.
+ * 3) Locking only starts tracking. The release position and speed decide where to settle.
  */
 export function advanceHorizontalSwipe(
   state: SwipeTrackerState,
   current: SwipePoint,
   direction: SwipeDirection
-): { state: SwipeTrackerState; action: SwipeStepAction } {
-  if (state.lock === 'vertical') {
-    return { state, action: 'cancel' };
-  }
+): SwipeTrackerState {
+  if (state.lock !== 'undecided') return state;
 
   const rawDx = current.x - state.start.x;
   const absDx = Math.abs(rawDx);
   const absDy = Math.abs(current.y - state.start.y);
   const directionalDx = direction === 'open' ? rawDx : -rawDx;
-  const minDx = direction === 'open' ? SWIPE_OPEN_MIN_DX_PX : SWIPE_CLOSE_MIN_DX_PX;
-
-  let nextLock: SwipeAxisLock = state.lock;
-
-  if (nextLock === 'undecided') {
-    if (directionalDx >= SWIPE_LOCK_START_PX && absDx > absDy * SWIPE_LOCK_AXIS_RATIO) {
-      nextLock = 'horizontal';
-    } else if (absDy >= SWIPE_VERTICAL_CANCEL_PX && absDy > absDx * SWIPE_LOCK_AXIS_RATIO) {
-      return { state: { ...state, lock: 'vertical' }, action: 'cancel' };
-    }
+  if (directionalDx >= SWIPE_LOCK_START_PX && absDx > absDy * SWIPE_LOCK_AXIS_RATIO) {
+    return { ...state, lock: 'horizontal' };
   }
-
-  const nextState: SwipeTrackerState = nextLock === state.lock ? state : { ...state, lock: nextLock };
-
-  if (nextLock === 'horizontal' && directionalDx >= minDx) {
-    return { state: nextState, action: 'trigger' };
+  if (absDy >= SWIPE_VERTICAL_CANCEL_PX && absDy > absDx * SWIPE_LOCK_AXIS_RATIO) {
+    return { ...state, lock: 'vertical' };
   }
-
-  return { state: nextState, action: 'none' };
+  return state;
 }
 
-/** Progress is visual only. Commit the final axis-locked swipe on release, never mid-drag. */
-export function drawerProgress(open: boolean, dx: number, panelWidth: number): number {
-  return Math.min(1, Math.max(0, (open ? 1 : 0) + dx / panelWidth));
+export function drawerProgress(startProgress: number, dx: number, panelWidth: number): number {
+  return Math.min(1, Math.max(0, startProgress + dx / panelWidth));
+}
+
+export function settleDrawer(progress: number, velocity: number): boolean {
+  return Math.abs(velocity) >= FLICK_SPEED_PX_MS ? velocity > 0 : progress >= 0.5;
+}
+
+// Use the last part of the gesture so a reversal wins and a pause cancels a flick.
+export function createVelocityTracker() {
+  const samples: { x: number; time: number }[] = [];
+  let velocity = 0;
+  return (x: number, time: number) => {
+    // touchend repeats the final position, sometimes several frames later.
+    const last = samples.at(-1);
+    if (last && last.x === x) return time - last.time < 100 ? velocity : 0;
+    while (samples.length && time - samples[0]!.time > 100) samples.shift();
+    samples.push({ x, time });
+    const first = samples[0]!;
+    velocity = (x - first.x) / Math.max(16, time - first.time);
+    return velocity;
+  };
 }
 
 export function edgeStretch(pull: number): number {
