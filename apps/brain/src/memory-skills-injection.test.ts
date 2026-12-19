@@ -158,7 +158,7 @@ describe('Prescription 1: write_memory INDEX auto-registration & Ops skills cata
     expect(lastReply.content).toContain('Redis OOM 复盘');
   });
 
-  it('injects Ops skills filename+title catalog (NO body, NO pet skills) into Ops prompt and supports on-demand read_memory for skills/ops/', async () => {
+  it('injects the Ops skills catalog and behavioral rules and supports on-demand read_memory for Ops runbooks', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-ops-skills-prompt-'));
     cleanups.push(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
@@ -196,6 +196,9 @@ describe('Prescription 1: write_memory INDEX auto-registration & Ops skills cata
     expect(opsPrompt).toContain('`skills/ops/ops-hand-connectivity.md` — ops-hand 连通与 HMAC 对齐排查');
     expect(opsPrompt).toContain('`skills/ops/ops-release-rollout.md` — 产物滚动发布与验收手册');
     expect(opsPrompt).toContain('`skills/ops/ops-l3-etckeeper.md` — L3 高危审批与 etckeeper 快照流程');
+    expect(opsPrompt).toContain('## 面向用户说人话');
+    expect(opsPrompt).toContain('把工具结果中的内部字段和状态码转述成中文');
+    expect(ctx.pet.buildCompanionSystemPrompt()).not.toContain('## 面向用户说人话');
     // Must NOT inject skill body prose (e.g. body-only details)
     expect(opsPrompt).not.toContain('## 适用场景');
     expect(opsPrompt).not.toContain('## 已知坑');

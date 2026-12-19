@@ -20,6 +20,8 @@ export function ConsoleCamera({ transition, finish }: {
     const push = transition.direction === 'push';
     const duration = moving ? 420 : 140;
     const coverAt = moving ? (push ? 260 : 55) : 70;
+    // Give the console time to mount and begin its entrance behind the approaching CRT.
+    const navigateAt = moving && push ? 195 : coverAt;
     const start = performance.now();
     let frameId = 0;
     let navigated = false;
@@ -41,7 +43,8 @@ export function ConsoleCamera({ transition, finish }: {
           layout.originViewportPx = { ...layout.originViewportPx, x: width / 2 };
           layout.zoomTx = 0;
         }
-        const raw = push ? clamp(elapsed / coverAt) : 1 - clamp((elapsed - coverAt) / 300);
+        // Keep the room in frame until the push is close to the console handoff.
+        const raw = push ? clamp(elapsed / coverAt) ** 2 : 1 - clamp((elapsed - coverAt) / 300);
         const camera = evaluateDollyFrame(raw, layout, transition.direction);
         Object.assign(room.current!.style, {
           left: `${layout.stageLeft}px`, top: `${layout.stageTop}px`,
@@ -55,15 +58,19 @@ export function ConsoleCamera({ transition, finish }: {
         });
       }
       const fadeIn = moving ? 55 : coverAt;
-      const fadeOut = moving ? (push ? coverAt : 260) : coverAt;
+      const fadeOut = moving ? (push ? 210 : 260) : coverAt;
+      const fadeProgress = clamp((elapsed - fadeOut) / (duration - fadeOut));
+      const fadeOpacity = moving && push
+        ? 1 - easeSignature(fadeProgress)
+        : easeSignature(1 - fadeProgress);
       layer.style.opacity = String(easeSignature(clamp(elapsed / fadeIn)) *
-        easeSignature(clamp((duration - elapsed) / (duration - fadeOut))));
+        fadeOpacity);
     }
 
     function tick(now: number) {
       const elapsed = now - start;
       paint(elapsed);
-      if (elapsed >= coverAt) navigate();
+      if (elapsed >= navigateAt) navigate();
       if (elapsed < duration) frameId = requestAnimationFrame(tick);
       else finish();
     }

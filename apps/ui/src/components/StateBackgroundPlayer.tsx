@@ -430,7 +430,7 @@ export function StateBackgroundPlayer({
     ? 'linear-gradient(to top, rgba(12, 11, 10, 0.76) 0%, rgba(12, 11, 10, 0) 32%), linear-gradient(to right, var(--bg-canvas) 0%, rgba(12, 11, 10, 0.44) 4%, rgba(12, 11, 10, 0) 12%)'
     : surfaceContext === 'chat-full'
       ? 'linear-gradient(to top, rgba(12, 11, 10, 0.92) 0%, rgba(12, 11, 10, 0.64) 28%, rgba(12, 11, 10, 0.24) 58%, rgba(12, 11, 10, 0.46) 100%)'
-      : 'radial-gradient(ellipse 68% 82% at 50% 50%, rgba(12, 11, 10, 0.52) 0%, rgba(12, 11, 10, 0.28) 66%, rgba(12, 11, 10, 0.14) 100%)';
+      : 'var(--ops-panel-stage-scrim, radial-gradient(ellipse 68% 82% at 50% 50%, rgba(12, 11, 10, 0.52) 0%, rgba(12, 11, 10, 0.28) 66%, rgba(12, 11, 10, 0.14) 100%))';
 
   const stageStyle: React.CSSProperties = isSplitStage && stageBounds
     ? {

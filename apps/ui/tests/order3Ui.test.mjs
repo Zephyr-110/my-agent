@@ -3,7 +3,7 @@ import test from 'node:test';
 import { describeBackupStatus } from '../src/lib/backupStatus.ts';
 import { detectChatErrorMessage, summarizeError } from '../src/lib/errorSummary.ts';
 import { describeRawSystemId, sanitizeRawSystemIds, splitTextWithRawIds } from '../src/lib/formatDisplay.ts';
-import { extractToolTargetPath, normalizeToolSteps } from '../src/lib/toolCallMeta.ts';
+import { normalizeToolSteps } from '../src/lib/toolCallMeta.ts';
 import { describeVaultFile } from '../src/lib/vaultMeta.ts';
 
 test('describeBackupStatus uses semantic red for failed/stale alerts and quiet gray with green dot for ok', () => {
@@ -104,7 +104,7 @@ test('describeVaultFile provides Chinese display names for pet-daily-vibe and pe
   assert.equal(describeVaultFile('skills/pet-promo-roast.md').title, '吐槽兼宣传软广技能');
 });
 
-test('raw session IDs and tool errors are sanitized for primary display while preserving details', () => {
+test('raw session IDs are labeled for primary display while preserving details', () => {
   assert.equal(describeRawSystemId('sess_mxmor48x_abc123'), '会话编号');
   assert.equal(
     sanitizeRawSystemIds('已读取会话 sess_mxmor48x_abc123 的历史消息'),
@@ -116,26 +116,33 @@ test('raw session IDs and tool errors are sanitized for primary display while pr
     { kind: 'id', value: 'sess_mxmor48x_abc123' },
     { kind: 'text', value: ' 详情' },
   ]);
+});
 
-  assert.equal(
-    extractToolTargetPath({
-      tool: 'read_session',
-      status: 'completed',
-      summary: 'read sess_mxmor48x_abc123',
-      input: { session_id: 'sess_mxmor48x_abc123' },
-    }),
-    '目标会话'
-  );
-
-  const normalized = normalizeToolSteps([
+test('tool step action names exclude summaries and parameters while details retain them', () => {
+  const command = 'uptime 2>/dev/null || true';
+  const { steps } = normalizeToolSteps([
     {
       tool: 'get_service_logs',
       status: 'error',
       summary: 'FORBIDDEN: unit "ssh.service" is not allowed',
+      input: { unit: 'ssh.service' },
     },
-  ]);
-  assert.equal(normalized.steps[0]?.opName, '查服务日志');
-  assert.match(normalized.steps[0]?.targetPath ?? '', /权限不足/);
-  assert.doesNotMatch(normalized.steps[0]?.targetPath ?? '', /FORBIDDEN/);
-  assert.match(normalized.steps[0]?.detail ?? '', /FORBIDDEN/);
+    {
+      tool: 'get_sys_metrics',
+      status: 'completed',
+      summary: '{"cpu_cores":2,"load_1":0.2}',
+    },
+    {
+      tool: 'custom_tool',
+      status: 'started',
+      summary: 'starting',
+    },
+  ], { command, output: 'up 2 days' });
+
+  assert.deepEqual(steps.map((step) => step.opName), ['查服务日志', '查主机指标', '工具操作', '终端命令']);
+  assert.match(steps[0].detail, /"unit": "ssh\.service"/);
+  assert.match(steps[0].detail, /FORBIDDEN/);
+  assert.match(steps[1].detail, /"cpu_cores":2/);
+  assert.match(steps[2].detail, /custom_tool/);
+  assert.equal(steps[3].detail, `$ ${command}\n\nup 2 days`);
 });

@@ -1,6 +1,3 @@
-import { summarizeError } from './errorSummary.ts';
-import { sanitizeRawSystemIds } from './formatDisplay.ts';
-
 export interface ToolCallRecord {
   tool: string;
   status: string;
@@ -15,11 +12,10 @@ export type ToolCardTone = 'running' | 'completed' | 'l2' | 'l3' | 'error';
 
 export interface NormalizedToolStep {
   index: number;
-  tool: string;
   opName: string;
-  targetPath: string;
   isWrite: boolean;
   status: string;
+  summary: string;
   detail: string;
   durationMs?: number;
 }
@@ -128,39 +124,6 @@ export function isWriteToolStep(item: ToolCallRecord): boolean {
   return false;
 }
 
-export function extractToolTargetPath(item: ToolCallRecord): string {
-  const inp = item.input;
-  if (inp) {
-    const candidates = [
-      inp.path,
-      inp.file_path,
-      inp.unit,
-      inp.command,
-      inp.url,
-      inp.query,
-      inp.title,
-      inp.name,
-    ];
-    for (const c of candidates) {
-      if (typeof c === 'string' && c.trim()) {
-        return sanitizeRawSystemIds(c.trim().replace(/\s+/g, ' '));
-      }
-    }
-    if (typeof inp.session_id === 'string' && inp.session_id.trim()) {
-      return '目标会话';
-    }
-    if (typeof inp.post_id === 'string' && inp.post_id.trim()) {
-      return '目标动态';
-    }
-  }
-  if (item.status === 'error') {
-    const raw = item.summary.replace(/\s+/g, ' ').trim();
-    return summarizeError(raw, '工具执行失败').summary;
-  }
-  const cleaned = sanitizeRawSystemIds(item.summary.replace(/\s+/g, ' ').trim());
-  return cleaned || OP_DISPLAY_NAMES[item.tool] || item.tool;
-}
-
 function isL3Step(item: ToolCallRecord): boolean {
   if (item.risk_level === 'L3') return true;
   if (item.status === 'error') return true;
@@ -217,21 +180,21 @@ export function normalizeToolSteps(
       hasAnyDuration = true;
     }
 
+    const opName = Object.hasOwn(OP_DISPLAY_NAMES, item.tool) ? OP_DISPLAY_NAMES[item.tool] : undefined;
     const detail =
       shellOutput && idx === combined.length - 1
-        ? shellOutput.output
+        ? `${item.summary}\n\n${shellOutput.output}`
         : item.input
           ? `${JSON.stringify(item.input, null, 2)}\n\n→ ${item.summary}`
           : item.summary;
 
     return {
       index: idx + 1,
-      tool: item.tool,
-      opName: OP_DISPLAY_NAMES[item.tool] ?? item.tool,
-      targetPath: extractToolTargetPath(item),
+      opName: opName ?? '工具操作',
       isWrite,
       status: item.status,
-      detail,
+      summary: item.summary,
+      detail: opName ? detail : `${item.tool}\n\n${detail}`,
       durationMs: item.duration_ms,
     };
   });

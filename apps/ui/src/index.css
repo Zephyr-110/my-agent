@@ -634,6 +634,14 @@ body::before {
   -webkit-backdrop-filter: blur(12px);
 }
 
+[data-console-camera='push'][data-theme='ops'] {
+  --crt-glow: radial-gradient(ellipse at center, #8b7658 0%, #514437 58%, var(--crt-base) 100%);
+}
+
+[data-console-active='true'] {
+  --ops-panel-stage-scrim: linear-gradient(to right, rgba(12, 11, 10, 0.08), rgba(12, 11, 10, 0.16) 38%, rgba(12, 11, 10, 0.38) 72%, rgba(12, 11, 10, 0.32));
+}
+
 [data-surface='panel'] .muse-card,
 [data-surface='panel'] .muse-card-soft {
   background-color: color-mix(in srgb, var(--bg-card) 86%, transparent);

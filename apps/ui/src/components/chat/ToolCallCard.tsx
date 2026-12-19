@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, Loader2, ShieldAlert } from 'lucide-react';
-import { sanitizeRawSystemIds, truncatePathBySegments } from '../../lib/formatDisplay';
+import { sanitizeRawSystemIds } from '../../lib/formatDisplay';
 import {
   normalizeToolSteps,
   type NormalizedToolStep,
@@ -87,7 +87,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
           {String(step.index).padStart(2, '0')}
         </span>
 
-        <span className="text-xs font-medium text-[var(--text-primary)] shrink-0 inline-flex items-center gap-1">
+        <span className="text-xs font-medium text-[var(--text-primary)] flex-1 inline-flex items-center gap-1">
           {step.isWrite && (
             <span
               title="写操作"
@@ -98,13 +98,6 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
             </span>
           )}
           <span>{step.opName}</span>
-        </span>
-
-        <span
-          title={step.targetPath}
-          className="font-mono text-sm text-[var(--text-muted)] truncate flex-1 min-w-0"
-        >
-          {truncatePathBySegments(step.targetPath)}
         </span>
 
         {step.status === 'started' && (
@@ -140,7 +133,8 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
               </div>
               <ErrorDetails
                 key={step.detail}
-                raw={`${step.tool} ${step.detail}`}
+                raw={step.summary}
+                details={step.detail}
                 fallback="工具执行失败，请展开查看原始信息。"
               />
             </div>
@@ -174,7 +168,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
  * - Left 2px semantic strip (running=neutral gray+sweep, done=cyan+check draw, L2=yellow+breathe, L3=red+pulse; zero orange)
  * - Header summary: total steps + read/write counts (optional duration only when present on real data)
  * - Default collapsed; smooth 240ms Veritas panel transition on expand/collapse
- * - One compact row per step: index, op name, truncated path, and `✎` write marker
+ * - One compact row per step: index, action name, and `✎` write marker
  */
 export function ToolCallCard({
   tools,
@@ -225,20 +219,11 @@ export function ToolCallCard({
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">
             {activeRunningStep ? `正在执行 · ${activeRunningStep.opName}` : '执行过程'}
           </span>
-          {activeRunningStep ? (
-            <span
-              title={activeRunningStep.targetPath}
-              className="font-mono text-sm text-[var(--text-secondary)] truncate max-w-[260px]"
-            >
-              {truncatePathBySegments(activeRunningStep.targetPath, 34)}
+          {!activeRunningStep && summary.totalSteps > 0 && (
+            <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums truncate">
+              共 {summary.totalSteps} 步 · 读 {summary.readCount} / 写 {summary.writeCount}
+              {summary.durationLabel ? ` · ${summary.durationLabel}` : ''}
             </span>
-          ) : (
-            summary.totalSteps > 0 && (
-              <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums truncate">
-                共 {summary.totalSteps} 步 · 读 {summary.readCount} / 写 {summary.writeCount}
-                {summary.durationLabel ? ` · ${summary.durationLabel}` : ''}
-              </span>
-            )
           )}
         </div>
 

@@ -159,11 +159,16 @@ export function bootstrapBrain(
     buildSystemPrompt: ({ task }) => task.mode === 'pet_social' ? pet.buildCompanionSystemPrompt() : null,
   });
   runtime.registerTurnHook(createOpsSkillsCatalogHook(config.opsSkillsDir));
+  const behavioralSkillFiles = new Set([
+    'ops-actions-and-voice.md',
+    'ops-memory-management.md',
+    'ops-user-facing-language.md',
+  ]);
   runtime.registerTurnHook({
     id: 'ops.behavioral_skills',
     appendSystemPrompt: ({ task }) => task.mode === 'pet_social' ? null :
       skills.getEnabledSkillsForPersona('ops')
-        .filter(({ file_name }) => file_name === 'ops-actions-and-voice.md' || file_name === 'ops-memory-management.md')
+        .filter(({ file_name }) => behavioralSkillFiles.has(file_name))
         .map(({ body }) => body).join('\n\n'),
   });
   const passkey = new PasskeyService(db, { allowedOrigins: buildAllowedOriginSet(config) });

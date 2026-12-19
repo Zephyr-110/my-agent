@@ -13,6 +13,7 @@ import type { ApprovalDto, SessionDto, TaskDto, WsServerEvent } from '@my-agent/
 import { CommandPalette } from './components/console/CommandPalette';
 import { ChatHistorySkeleton } from './components/chat/ChatHistorySkeleton';
 import { ConsoleCamera } from './components/console/ConsoleCamera';
+import { ConsoleScreenView } from './components/console/ConsoleScreenView';
 import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
@@ -22,9 +23,6 @@ import type { StateBackgroundStageBounds } from './components/StateBackgroundPla
 
 const ChatView = lazy(() =>
   import('./components/ChatView').then((m) => ({ default: m.ChatView }))
-);
-const ConsoleScreenView = lazy(() =>
-  import('./components/console/ConsoleScreenView').then((m) => ({ default: m.ConsoleScreenView }))
 );
 const MemoryProseView = lazy(() =>
   import('./components/memory/MemoryProseView').then((m) => ({ default: m.MemoryProseView }))
@@ -797,6 +795,7 @@ function OwnerApp({
   return (
     <div
       data-theme={activeTheme}
+      data-console-active={tab === 'console' ? 'true' : undefined}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
       className={`app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden ${
         loginHandover ? 'app-login-handover-in' : ''
@@ -1024,37 +1023,35 @@ function OwnerApp({
                 data-pane-entering={enteringTab === 'console' ? 'true' : undefined}
                 className={`page-pane ${tab === 'console' ? 'page-pane-active' : 'page-pane-inactive'}`}
               >
-                <Suspense fallback={null}>
-                  <ConsoleScreenView
-                    isActive={tab === 'console'}
-                    section={consoleSection}
-                    onSectionChange={handleConsoleSectionChange}
-                    onBack={() => navigateTab('home', { historyMode: 'replace' })}
-                    activeTheme={activeTheme}
-                    subscribeWs={subscribe}
-                    sendWs={send}
-                    opsFocusAnchor={opsAnchorReq.anchor}
-                    opsFocusAnchorNonce={opsAnchorReq.nonce}
-                    backupSignal={backupSignal}
-                    approvalSignal={approvalSignal}
-                    historyApprovalId={historyApprovalId}
-                    onApprovalsChanged={() => void refreshPendingCount()}
-                    vaultFocusFilePath={vaultFileReq.path}
-                    vaultFocusFileNonce={vaultFileReq.nonce}
-                    onBackupChanged={() => setBackupSignal((n) => n + 1)}
-                    settingsSection={settingsSection}
-                    onSettingsSectionChange={handleSettingsSectionChange}
-                    petBgId={petBgId}
-                    onPetBgChange={handlePetBgChange}
-                    onMissingPetBg={handleMissingPetBackground}
-                    opsBgMode={opsBgMode}
-                    onOpsBgModeChange={handleOpsBgModeChange}
-                    defaultPersona={petBgSignals.defaultPersona}
-                    onDefaultPersonaChange={petBgSignals.setDefaultPersona}
-                    petStateBgMode={petBgSignals.petStateBgMode}
-                    onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
-                  />
-                </Suspense>
+                <ConsoleScreenView
+                  isActive={tab === 'console'}
+                  section={consoleSection}
+                  onSectionChange={handleConsoleSectionChange}
+                  onBack={() => navigateTab('home', { historyMode: 'replace' })}
+                  activeTheme={activeTheme}
+                  subscribeWs={subscribe}
+                  sendWs={send}
+                  opsFocusAnchor={opsAnchorReq.anchor}
+                  opsFocusAnchorNonce={opsAnchorReq.nonce}
+                  backupSignal={backupSignal}
+                  approvalSignal={approvalSignal}
+                  historyApprovalId={historyApprovalId}
+                  onApprovalsChanged={() => void refreshPendingCount()}
+                  vaultFocusFilePath={vaultFileReq.path}
+                  vaultFocusFileNonce={vaultFileReq.nonce}
+                  onBackupChanged={() => setBackupSignal((n) => n + 1)}
+                  settingsSection={settingsSection}
+                  onSettingsSectionChange={handleSettingsSectionChange}
+                  petBgId={petBgId}
+                  onPetBgChange={handlePetBgChange}
+                  onMissingPetBg={handleMissingPetBackground}
+                  opsBgMode={opsBgMode}
+                  onOpsBgModeChange={handleOpsBgModeChange}
+                  defaultPersona={petBgSignals.defaultPersona}
+                  onDefaultPersonaChange={petBgSignals.setDefaultPersona}
+                  petStateBgMode={petBgSignals.petStateBgMode}
+                  onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
+                />
               </section>
             )}
           </div>
