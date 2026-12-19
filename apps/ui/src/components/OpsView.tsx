@@ -354,8 +354,8 @@ export function OpsView({
           title="主机体检"
           description="资源异常与 /etc 配置快照（每 30 秒自动刷新）"
           actions={
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
                 <Clock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                 {lastUpdated ? `最后更新 ${formatClockTime(lastUpdated)}` : '正在获取…'}
               </span>
@@ -364,7 +364,7 @@ export function OpsView({
                 disabled={refreshing}
                 data-loading={refreshing ? 'true' : undefined}
                 onClick={() => void fetchSnapshot(false)}
-                className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 刷新
@@ -407,10 +407,10 @@ export function OpsView({
           {loading ? (
             <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
           ) : !metrics ? (
-            <p className="text-sm text-[var(--danger)]">无法取得主机体检数据</p>
+            <p className="text-sm text-[var(--text-secondary)]">无法取得主机体检数据</p>
           ) : hasAlert ? (
-            <div data-ops-health-banner="alert" className="muse-card border-[var(--danger-border)] p-4">
-              <div className="flex items-center gap-2 font-semibold text-[var(--danger)]">
+            <div data-ops-health-banner="alert" className="muse-card border-[var(--border)] p-4">
+              <div className="flex items-center gap-2 font-medium text-[var(--text-secondary)]">
                 <AlertTriangle className="h-4 w-4" />
                 <span>资源用量达到告警阈值（{THRESHOLD_PCT}%）</span>
               </div>
@@ -423,28 +423,28 @@ export function OpsView({
           )}
         </section>
 
-        <div className="space-y-2.5">
+        <div className="space-y-3">
         {/* Backup Status Summary & On-Demand Backup Manifest */}
         <div className="muse-card px-4 py-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0 flex-wrap">
               <HardDrive
                 className={`h-4 w-4 shrink-0 ${
-                  backupBadge.isAlert ? 'text-[var(--danger)]' : 'text-[var(--primary)]'
+                  backupBadge.isAlert ? 'text-[var(--text-secondary)]' : 'text-[var(--primary)]'
                 }`}
               />
-              <span className="text-xs font-semibold text-[var(--text-primary)]">
+              <span className="text-sm font-medium text-[var(--text-primary)]">
                 记忆与数据库备份
               </span>
               <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] font-medium ${backupBadge.toneClass}`}
+                className={`inline-flex items-center gap-2 px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${backupBadge.toneClass}`}
               >
                 {backupBadge.dotClass && (
                   <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${backupBadge.dotClass}`} aria-hidden="true" />
                 )}
                 {backupBadge.text}
               </span>
-              <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+              <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                 最近成功：
                 {backupStatus?.last_success_at
                   ? formatDateTime24(backupStatus.last_success_at)
@@ -456,7 +456,7 @@ export function OpsView({
                 type="button"
                 aria-expanded={manifestOpen}
                 onClick={handleToggleManifest}
-                className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 cursor-pointer"
+                className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
               >
                 <span>{manifestOpen ? '收起备份清单' : '查看备份清单'}</span>
                 {manifestOpen ? (
@@ -468,7 +468,7 @@ export function OpsView({
               <button
                 type="button"
                 onClick={onJumpVaultBackup}
-                className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <span>前往备份与恢复</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -477,7 +477,7 @@ export function OpsView({
           </div>
 
           {manifestOpen && (
-            <div className="border-t border-[var(--border)] pt-3 space-y-2.5 text-xs">
+            <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
               {manifestLoading ? (
                 <div className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -488,7 +488,7 @@ export function OpsView({
                   尚未生成备份清单，请先执行一次备份。
                 </p>
               ) : (
-                <div className="space-y-2.5 font-mono tabular-nums">
+                <div className="space-y-3 font-mono tabular-nums">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]">
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                       <span>备份时间：{formatDateTime24(manifest.created_at_ms)}</span>
@@ -500,7 +500,7 @@ export function OpsView({
                       type="button"
                       disabled={manifestLoading}
                       onClick={() => void loadBackupManifest()}
-                      className="btn-secondary h-7 px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                      className="btn-secondary h-7 px-2 text-sm inline-flex items-center gap-1 cursor-pointer"
                     >
                       <RefreshCw className={`h-3 w-3 ${manifestLoading ? 'animate-spin' : ''}`} />
                       <span>刷新清单</span>
@@ -508,42 +508,42 @@ export function OpsView({
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">记忆文件</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.memory_files}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">记忆文件</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.memory_files}</div>
                     </div>
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">技能文件</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.skill_files}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">技能文件</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.skill_files}</div>
                     </div>
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">会话</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.sessions}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">会话</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.sessions}</div>
                     </div>
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">消息</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.messages}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">消息</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.messages}</div>
                     </div>
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">任务</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.tasks}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">任务</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.tasks}</div>
                     </div>
-                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[var(--text-muted)]">审批</div>
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{manifest.counts.approvals}</div>
+                    <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2">
+                      <div className="text-sm text-[var(--text-muted)]">审批</div>
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{manifest.counts.approvals}</div>
                     </div>
                   </div>
 
                   {Array.isArray(manifest.tenants) && manifest.tenants.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <div className="text-[11px] text-[var(--text-secondary)]">
+                    <div className="space-y-2 pt-1">
+                      <div className="text-sm text-[var(--text-secondary)]">
                         租户加密快照（{manifest.tenants.length} 个）
                       </div>
                       <div className="space-y-1">
                         {manifest.tenants.map((tenant) => (
                           <div
                             key={tenant.user_id}
-                            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]"
+                            className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--text-secondary)]"
                           >
                             <span className="text-[var(--text-primary)]">{tenant.user_id}</span>
                             <span>
@@ -569,11 +569,11 @@ export function OpsView({
         <section ref={snapshotsSectionRef} id="ops-snapshots" className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-                <RotateCcw className="h-4 w-4 text-[var(--danger)]" />
+              <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+                <RotateCcw className="h-4 w-4 text-[var(--text-secondary)]" />
                 <span>系统配置（/etc）快照回滚</span>
               </div>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                 误改配置后可选择历史快照申请回滚，提交后会进入 L3 高危审批
               </p>
             </div>
@@ -583,7 +583,7 @@ export function OpsView({
                 value={selectedCommit}
                 onChange={(e) => setSelectedCommit(e.target.value)}
                 aria-label="选择配置快照版本"
-                className="h-10 md:h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] pl-3 pr-9 truncate text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                className="h-10 md:h-9 w-full sm:w-auto sm:min-w-[230px] max-w-full rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] pl-3 pr-8 truncate text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
               >
                 {etcCommits.length === 0 ? (
                   <option value="HEAD~1">上一版本 · HEAD~1</option>
@@ -599,7 +599,7 @@ export function OpsView({
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(true)}
-                className="btn-danger-outline h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 申请回滚配置
@@ -610,7 +610,7 @@ export function OpsView({
           {selectedCommitObj && (
             <p
               data-ops-snapshot-desc="true"
-              className="text-xs text-[var(--text-secondary)] bg-[var(--bg-soft)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 py-2 break-words [overflow-wrap:anywhere]"
+              className="text-sm text-[var(--text-secondary)] bg-[var(--bg-soft)] rounded-[var(--radius-control)] px-3 py-2 break-words [overflow-wrap:anywhere]"
             >
               <span className="font-mono text-[var(--text-muted)] mr-1.5">
                 {selectedCommitObj.hash.slice(0, 7)}
@@ -620,12 +620,12 @@ export function OpsView({
           )}
 
           {notice && (
-            <div className="rounded-[var(--radius-control)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 text-xs text-[var(--warning)] flex items-center justify-between gap-2">
+            <div className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)] flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 flex-wrap"><CopyIdText text={notice} /></span>
               <button
                 type="button"
                 onClick={onJumpApprovals}
-                className="btn-tactile btn-touch px-2 underline font-semibold shrink-0 cursor-pointer inline-flex items-center"
+                className="btn-tactile btn-touch px-2 underline font-medium shrink-0 cursor-pointer inline-flex items-center"
               >
                 去审批页确认
               </button>
@@ -637,14 +637,14 @@ export function OpsView({
         <section aria-label="近期运维审计流水" className="muse-card p-[var(--density-card-pad)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+              <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
                 <Terminal className="h-4 w-4 text-[var(--primary)]" />
                 <span>近期运维审计流水</span>
                 <span className="text-xs font-mono font-normal text-[var(--text-muted)] tabular-nums">
                   {auditLogs.length} 条
                 </span>
               </div>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                 记录通过 ops-hand 执行的 Shell 命令与 /etc 变更历史
               </p>
             </div>
@@ -652,7 +652,7 @@ export function OpsView({
               type="button"
               disabled={auditRefreshing}
               onClick={() => void handleRefreshAuditLogs()}
-              className="btn-secondary h-9 md:h-8 px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-9 md:h-8 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${auditRefreshing ? 'animate-spin' : ''}`} />
               <span>刷新流水</span>
@@ -660,33 +660,27 @@ export function OpsView({
           </div>
 
           {auditLogs.length === 0 ? (
-            <p className="text-xs text-[var(--text-secondary)] py-2">暂无运维审计记录</p>
+            <p className="text-sm text-[var(--text-secondary)] py-2">暂无运维审计记录</p>
           ) : (
-            <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-control)] bg-[var(--bg-soft)] overflow-hidden">
+            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-control)] bg-[var(--bg-soft)] overflow-hidden">
               {auditLogs.map((log) => {
                 const ok = log.exit_code === 0;
                 return (
-                  <div key={log.id} className="px-3 py-2.5 space-y-1 text-xs">
+                  <div key={log.id} className="px-3 py-3 space-y-1 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <code className="font-mono text-[var(--text-primary)] break-all">
                         {formatCommandWithTruncatedPaths(log.command, 56)}
                       </code>
-                      <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[11px]">
-                        <span
-                          className={`px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
-                            ok
-                              ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]'
-                              : 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]'
-                          }`}
-                        >
+                      <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs">
+                        <span className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-secondary)]">
                           {ok ? '成功' : `退出 ${log.exit_code ?? '异常'}`}
                         </span>
                         {log.duration_ms !== null && (
-                          <span className="text-[var(--text-muted)]">{log.duration_ms}ms</span>
+                          <span className="font-mono text-[var(--text-muted)]">{log.duration_ms}ms</span>
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--text-muted)] tabular-nums">
                       <span>{formatDateTime24(log.created_at)}</span>
                       {log.approval_id && <span>审批：{log.approval_id}</span>}
                     </div>
@@ -715,15 +709,15 @@ export function OpsView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="h-9 w-9 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] text-[var(--danger)] flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-3">
+                <span className="h-9 w-9 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
                   <AlertTriangle className="h-5 w-5" />
                 </span>
                 <div>
                   <h3 className="text-base font-bold text-[var(--text-primary)]">
                     确认申请回滚 /etc 配置？
                   </h3>
-                  <p className="text-xs text-[var(--text-secondary)]">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     该操作属于 L3 高危运维变更
                   </p>
                 </div>
@@ -738,10 +732,10 @@ export function OpsView({
               </button>
             </div>
 
-            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
+            <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] p-4 space-y-2 text-sm">
               <div className="text-[var(--text-secondary)]">
                 目标快照：
-                <span className="font-semibold text-[var(--text-primary)] ml-1">
+                <span className="font-medium text-[var(--text-primary)] ml-1">
                   {selectedCommitObj
                     ? `${selectedCommitObj.date} · ${selectedCommitObj.message} (${selectedCommitObj.hash})`
                     : selectedCommit}
@@ -756,7 +750,7 @@ export function OpsView({
               <button
                 type="button"
                 onClick={() => setConfirmRollbackOpen(false)}
-                className="btn-secondary h-10 md:h-9 px-4 text-xs cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-4 text-sm cursor-pointer"
               >
                 取消
               </button>
@@ -765,7 +759,7 @@ export function OpsView({
                 disabled={submittingRollback}
                 data-loading={submittingRollback ? 'true' : undefined}
                 onClick={() => void handleConfirmRollback()}
-                className="btn-danger h-10 md:h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-10 md:h-9 px-6 text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 {submittingRollback && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {submittingRollback ? '正在提交…' : '确认提交回滚审批'}

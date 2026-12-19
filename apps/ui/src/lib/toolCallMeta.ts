@@ -8,7 +8,7 @@ export interface ToolCallRecord {
   duration_ms?: number;
 }
 
-export type ToolCardTone = 'running' | 'completed' | 'l2' | 'l3';
+export type ToolCardTone = 'running' | 'completed' | 'l2' | 'l3' | 'error';
 
 export interface NormalizedToolStep {
   index: number;
@@ -173,10 +173,8 @@ export function normalizeToolSteps(
     else readCount += 1;
 
     if (item.status === 'started') hasRunning = true;
-    if (item.status === 'error') {
-      hasError = true;
-      hasL3 = true;
-    } else if (item.status === 'waiting_approval') {
+    if (item.status === 'error') hasError = true;
+    if (item.status === 'waiting_approval') {
       if (isL3Step(item)) hasL3 = true;
       else hasL2 = true;
     }
@@ -209,20 +207,19 @@ export function normalizeToolSteps(
     ? 'l3'
     : hasL2
       ? 'l2'
-      : hasRunning
-        ? 'running'
-        : 'completed';
+      : hasError
+        ? 'error'
+        : hasRunning
+          ? 'running'
+          : 'completed';
 
-  const statusLabel =
-    tone === 'l3'
-      ? hasError
-        ? '异常'
-        : 'L3 待批'
-      : tone === 'l2'
-        ? 'L2 待确认'
-        : tone === 'running'
-          ? '运行中'
-          : '已完成';
+  const statusLabels: Record<ToolCardTone, string> = {
+    l3: 'L3 待批',
+    l2: 'L2 待确认',
+    error: '异常',
+    running: '运行中',
+    completed: '已完成',
+  };
 
   return {
     steps,
@@ -231,7 +228,7 @@ export function normalizeToolSteps(
       readCount,
       writeCount,
       tone,
-      statusLabel,
+      statusLabel: statusLabels[tone],
       durationLabel: hasAnyDuration ? formatDurationMs(durationTotal) : null,
     },
   };

@@ -40,11 +40,11 @@ export function CopyIdTag({ id, className = '' }: CopyIdTagProps) {
       }}
       title={copied ? '已复制' : `点击复制 ${id}`}
       aria-label={copied ? `已复制 ${id}` : `复制 ID ${id}`}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border)] font-mono text-[11px] leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums align-baseline cursor-pointer transition-colors ${className}`}
+      className={`inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] font-mono text-xs leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums align-baseline cursor-pointer transition-colors ${className}`}
     >
       <span className="max-w-[168px] truncate">{copied ? '已复制' : id}</span>
       {copied ? (
-        <Check className="h-3 w-3 text-[var(--success)] shrink-0" strokeWidth={2.25} />
+        <Check className="h-3 w-3 text-[var(--text-secondary)] shrink-0" strokeWidth={2.25} />
       ) : (
         <Copy className="h-2.5 w-2.5 text-[var(--text-muted)] shrink-0" />
       )}

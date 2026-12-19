@@ -1021,7 +1021,7 @@ export function ChatView({
         <div
           role="status"
           data-mode-toast="true"
-          className="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[64px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-1.5 text-xs font-medium shadow-lg max-w-[90vw] truncate"
+          className="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+64px)] md:top-[64px] left-1/2 md:left-[calc(50%+112px)] -translate-x-1/2 z-50 rounded-[var(--radius-pill)] bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] px-4 py-2 text-xs font-medium shadow-lg max-w-[90vw] truncate"
         >
           {modeToast}
         </div>
@@ -1043,7 +1043,7 @@ export function ChatView({
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Unified Context Strip: session drawer toggle + active task abort + right-panel restore */}
-        <div className={`${petName ? 'flex' : 'hidden md:flex'} px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-bar)] backdrop-blur-sm flex-wrap items-center justify-between gap-2 shrink-0`}>
+        <div className={`${petName ? 'flex' : 'hidden md:flex'} px-4 md:px-6 py-2 border-b border-[var(--border)] bg-[var(--bg-reading-scrim)] flex-wrap items-center justify-between gap-2 shrink-0`}>
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1051,7 +1051,7 @@ export function ChatView({
               data-session-drawer-btn={currentMode}
               data-active-tab={showSessionsDrawer ? 'true' : undefined}
               onClick={() => setShowSessionsDrawer((v) => !v)}
-              className={`btn-tactile h-8 px-3 rounded-[var(--radius-pill)] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+              className={`btn-tactile h-8 px-3 rounded-[var(--radius-pill)] text-sm font-medium inline-flex items-center gap-2 border cursor-pointer ${
                 showSessionsDrawer
                   ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)]'
                   : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -1060,7 +1060,7 @@ export function ChatView({
               <History className="h-3.5 w-3.5" />
               <span>{petName ? '聊天记录' : currentMode === 'pet' ? '抠抠会话' : '酷酷会话'}</span>
               <span
-                className={`font-mono text-[10.5px] tabular-nums ${
+                className={`font-mono text-xs tabular-nums ${
                   showSessionsDrawer ? 'opacity-80' : 'text-[var(--text-muted)]'
                 }`}
               >
@@ -1074,7 +1074,7 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => void handleAbort(runningTask.id)}
-                className="btn-danger-outline h-8 px-3 text-xs font-mono tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-8 px-3 text-sm tabular-nums inline-flex items-center gap-2 cursor-pointer"
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
                 中止任务 ({runningTask.step_count}/{runningTask.max_steps})
@@ -1091,7 +1091,7 @@ export function ChatView({
         <div className="relative flex-1 min-h-0 flex flex-row overflow-hidden">
           <div
             data-ops-chat-pane={petName ? undefined : opsLivingCollapsed ? 'expanded' : 'split'}
-            className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden w-full lg:shrink-0 lg:border-r lg:transition-[width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+            className={`relative min-w-0 min-h-0 flex flex-col overflow-hidden w-full bg-[var(--bg-reading-scrim)] lg:shrink-0 lg:border-r lg:transition-[width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
               isChatExpanded
                 ? 'lg:w-full lg:border-transparent'
                 : 'lg:w-[min(760px,55%)] lg:border-[var(--border)]/50'
@@ -1099,7 +1099,7 @@ export function ChatView({
           >
             {/* Foreground Submission Card (top of Home chat area; zero placeholder when queue is empty) */}
             {(pendingApprovals.length > 0 || focusApprovalId) && (
-              <div className="relative z-10 px-3 md:px-5 pt-3 shrink-0 empty:hidden">
+              <div className="relative z-10 px-3 md:px-6 pt-3 shrink-0 empty:hidden">
                 <div
                   className={`w-full mx-auto empty:hidden ${
                     isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
@@ -1131,7 +1131,7 @@ export function ChatView({
                 if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) pauseBottomFollowing();
               }}
               onTouchStart={() => smoothFollowerRef.current.cancel()}
-              className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-3 md:px-5 py-4 flex flex-col"
+              className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-3 md:px-6 py-4 flex flex-col"
             >
               <div
                 ref={contentRef}
@@ -1146,7 +1146,7 @@ export function ChatView({
                       disabled={loadingOlder}
                       data-loading={loadingOlder ? 'true' : undefined}
                       onClick={() => void handleLoadOlder()}
-                      className="btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 text-xs cursor-pointer"
+                      className="btn-secondary inline-flex items-center gap-2 px-4 py-2 text-sm cursor-pointer"
                     >
                       {loadingOlder ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1222,7 +1222,7 @@ export function ChatView({
                         key={opt.localId}
                         data-msg-id={opt.localId}
                         data-optimistic-status={opt.status}
-                        className="flex flex-col items-end gap-1.5"
+                        className="flex flex-col items-end gap-2"
                       >
                         {opt.attachments.length > 0 && (
                           <MessageAttachmentsList
@@ -1234,18 +1234,18 @@ export function ChatView({
                         {opt.content.trim().length > 0 && (
                           <div
                             data-user-enter="true"
-                            className={`msg-user-enter max-w-[88%] md:max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] border ${
+                            className={`msg-user-enter max-w-[88%] md:max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] px-4 py-3 text-sm leading-[var(--leading-copy)] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
                               isFailed
-                                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
-                                : 'bg-[var(--bg-user-bubble)] border-[var(--border-user-bubble)]'
+                                ? 'bg-[var(--bg-soft)]'
+                                : 'bg-[var(--bg-user-bubble)]'
                             }`}
                           >
                             {opt.content}
                           </div>
                         )}
                         {isFailed ? (
-                          <div className="flex flex-wrap items-center justify-end gap-2 px-1.5 text-[11px]">
-                            <span className="inline-flex items-center gap-1 text-[var(--danger)] font-medium">
+                          <div className="flex flex-wrap items-center justify-end gap-2 px-2 text-sm">
+                            <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] font-medium">
                               <AlertTriangle className="h-3 w-3 shrink-0" />
                               <span className="max-w-[220px] truncate">
                                 发送失败{opt.error ? ` · ${opt.error}` : ''}
@@ -1254,7 +1254,7 @@ export function ChatView({
                             <button
                               type="button"
                               onClick={() => void handleRetryOptimistic(opt.localId)}
-                              className="btn-danger-outline h-8 md:h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                              className="btn-secondary h-8 md:h-7 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
                             >
                               <RotateCcw className="h-3 w-3" />
                               重发
@@ -1269,7 +1269,7 @@ export function ChatView({
                             </button>
                           </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-muted)] px-1.5">
+                          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] px-2">
                             <Loader2 className="h-2.5 w-2.5 animate-spin" />
                             <span>发送中…</span>
                           </span>
@@ -1290,15 +1290,15 @@ export function ChatView({
                   ) : (
                     <div
                       data-live-turn-avatar={sessionTurnAvatarState}
-                      className="msg-assistant-enter flex flex-col items-start gap-1 py-0.5"
+                      className="msg-assistant-enter flex flex-col items-start gap-1 py-1"
                     >
-                      <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-                        <span className="font-semibold text-[var(--text-secondary)]">
+                      <div className="flex items-center gap-2 px-1 text-sm leading-tight text-[var(--text-muted)]">
+                        <span className="font-medium text-[var(--text-secondary)]">
                           {petName ?? sessionIdentity.name}
                         </span>
                         {!petName && <><span>·</span><span>陪伴聊天</span></>}
                       </div>
-                      <div className="assistant-bubble assistant-bubble-first inline-flex items-center px-3.5 py-2 text-xs text-[var(--text-secondary)]">
+                      <div className="assistant-bubble assistant-bubble-first inline-flex items-center px-4 py-2 text-sm text-[var(--text-secondary)]">
                         <span>{sessionTurnAvatarState === 'awake' ? '听到啦，马上回复…' : '正在想怎么回你…'}</span>
                       </div>
                     </div>
@@ -1319,9 +1319,9 @@ export function ChatView({
                       />
                     </div>
                   ) : (
-                  <div className="w-full min-w-0 flex flex-col items-start gap-1.5">
-                    <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-                      <span className="font-semibold text-[var(--text-secondary)]">
+                  <div className="w-full min-w-0 flex flex-col items-start gap-2">
+                    <div className="flex items-center gap-2 px-1 text-sm leading-tight text-[var(--text-muted)]">
+                      <span className="font-medium text-[var(--text-secondary)]">
                         {activeSession?.kind === 'subagent' ? '后台子代理' : petName ?? sessionIdentity.name}
                       </span>
                       {!petName && <><span>·</span><span>{sessionPersona === 'pet' ? '陪伴聊天' : '运维模式'}</span></>}
@@ -1338,9 +1338,9 @@ export function ChatView({
 
                     {(liveTools.length > 0 || liveShell || liveInterimNotes.length > 0) &&
                       streamDraft && (
-                        <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1 py-0.5">
+                        <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1 py-1">
                           <span className="h-px flex-1 bg-[var(--border)]" />
-                          <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+                          <span className="text-xs font-medium text-[var(--text-muted)] shrink-0">
                             最终答复
                           </span>
                           <span className="h-px flex-1 bg-[var(--border)]" />
@@ -1369,13 +1369,13 @@ export function ChatView({
 
                 {/* Lightweight "Continue +30 turns" pill when latest task paused in WAITING_CONTINUE */}
                 {!isLoading && waitingContinueTask && !runningTask && (
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
                       disabled={continuingId === waitingContinueTask.id}
                       data-loading={continuingId === waitingContinueTask.id ? 'true' : undefined}
                       onClick={() => void handleContinueTask(waitingContinueTask.id)}
-                      className="btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      className="btn-primary ops-chat-pill h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
                     >
                       {continuingId === waitingContinueTask.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1384,7 +1384,7 @@ export function ChatView({
                       )}
                       {continuingId === waitingContinueTask.id ? '正在续跑…' : '再给 30 轮继续'}
                     </button>
-                    <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                    <span className="text-sm text-[var(--text-secondary)] tabular-nums">
                       已完成本阶段 {waitingContinueTask.step_count} / {waitingContinueTask.max_steps}{' '}
                       轮，点击或回复「继续」即可续跑
                     </span>
@@ -1399,7 +1399,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={handleJumpToLatest}
-                  className="pointer-events-auto btn-primary ops-chat-pill h-10 md:h-8 px-4 text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                  className="pointer-events-auto btn-primary ops-chat-pill h-10 md:h-8 px-4 text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer whitespace-nowrap"
                 >
                   <span>有新消息</span>
                   <ArrowDown className="h-3.5 w-3.5" />
@@ -1409,7 +1409,7 @@ export function ChatView({
           </div>
 
           {/* Docked Composer (compact 1-line auto-growing start on mobile; desktop height preserved) */}
-          <div className="relative z-10 px-3 md:px-5 pt-1.5 md:pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 shrink-0">
+          <div className="relative z-10 px-3 md:px-6 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:pb-4 shrink-0">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1417,18 +1417,18 @@ export function ChatView({
               }}
               data-chat-composer="true"
               data-send-flash={sendFeedbackActive ? 'true' : undefined}
-              className={`mx-auto muse-card rounded-[var(--radius-composer)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+              className={`mx-auto muse-card rounded-[var(--radius-composer)] border border-[var(--border-strong)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                 isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
               } ${sendFeedbackActive ? 'composer-flash-cyan' : ''}`}
             >
               {uploadNotice && (
-                <div className="mx-3.5 mt-3 rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)] flex items-center justify-between gap-2">
+                <div className="mx-4 mt-3 rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-sm text-[var(--text-secondary)] flex items-center justify-between gap-2">
                   <span className="min-w-0 break-words">{uploadNotice}</span>
                   <button
                     type="button"
                     onClick={() => setUploadNotice(null)}
                     aria-label="关闭上传提示"
-                    className="btn-icon h-7 w-7 text-[var(--danger)] shrink-0 cursor-pointer"
+                    className="btn-icon h-7 w-7 text-[var(--text-secondary)] shrink-0 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1436,24 +1436,24 @@ export function ChatView({
               )}
 
               {pendingAttachments.length > 0 && (
-                <div className="px-3.5 pt-3 flex flex-wrap gap-2">
+                <div className="px-4 pt-3 flex flex-wrap gap-2">
                   {pendingAttachments.map((item) => (
                     <div
                       key={item.localId}
-                      className={`relative rounded-[var(--radius-control)] border px-2.5 py-1.5 flex items-center gap-2 max-w-[220px] ${
+                      className={`relative rounded-[var(--radius-control)] px-3 py-2 flex items-center gap-2 max-w-[220px] ${
                         item.status === 'error'
-                          ? 'bg-[var(--danger-soft)] border-[var(--danger-border)]'
-                          : 'bg-[var(--bg-soft)] border-[var(--border)]'
+                          ? 'bg-[var(--neutral-bg)]'
+                          : 'bg-[var(--bg-soft)]'
                       }`}
                     >
                       {item.previewUrl ? (
                         <img
                           src={item.previewUrl}
                           alt={item.fileName}
-                          className="h-9 w-9 rounded-[var(--radius-sm)] object-cover shrink-0 border border-[var(--border)]"
+                          className="h-9 w-9 rounded-[var(--radius-control)] object-cover shrink-0 border border-[var(--border)]"
                         />
                       ) : (
-                        <span className="h-9 w-9 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border)] flex items-center justify-center shrink-0 text-[var(--text-secondary)]">
+                        <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] flex items-center justify-center shrink-0 text-[var(--text-secondary)]">
                           {item.uploaded?.kind === 'video' ? (
                             <Film className="h-4 w-4" />
                           ) : item.uploaded?.kind === 'image' ? (
@@ -1465,27 +1465,27 @@ export function ChatView({
                       )}
 
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11.5px] font-medium text-[var(--text-primary)] truncate">
+                        <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {item.fileName}
                         </div>
                         {item.status === 'uploading' ? (
-                          <div className="mt-1 space-y-0.5">
+                          <div className="mt-1 space-y-1">
                             <div className="h-1 w-full rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] overflow-hidden">
                               <div
                                 className="h-full bg-[var(--primary)]"
                                 style={{ width: `${item.progress}%` }}
                               />
                             </div>
-                            <div className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
+                            <div className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                               上传中 {item.progress}%
                             </div>
                           </div>
                         ) : item.status === 'error' ? (
-                          <div className="text-[10px] text-[var(--danger)] truncate">
+                          <div className="text-sm text-[var(--text-secondary)] truncate">
                             {item.error || '上传失败'}
                           </div>
                         ) : (
-                          <div className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums">
+                          <div className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                             {formatFileSize(item.sizeBytes)}
                           </div>
                         )}
@@ -1522,7 +1522,7 @@ export function ChatView({
                 <p
                   role="status"
                   data-composer-paused-notice="true"
-                  className="px-3.5 md:px-4 pt-2.5 md:pt-3 pb-0.5 text-xs text-[var(--text-secondary)]"
+                  className="px-4 pt-3 pb-1 text-sm text-[var(--text-secondary)]"
                 >
                   {pausedNotice}
                 </p>
@@ -1555,12 +1555,12 @@ export function ChatView({
                       ? `和${petName}聊聊…`
                       : sessionIdentity.composerPlaceholder
                 }
-                className="w-full resize-none bg-transparent px-3.5 md:px-4 pt-2.5 md:pt-3.5 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-relaxed min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full resize-none bg-transparent px-4 pt-3 md:pt-4 pb-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none leading-[var(--leading-copy)] min-h-[38px] md:min-h-[60px] max-h-[136px] overflow-y-auto disabled:opacity-60 disabled:cursor-not-allowed"
               />
 
-              <div className="composer-actions px-2.5 md:px-3.5 pb-2 md:pb-3 pt-0.5 md:pt-1 flex flex-wrap items-center gap-1.5">
+              <div className="composer-actions px-3 md:px-4 pb-2 md:pb-3 pt-1 flex flex-wrap items-center gap-2">
                 {!petName && <PersonaComposerSwitch currentMode={currentMode} onSwitch={handleSwitchMode} />}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     disabled={
@@ -1581,7 +1581,7 @@ export function ChatView({
                       onClick={insertShellPrefix}
                       aria-label="/shell 命令"
                       title="/shell 命令"
-                      className="composer-shell btn-secondary ops-chat-pill h-9 md:h-7 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="composer-shell btn-secondary ops-chat-pill h-9 md:h-7 px-3 text-sm font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Terminal className="h-3 w-3 text-[var(--text-muted)]" />
                       <span>/shell</span>
@@ -1590,12 +1590,12 @@ export function ChatView({
                   )}
                 </div>
 
-                <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                <div className="ml-auto flex items-center gap-2 shrink-0">
                   {runningTask && (
                     <button
                       type="button"
                       onClick={() => void handleAbort(runningTask.id)}
-                      className="composer-stop md:hidden btn-danger-outline ops-chat-pill h-9 px-2.5 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="composer-stop md:hidden btn-secondary ops-chat-pill h-9 px-3 text-sm inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Square className="h-2.5 w-2.5 fill-current" />
                       中止
@@ -1619,7 +1619,7 @@ export function ChatView({
                       data-loading={sending || isUploadingAttachments ? 'true' : undefined}
                       data-send-bounce={sendFeedbackActive ? 'true' : undefined}
                       aria-label="发送"
-                      className={`btn-primary ops-chat-pill h-10 md:h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                      className={`btn-primary ops-chat-pill h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer shrink-0 ${
                         sendFeedbackActive ? 'send-btn-bounce' : ''
                       }`}
                     >

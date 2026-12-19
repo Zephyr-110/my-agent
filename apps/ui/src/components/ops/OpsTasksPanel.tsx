@@ -56,11 +56,11 @@ function CopyableTaskId({ id }: { id: string }) {
       onClick={() => void handleCopy()}
       title={copied ? '已复制' : `点击复制完整 ID：${id}`}
       aria-label={copied ? `已复制 ${id}` : `复制任务 ID ${id}`}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border)] font-mono text-[11px] leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums cursor-pointer transition-colors shrink-0"
+      className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] hover:bg-[var(--bg-surface-hover)] font-mono text-sm leading-tight text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums cursor-pointer transition-colors shrink-0"
     >
       <span>{copied ? '已复制' : formatShortTaskId(id)}</span>
       {copied ? (
-        <Check className="h-3 w-3 text-[var(--success)] shrink-0" strokeWidth={2.25} />
+        <Check className="h-3 w-3 text-[var(--text-secondary)] shrink-0" strokeWidth={2.25} />
       ) : (
         <Copy className="h-2.5 w-2.5 text-[var(--text-muted)] shrink-0" />
       )}
@@ -193,10 +193,10 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
       className="muse-card px-4 py-3 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <Layers className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-          <span className="text-xs font-semibold text-[var(--text-primary)]">后台任务活动</span>
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="text-sm font-medium text-[var(--text-primary)]">后台任务活动</span>
+          <span className="text-xs text-[var(--text-muted)]">
             子任务、定时与主对话近期执行记录
           </span>
         </div>
@@ -208,7 +208,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
               disabled={loading}
               data-ops-tasks-refresh="true"
               onClick={() => void loadTasks()}
-              className="btn-secondary h-10 md:h-8 px-2.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+              className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>刷新</span>
@@ -219,7 +219,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
             aria-expanded={open}
             data-ops-tasks-toggle="true"
             onClick={handleToggle}
-            className="btn-secondary h-10 md:h-8 px-3 text-xs inline-flex items-center gap-1 cursor-pointer"
+            className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
           >
             <span>{open ? '收起活动' : '展开查看'}</span>
             {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -228,11 +228,11 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
       </div>
 
       {open && (
-        <div className="border-t border-[var(--border)] pt-3 space-y-2.5 text-xs">
+        <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
           {abortError && (
             <div
               role="alert"
-              className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-[var(--danger)]"
+              className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-[var(--text-secondary)]"
             >
               中止失败：{abortError}
             </div>
@@ -247,14 +247,14 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
             <div
               role="alert"
               data-ops-tasks-error="true"
-              className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[var(--danger)]"
+              className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-3 flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]"
             >
               <span>后台任务加载失败：{error}</span>
               <button
                 type="button"
                 disabled={loading}
                 onClick={() => void loadTasks()}
-                className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                className="btn-secondary h-7 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
                 <span>重试</span>
@@ -265,7 +265,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
               暂无近期后台任务
             </p>
           ) : (
-            <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-control)] bg-[var(--bg-soft)] overflow-hidden">
+            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-control)] bg-[var(--bg-soft)] overflow-hidden">
               {tasks.map((task) => {
                 const statusMeta = describeTaskStatus(task.status);
                 const tokens = formatTaskTokens(task.prompt_tokens, task.completion_tokens);
@@ -279,30 +279,30 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                     key={task.id}
                     data-ops-task-row={task.id}
                     data-ops-task-status={task.status}
-                    className="px-3 py-2.5 space-y-1.5"
+                    className="px-3 py-3 space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <CopyableTaskId id={task.id} />
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] font-mono text-[10.5px] text-[var(--text-secondary)]">
+                        <span className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] font-mono text-xs text-[var(--text-secondary)]">
                           {formatTaskModeLabel(task.mode)}
                         </span>
                         {task.parent_task_id && (
                           <span
                             title={`父任务：${task.parent_task_id}`}
-                            className="px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[10.5px] text-[var(--text-secondary)]"
+                            className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)]"
                           >
                             子任务
                           </span>
                         )}
                         <span
-                          className={`px-1.5 py-0.5 rounded-[var(--radius-pill)] text-[10.5px] font-medium ${statusMeta.toneClass}`}
+                          className={`px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${statusMeta.toneClass}`}
                         >
                           {statusMeta.label}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                      <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
                         <span title="步数 / 上限">
                           步数 {task.step_count}/{task.max_steps}
                         </span>
@@ -314,7 +314,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                             disabled={isAborting}
                             data-ops-task-abort={task.id}
                             onClick={() => void handleAbort(task.id)}
-                            className="btn-danger-outline h-7 px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            className="btn-secondary h-7 px-2 text-sm inline-flex items-center gap-1 cursor-pointer"
                           >
                             {isAborting ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -327,14 +327,14 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <p
                         title={summaryText}
                         className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
                       >
                         {summaryText}
                       </p>
-                      <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      <span className="shrink-0 font-mono text-xs text-[var(--text-muted)] tabular-nums">
                         {formatDateTime24(task.created_at)}
                       </span>
                     </div>

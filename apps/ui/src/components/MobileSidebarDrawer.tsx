@@ -120,24 +120,23 @@ export function MobileSidebarDrawer({
       >
         {/* Header: Brand (Icon + Coco) + Close */}
         <div
-          data-ops-gold-divider="sidebar-brand"
-          className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0"
+          className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[var(--border)] shrink-0"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <PetAvatar persona={activeTheme} variant="badge" size="sm" state={avatarState} />
             <div className="min-w-0">
-              <div data-ops-display-spot="brand" className="flex items-baseline gap-1.5">
+              <div data-ops-display-spot="brand" className="flex items-baseline gap-2">
                 <span
                   data-persona-brand-name="mobile"
-                  className="pet-display-title ops-display-brand text-[15px] font-bold text-[var(--text-primary)] leading-tight"
+                  className="pet-display-title ops-display-brand text-sm font-bold text-[var(--text-primary)] leading-tight"
                 >
                   Coco
                 </span>
-                <span className="ops-display-kicker text-[11px] font-mono text-[var(--text-muted)]">
+                <span className="ops-display-kicker text-xs text-[var(--text-muted)]">
                   {activePersona.name}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2 mt-0.5 text-sm text-[var(--text-secondary)]">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     connected ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]'
@@ -159,8 +158,8 @@ export function MobileSidebarDrawer({
         </div>
 
         {/* Section 1: Foreground Entry (家); Console entry (后台) lives in bottom corner */}
-        <nav aria-label="主导航" className="px-3 pt-3 pb-2.5 border-b border-[var(--border)] shrink-0">
-          <div className={`grid ${navItems.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+        <nav aria-label="主导航" className="px-3 pt-3 pb-3 border-b border-[var(--border)] shrink-0">
+          <div className={`grid ${navItems.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.key;
@@ -174,9 +173,9 @@ export function MobileSidebarDrawer({
                     onNavigateTab(item.key);
                     onClose();
                   }}
-                  className={`btn-tactile relative min-h-[42px] px-3 rounded-[var(--radius-card)] flex items-center justify-between gap-1.5 text-[13px] cursor-pointer ${
+                  className={`btn-tactile relative min-h-[42px] px-3 rounded-[var(--radius-card)] flex items-center justify-between gap-2 text-sm cursor-pointer ${
                     active
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-[var(--shadow-soft)]'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-[var(--shadow-soft)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] border border-transparent'
                   }`}
                 >
@@ -200,9 +199,9 @@ export function MobileSidebarDrawer({
               onOpenMemoryProse();
               onClose();
             }}
-            className={`btn-tactile mt-1.5 w-full min-h-[36px] px-3 rounded-[var(--radius-control)] flex items-center gap-2 text-xs cursor-pointer border ${
+            className={`btn-tactile mt-1.5 w-full min-h-[36px] px-3 rounded-[var(--radius-control)] flex items-center gap-2 text-sm cursor-pointer border ${
               activeTab === 'memory'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border-[var(--border-strong)]'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium border-[var(--border-strong)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -212,9 +211,9 @@ export function MobileSidebarDrawer({
         </nav>
 
         {/* Section 2: Explicit Persona Switch (酷酷 / 抠抠) — true sliding indicator */}
-        <div className="px-3 py-2.5 border-b border-[var(--border)] shrink-0 space-y-1.5">
-          <div className="text-[11px] font-medium text-[var(--text-muted)] px-1">和谁说话</div>
-          <div className="relative grid grid-cols-2 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] border border-[var(--border)] p-1 gap-1">
+        <div className="px-3 py-3 border-b border-[var(--border)] shrink-0 space-y-2">
+          <div className="text-sm font-medium text-[var(--text-muted)] px-1">和谁说话</div>
+          <div className="relative grid grid-cols-2 rounded-[var(--radius-pill)] bg-[var(--bg-soft)] p-1 gap-1">
             <span
               aria-hidden="true"
               data-tab-slider="true"
@@ -244,9 +243,9 @@ export function MobileSidebarDrawer({
                     onSwitchMode(key);
                     onClose();
                   }}
-                  className={`btn-tactile relative z-10 min-h-[40px] rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-1.5 text-xs cursor-pointer bg-transparent ${
+                  className={`btn-tactile relative z-10 min-h-[40px] rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-2 text-sm cursor-pointer bg-transparent ${
                     active
-                      ? 'text-[var(--text-active-pill)] font-semibold'
+                      ? 'text-[var(--text-active-pill)] font-medium'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
                   }`}
                 >
@@ -260,10 +259,10 @@ export function MobileSidebarDrawer({
 
         {/* Section 3: Persona Session List (unified structure for both Kuku & Koukou) */}
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="px-3.5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
+          <div className="px-4 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-medium text-[var(--text-primary)]">
               {chatMode === 'pet' ? '抠抠会话' : '酷酷会话'}
-              <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[var(--text-muted)] tabular-nums">
+              <span className="ml-1.5 font-mono text-xs font-normal text-[var(--text-muted)] tabular-nums">
                 {loadingSessions ? '…' : visibleSessions.length}
               </span>
             </span>
@@ -273,7 +272,7 @@ export function MobileSidebarDrawer({
                 onCreateSession(chatMode);
                 onClose();
               }}
-              className="btn-secondary h-8 px-2.5 text-[11px] inline-flex items-center gap-0.5 cursor-pointer"
+              className="btn-secondary h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
               style={{ minHeight: '32px' }}
             >
               <Plus className="h-3 w-3" />
@@ -287,10 +286,10 @@ export function MobileSidebarDrawer({
               data-mobile-solid-list="true"
               data-scroll-fade={sessionFade}
               data-session-drawer-mode={chatMode}
-              className="mobile-drawer-list h-full overflow-y-auto p-2.5 space-y-1"
+              className="mobile-drawer-list h-full overflow-y-auto p-3 space-y-1"
             >
               {visibleSessions.length === 0 && !loadingSessions ? (
-                <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                <div className="px-2 py-4 text-center text-sm text-[var(--text-muted)]">
                   暂无{chatMode === 'pet' ? '抠抠' : '酷酷'}会话，点击上方新建
                 </div>
               ) : (
@@ -318,13 +317,13 @@ export function MobileSidebarDrawer({
                         staggerIdx !== undefined ? 'list-item-stagger' : ''
                       } ${
                         active
-                          ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-semibold'
+                          ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-medium'
                           : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs truncate">{s.title}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                        <span className="text-sm truncate">{s.title}</span>
+                        <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                           {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
                         </span>
                       </div>
@@ -346,9 +345,9 @@ export function MobileSidebarDrawer({
               onOpenConsole();
               onClose();
             }}
-            className={`btn-tactile flex-1 min-h-[40px] flex items-center gap-2 px-3 rounded-[var(--radius-control)] text-xs font-medium cursor-pointer border ${
+            className={`btn-tactile flex-1 min-h-[40px] flex items-center gap-2 px-3 rounded-[var(--radius-control)] text-sm font-medium cursor-pointer border ${
               activeTab === 'console'
-                ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] font-semibold'
+                ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] font-medium'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -368,7 +367,7 @@ export function MobileSidebarDrawer({
             }}
             aria-label="退出登录"
             title="退出登录"
-            className="btn-icon h-10 w-10 border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer shrink-0"
+            className="btn-icon h-10 w-10 bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer shrink-0"
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>

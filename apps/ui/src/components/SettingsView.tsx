@@ -98,7 +98,7 @@ function CustomBackgroundThumb({
 
   return (
     <div
-      className={`rounded-[var(--radius-card)] border p-2.5 flex flex-col gap-2 ${
+      className={`rounded-[var(--radius-card)] border p-3 flex flex-col gap-2 ${
         active
           ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
           : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
@@ -127,25 +127,25 @@ function CustomBackgroundThumb({
           style={{ backgroundColor: 'rgba(250, 246, 240, 0.48)' }}
         />
         <div className="relative z-10 h-full p-2 flex flex-col justify-between pointer-events-none">
-          <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
-          <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+          <div className="self-end h-3.5 w-16 rounded-full bg-[var(--bg-user-bubble)]" />
+          <div className="self-start h-5 w-24 rounded-[var(--radius-card)] bg-white/95 border border-[#E8DDD0] shadow-xs" />
         </div>
         {item.is_animated && (
-          <span className="absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[#241B15]/80 text-white text-[9.5px] font-mono font-semibold">
+          <span className="absolute top-1.5 left-1.5 z-20 px-2 py-1 rounded-[var(--radius-pill)] bg-[#241B15]/80 text-white text-xs font-mono font-medium">
             动图
           </span>
         )}
         {active && (
-          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#D4564A] text-white flex items-center justify-center shadow-sm">
+          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center shadow-sm">
             <Check className="h-3 w-3" />
           </span>
         )}
       </button>
 
-      <div className="flex items-center justify-between gap-1.5 min-w-0 px-0.5">
+      <div className="flex items-center justify-between gap-2 min-w-0 px-1">
         <div className="min-w-0">
-          <div className="text-xs font-bold text-[var(--text-primary)] truncate">{item.name}</div>
-          <div className="text-[10.5px] font-mono text-[var(--text-muted)] tabular-nums">
+          <div className="text-sm font-medium text-[var(--text-primary)] truncate">{item.name}</div>
+          <div className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
             {formatFileSize(item.size_bytes)}
           </div>
         </div>
@@ -155,7 +155,7 @@ function CustomBackgroundThumb({
           onClick={onDelete}
           aria-label={`删除背景 ${item.name}`}
           title="删除此背景"
-          className="btn-icon h-10 w-10 md:h-8 md:w-8 text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer shrink-0"
+          className="btn-icon h-10 w-10 md:h-8 md:w-8 text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--neutral-bg)] cursor-pointer shrink-0"
         >
           {deleting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -668,7 +668,7 @@ export function SettingsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]">
-      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
+      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-6">
         <PageHeader
           title="设置"
           description="配置大模型服务商、角色模型分工、双人格背景外观与设备登录安全"
@@ -718,7 +718,7 @@ export function SettingsView({
 
         {/* Guardrail banner when provider exists but main_ops is still unbound */}
         {!loading && !modelsFailed && hasSavedProvider && !hasMainOpsRoute && (
-          <div className="rounded-[var(--radius-card)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-4 py-3 text-xs text-[var(--warning)] flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-[var(--radius-card)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4 shrink-0" />
               模型凭证已保存，还差最后一步：去「角色路由」给主对话选好模型就能开聊
@@ -727,7 +727,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => setSection('routes')}
-                className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
+                className="btn-secondary inline-flex items-center gap-1 px-3 py-2 text-sm cursor-pointer"
               >
                 去分配模型
                 <ArrowRight className="h-3 w-3" />
@@ -738,11 +738,8 @@ export function SettingsView({
 
         {msg && (
           <div
-            className={`rounded-[var(--radius-card)] border px-4 py-2.5 text-xs font-medium ${
-              msg.tone === 'error'
-                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
-            }`}
+            role={msg.tone === 'error' ? 'alert' : 'status'}
+            className="rounded-[var(--radius-card)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-primary)]"
           >
             {msg.text}
           </div>
@@ -755,24 +752,24 @@ export function SettingsView({
           <div className="space-y-4">
             {!loading && !securityFailed && providers.length === 0 && (
               <div className="muse-card p-[var(--density-card-pad)] space-y-3">
-                <div className="text-sm font-bold text-[var(--text-primary)]">
+                <div className="text-sm font-medium text-[var(--text-primary)]">
                   首次接入大模型 · 三步完成配置
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
-                    <div className="font-bold text-[var(--text-primary)]">1. 选服务商</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-4 py-3 min-w-0">
+                    <div className="font-medium text-[var(--text-primary)]">1. 选服务商</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       点下方快捷预设，自动填好协议和地址
                     </div>
                   </div>
-                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
-                    <div className="font-bold text-[var(--text-primary)]">2. 填密钥</div>
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-4 py-3 min-w-0">
+                    <div className="font-medium text-[var(--text-primary)]">2. 填密钥</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       粘贴 API Key，服务端安全落盘
                     </div>
                   </div>
-                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3.5 py-2.5 min-w-0">
-                    <div className="font-bold text-[var(--text-primary)]">3. 测试并保存</div>
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-4 py-3 min-w-0">
+                    <div className="font-medium text-[var(--text-primary)]">3. 测试并保存</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">
                       先点测试连接确认可用，再保存
                     </div>
@@ -788,19 +785,19 @@ export function SettingsView({
                 className="lg:col-span-3 min-w-0 muse-card p-[var(--density-card-pad)] space-y-4"
               >
                 <div className="space-y-2">
-                  <div className="text-sm font-bold text-[var(--text-primary)]">
+                  <div className="text-sm font-medium text-[var(--text-primary)]">
                     添加或更新服务商
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {PROVIDER_PRESETS.map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
                         data-active-tab={provId === preset.id ? 'true' : undefined}
                         onClick={() => applyPreset(preset)}
-                        className={`btn-tactile min-h-[40px] md:min-h-[30px] px-3 py-1 rounded-[var(--radius-pill)] text-xs border cursor-pointer ${
+                        className={`btn-tactile min-h-[40px] md:min-h-[30px] px-3 py-1 rounded-[var(--radius-pill)] text-sm border cursor-pointer ${
                           provId === preset.id
-                            ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-semibold'
+                            ? 'bg-[var(--bg-active-pill)] border-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
                             : 'bg-[var(--bg-soft)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                         }`}
                       >
@@ -810,7 +807,7 @@ export function SettingsView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       服务商名字
@@ -820,7 +817,7 @@ export function SettingsView({
                       onChange={(e) => setProvId(e.target.value)}
                       placeholder="例如 deepseek 或 my_relay"
                       required
-                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     />
                   </div>
 
@@ -835,14 +832,14 @@ export function SettingsView({
                         setAutoProtocolHint(false);
                         setTestResult(null);
                       }}
-                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                      className="w-full min-w-0 h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                     >
                       <option value="openai-compatible">OpenAI 兼容协议</option>
                       <option value="anthropic">Anthropic 协议</option>
                       <option value="google">Google Gemini 协议</option>
                       <option value="openai">OpenAI 官方协议</option>
                     </select>
-                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    <p className="mt-1 text-sm text-[var(--text-muted)]">
                       {autoProtocolHint
                         ? '已自动切换为 OpenAI 兼容协议，避免第三方中转站报错'
                         : '绝大多数中转站与国产模型选「OpenAI 兼容协议」'}
@@ -858,7 +855,7 @@ export function SettingsView({
                     value={baseURL}
                     onChange={(e) => handleBaseUrlChange(e.target.value)}
                     placeholder="https://api.deepseek.com/v1"
-                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
 
@@ -874,17 +871,13 @@ export function SettingsView({
                       setTestResult(null);
                     }}
                     placeholder="sk-…"
-                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                    className="w-full h-10 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                 </div>
 
                 {testResult && (
                   <div
-                    className={`rounded-[var(--radius-control)] border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
-                      testResult.reachable
-                        ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
-                        : 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                    }`}
+                    className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)] flex items-start gap-2"
                   >
                     {testResult.reachable ? (
                       <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
@@ -895,13 +888,13 @@ export function SettingsView({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
                     disabled={testingConn}
                     data-loading={testingConn ? 'true' : undefined}
                     onClick={() => void handleTestConnection()}
-                    className="btn-secondary h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    className="btn-secondary h-10 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
                   >
                     {testingConn ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -915,7 +908,7 @@ export function SettingsView({
                     type="submit"
                     disabled={savingProvider || !provId.trim()}
                     data-loading={savingProvider ? 'true' : undefined}
-                    className="btn-primary h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    className="btn-primary h-10 px-6 text-sm inline-flex items-center gap-2 cursor-pointer"
                   >
                     {savingProvider ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -931,7 +924,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setShowAdvancedHelp((v) => !v)}
-                    className="btn-tactile btn-touch inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+                    className="btn-tactile btn-touch inline-flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
                   >
                     <span>高级说明（密钥存储与隔离机制）</span>
                     {showAdvancedHelp ? (
@@ -941,7 +934,7 @@ export function SettingsView({
                     )}
                   </button>
                   {showAdvancedHelp && (
-                    <p className="mt-2 text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-soft)] rounded-[var(--radius-control)] p-3 border border-[var(--border)]">
+                    <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-soft)] rounded-[var(--radius-control)] p-3 border border-[var(--border)]">
                       API 密钥只写入服务端受保护的 <code className="font-mono">brain.env</code> 环境变量文件，SQLite 数据库仅保存服务商标识、接口地址与环境变量名，不会落盘明文密钥，也不会被终端子进程读取。
                     </p>
                   )}
@@ -950,16 +943,16 @@ export function SettingsView({
 
               {/* Saved Providers List (2 cols) */}
               <div className="lg:col-span-2 min-w-0 muse-card p-[var(--density-card-pad)] space-y-3">
-                <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                <div className="text-sm font-medium text-[var(--text-primary)] tabular-nums">
                   已保存的服务商（{loading ? '…' : providers.length}）
                 </div>
                 {loading ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <div className="skeleton h-14 rounded-[var(--radius-control)]" />
                     <div className="skeleton h-14 rounded-[var(--radius-control)]" />
                   </div>
                 ) : providers.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-[var(--text-secondary)] leading-relaxed">
+                  <div className="py-8 text-center text-sm text-[var(--text-secondary)] leading-relaxed">
                     还没有配置模型服务商。<br />
                     在左侧选一个服务商、填好密钥并保存即可。
                   </div>
@@ -976,28 +969,22 @@ export function SettingsView({
                           setApiKey('');
                           setTestResult(null);
                         }}
-                        className="btn-tactile w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--border-strong)] px-3.5 py-3 cursor-pointer"
+                        className="btn-tactile w-full text-left rounded-[var(--radius-control)] bg-[var(--bg-soft)] hover:bg-[var(--bg-surface)] px-4 py-3 cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
-                          <span className="text-xs font-bold text-[var(--text-primary)] font-mono truncate min-w-0">
+                          <span className="text-sm font-medium text-[var(--text-primary)] truncate min-w-0">
                             {p.id}
                           </span>
-                          <span
-                            className={`text-[11px] font-medium px-2 py-0.5 rounded-[var(--radius-pill)] shrink-0 ${
-                              p.has_key
-                                ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                                : 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                            }`}
-                          >
+                          <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] shrink-0 bg-[var(--neutral-bg)] text-[var(--text-secondary)]">
                             {p.has_key ? '密钥已配置' : '缺少密钥'}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] mt-1 truncate">
+                        <div className="text-sm text-[var(--text-secondary)] mt-1 truncate">
                           {p.protocol}
                           {p.base_url ? ` · ${p.base_url}` : ''}
                         </div>
                         {p.masked_api_key && (
-                          <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5">
+                          <div className="text-sm font-mono text-[var(--text-muted)] mt-0.5">
                             {p.masked_api_key}
                           </div>
                         )}
@@ -1014,7 +1001,7 @@ export function SettingsView({
         {section === 'routes' && !modelsFailed && (
           <div className="space-y-4">
             <div className="muse-card p-[var(--density-card-pad)] flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-[var(--text-secondary)]">
+              <div className="text-sm text-[var(--text-secondary)]">
                 为不同场景分配模型（至少配置「主对话与运维排障」即可开始聊天，其余未配角色会自动复用主对话模型）
               </div>
               <button
@@ -1022,7 +1009,7 @@ export function SettingsView({
                 disabled={savingRoutes || configuredDraftCount === 0}
                 data-loading={savingRoutes ? 'true' : undefined}
                 onClick={() => void handleSaveAllRoutes()}
-                className="btn-primary h-10 md:h-9 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="btn-primary h-10 md:h-9 px-6 text-sm inline-flex items-center gap-2 cursor-pointer shrink-0"
               >
                 {savingRoutes ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1040,33 +1027,33 @@ export function SettingsView({
                   setRouteDrafts((prev) => ({ ...prev, [role]: { ...prev[role], ...patch } }));
 
                 return (
-                  <div key={role} className="muse-card p-[var(--density-card-pad)] space-y-3.5 min-w-0">
+                  <div key={role} className="muse-card p-[var(--density-card-pad)] space-y-4 min-w-0">
                     <div className="flex items-start gap-3">
-                      <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] text-[var(--primary)] flex items-center justify-center shrink-0">
+                      <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-soft)] text-[var(--primary)] flex items-center justify-center shrink-0">
                         <Icon className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-baseline gap-2">
-                          <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                          <h3 className="text-sm font-bold text-[var(--text-primary)]">
                             {title}
                           </h3>
-                          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                          <span className="text-xs font-mono text-[var(--text-muted)]">
                             {role}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">{desc}</p>
+                        <p className="text-sm text-[var(--text-secondary)] mt-0.5">{desc}</p>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-3">
                       <div className="min-w-0">
-                        <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                        <label className="block text-xs text-[var(--text-secondary)] mb-1">
                           主服务商
                         </label>
                         <select
                           value={d.providerId}
                           onChange={(e) => update({ providerId: e.target.value })}
-                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         >
                           <option value="">请选择服务商</option>
                           {providers.map((p) => (
@@ -1077,23 +1064,23 @@ export function SettingsView({
                         </select>
                       </div>
                       <div className="min-w-0">
-                        <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                        <label className="block text-xs text-[var(--text-secondary)] mb-1">
                           模型名称
                         </label>
                         <input
                           value={d.modelId}
                           onChange={(e) => update({ modelId: e.target.value })}
                           placeholder="如 deepseek-chat"
-                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                          className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-3">
                       <select
                         value={d.fallbackProviderId}
                         onChange={(e) => update({ fallbackProviderId: e.target.value })}
-                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-sm text-[var(--text-secondary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       >
                         <option value="">备用服务商（可选）</option>
                         {providers.map((p) => (
@@ -1106,20 +1093,20 @@ export function SettingsView({
                         value={d.fallbackModelId}
                         onChange={(e) => update({ fallbackModelId: e.target.value })}
                         placeholder="备用模型（可选）"
-                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                        className="w-full min-w-0 h-10 md:h-9 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-3 text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="flex items-center gap-2 min-w-0">
-                        <label className="text-[11px] text-[var(--text-secondary)] shrink-0">
+                        <label className="text-xs text-[var(--text-secondary)] shrink-0">
                           视觉能力
                         </label>
                         <select
                           value={d.visionMode}
                           onChange={(e) => update({ visionMode: e.target.value as VisionMode })}
                           aria-label={`${title} 视觉能力覆盖`}
-                          className="h-9 md:h-8 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                          className="h-9 md:h-8 rounded-[var(--radius-control)] bg-[var(--bg-input)] border border-[var(--border)] px-2 text-sm text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                         >
                           <option value="auto">自动识别</option>
                           <option value="supported">支持看图</option>
@@ -1127,7 +1114,7 @@ export function SettingsView({
                         </select>
                       </div>
 
-                      <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={d.promptCache}
@@ -1156,21 +1143,21 @@ export function SettingsView({
             <div className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <div className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
                     <Palette className="h-4 w-4 text-[var(--primary)]" />
                     宠物面内容区背景
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  <p className="text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
                     宠物模式下全站背景生效（覆盖对话、宠物、审批、记忆与设置页），刷新后自动记住，与下方运维背景互不干扰。
                   </p>
                 </div>
-                <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                <span className="text-xs px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                   当前：{selectedBgLabel}
                 </span>
               </div>
 
               {!isPetTheme && (
-                <div className="rounded-[var(--radius-control)] bg-[var(--primary-soft)] border border-[var(--primary-border)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+                <div className="rounded-[var(--radius-control)] bg-[var(--primary-soft)] border border-[var(--primary-border)] px-4 py-3 text-sm text-[var(--text-primary)]">
                   当前正处于运维深色面；背景已保存，切回宠物面对话页或「宠物」页后立即呈现。下方可直接实时预览效果。
                 </div>
               )}
@@ -1185,7 +1172,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => onPetBgChange?.(bg.id)}
                       aria-pressed={active}
-                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-2.5 cursor-pointer flex flex-col gap-2 ${
+                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-3 cursor-pointer flex flex-col gap-2 ${
                         active
                           ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
@@ -1199,21 +1186,21 @@ export function SettingsView({
                           <div className="pet-bg-scrim absolute inset-0 pointer-events-none" />
                         )}
                         <div className="relative z-10 h-full p-2 flex flex-col justify-between">
-                          <div className="self-end h-3.5 w-16 rounded-full bg-[#FBEAE7] border border-[#F1CCC6]" />
-                          <div className="self-start h-5 w-24 rounded-xl bg-white/95 border border-[#E8DDD0] shadow-xs" />
+                          <div className="self-end h-3.5 w-16 rounded-full bg-[var(--bg-user-bubble)]" />
+                          <div className="self-start h-5 w-24 rounded-[var(--radius-card)] bg-white/95 border border-[#E8DDD0] shadow-xs" />
                         </div>
                         {active && (
-                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[#D4564A] text-white flex items-center justify-center shadow-sm">
+                          <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center shadow-sm">
                             <Check className="h-3 w-3" />
                           </span>
                         )}
                       </div>
 
-                      <div className="min-w-0 px-0.5">
-                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      <div className="min-w-0 px-1">
+                        <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {bg.name}
                         </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                        <div className="text-sm text-[var(--text-secondary)] truncate mt-0.5">
                           {bg.description}
                         </div>
                       </div>
@@ -1226,10 +1213,10 @@ export function SettingsView({
               <div className="space-y-3 pt-2 border-t border-[var(--border)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--text-primary)] tabular-nums">
+                    <div className="text-xs font-medium text-[var(--text-primary)] tabular-nums">
                       自定义背景画廊（{customBgs.length} / {UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS}）
                     </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                       支持 jpg / png / webp / gif / apng（单张 ≤ 8MB，多端自动同步；切后台或切运维面自动冻结动图省电）
                     </p>
                   </div>
@@ -1251,7 +1238,7 @@ export function SettingsView({
                     disabled={uploadingBg || customBgs.length >= UI_UPLOAD_MAX_CUSTOM_BACKGROUNDS}
                     data-loading={uploadingBg ? 'true' : undefined}
                     onClick={() => bgFileInputRef.current?.click()}
-                    className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer shrink-0"
                   >
                     {uploadingBg ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1263,7 +1250,7 @@ export function SettingsView({
                 </div>
 
                 {bgError && (
-                  <div className="rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2 text-xs text-[var(--danger)]">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-4 py-2 text-sm text-[var(--text-secondary)]">
                     {bgError}
                   </div>
                 )}
@@ -1285,15 +1272,15 @@ export function SettingsView({
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-dashed border-[var(--border-strong)] px-4 py-5 text-center text-xs text-[var(--text-secondary)]">
+                  <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-dashed border-[var(--border-strong)] px-4 py-6 text-center text-sm text-[var(--text-secondary)]">
                     还没有上传自定义背景，点击右上角「上传背景图」即可添加静态照片或 GIF/WebP 动图。
                   </div>
                 )}
               </div>
 
               {/* Instant Live Readability Preview Strip (reuses unified <PetBackgroundLayer />) */}
-              <div className="space-y-1.5 pt-1">
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">
+              <div className="space-y-2 pt-1">
+                <div className="text-sm font-medium text-[var(--text-secondary)]">
                   实时气泡对比度预览（宠物面）
                 </div>
                 <div className="relative rounded-[var(--radius-card)] border border-[#E8DDD0] overflow-hidden p-4 bg-[#faf6f0]">
@@ -1304,14 +1291,14 @@ export function SettingsView({
                     isActiveSurface={isActive && section === 'appearance'}
                     onMissingBackground={onMissingPetBg}
                   />
-                  <div className="relative z-10 space-y-2.5 max-w-md mx-auto">
+                  <div className="relative z-10 space-y-3 max-w-md mx-auto">
                     <div className="flex justify-end">
-                      <div className="rounded-3xl rounded-br-lg bg-[#FBEAE7] border border-[#F1CCC6] px-3.5 py-2 text-xs text-[#241B15]">
+                      <div className="rounded-[var(--radius-card)] rounded-br-[var(--radius-control)] bg-[var(--bg-user-bubble)] px-4 py-2 text-sm text-[#241B15]">
                         抠抠，陪我聊聊今天做的新功能。
                       </div>
                     </div>
                     <div className="flex justify-start">
-                      <div className="rounded-3xl rounded-tl-lg bg-white border border-[#E8DDD0] shadow-xs px-3.5 py-2 text-xs text-[#241B15]">
+                      <div className="rounded-[var(--radius-card)] rounded-tl-[var(--radius-control)] bg-white border border-[#E8DDD0] shadow-xs px-4 py-2 text-sm text-[#241B15]">
                         收到！先看一眼公开记忆红线，马上给你安排得明明白白 ✨
                       </div>
                     </div>
@@ -1325,19 +1312,19 @@ export function SettingsView({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <span className="text-sm font-medium text-[var(--text-primary)] inline-flex items-center gap-2">
                       <Cpu className="h-4 w-4 text-[var(--primary)]" />
                       运维背景
                     </span>
-                    <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
+                    <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)]">
                       运维归属
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
+                  <p className="text-sm text-[var(--text-secondary)] mt-1.5 leading-relaxed">
                     运维模式下全站统一生效。选择「小窝」或「纯黑」时跟随真实对话状态播放酷酷动画；选择「关闭」则回退纯黑静止画布。等待审批与出错仍归顶栏头像提示。
                   </p>
                 </div>
-                <span className="text-[11px] font-mono px-2.5 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
+                <span className="text-xs px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
                   当前：{selectedOpsBgLabel}
                 </span>
               </div>
@@ -1356,7 +1343,7 @@ export function SettingsView({
                       role="radio"
                       aria-checked={active}
                       onClick={() => onOpsBgModeChange?.(opt.id)}
-                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-2.5 cursor-pointer flex flex-col gap-2 ${
+                      className={`btn-tactile text-left rounded-[var(--radius-card)] border p-3 cursor-pointer flex flex-col gap-2 ${
                         active
                           ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25 bg-[var(--bg-card)]'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--bg-soft)]'
@@ -1393,8 +1380,8 @@ export function SettingsView({
                           />
                         )}
                         <div className="relative z-10 h-full p-2 flex flex-col justify-between pointer-events-none">
-                          <div className="self-end h-3 w-14 rounded-full bg-[var(--bg-user-bubble)]/90 border border-[var(--border-user-bubble)]" />
-                          <div className="self-start h-4 w-20 rounded-md bg-[var(--bg-card)]/90 border border-[var(--border)]" />
+                          <div className="self-end h-3 w-14 rounded-full bg-[var(--bg-user-bubble)]/90" />
+                          <div className="self-start h-4 w-20 rounded-[var(--radius-control)] bg-[var(--bg-card)]/90 border border-[var(--border)]" />
                         </div>
                         {active && (
                           <span className="absolute top-1.5 right-1.5 z-20 h-5 w-5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center shadow-sm">
@@ -1403,11 +1390,11 @@ export function SettingsView({
                         )}
                       </div>
 
-                      <div className="min-w-0 px-0.5">
-                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      <div className="min-w-0 px-1">
+                        <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {opt.name}
                         </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] leading-snug mt-0.5">
+                        <div className="text-sm text-[var(--text-secondary)] leading-snug mt-0.5">
                           {opt.description}
                         </div>
                       </div>
@@ -1416,7 +1403,7 @@ export function SettingsView({
                 })}
               </div>
 
-              <div className="text-[11px] text-[var(--text-muted)] border-t border-[var(--border)] pt-2.5">
+              <div className="text-sm text-[var(--text-muted)] border-t border-[var(--border)] pt-3">
                 本机偏好自动保存；页面不可见时自动暂停解码，系统开启「减弱动态效果」时自动冻结为静态首帧。
               </div>
             </div>
@@ -1427,14 +1414,14 @@ export function SettingsView({
         {section === 'security' && (
           <div className="space-y-4">
             {platform.isNative && <CheckForUpdates />}
-            {platform.allowsPasskeys && <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
+            {platform.allowsPasskeys && <div className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <div className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
                     <Fingerprint className="h-4 w-4 text-[var(--primary)]" />
                     Passkey 免密登录
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                     绑定 TouchID、Windows Hello 或手机指纹/面容，下次无需输入主口令
                   </p>
                 </div>
@@ -1443,13 +1430,13 @@ export function SettingsView({
                     value={passkeyLabel}
                     onChange={(e) => setPasskeyLabel(e.target.value)}
                     placeholder="设备名称"
-                    className="h-10 md:h-9 flex-1 sm:flex-initial sm:w-36 min-w-0 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-3.5 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
+                    className="h-10 md:h-9 flex-1 sm:flex-initial sm:w-36 min-w-0 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border-strong)] px-4 text-xs text-[var(--text-primary)] focus:outline-none focus:bg-[var(--bg-input-focus)] focus:border-[var(--primary)]"
                   />
                   <button
                     type="button"
                     disabled={!isPasskeySupported()}
                     onClick={() => void handleEnrollPasskey()}
-                    className="btn-primary h-10 md:h-9 px-4 text-xs cursor-pointer shrink-0"
+                    className="btn-primary h-10 md:h-9 px-4 text-sm cursor-pointer shrink-0"
                   >
                     添加 Passkey
                   </button>
@@ -1457,16 +1444,16 @@ export function SettingsView({
               </div>
 
               {passkeys.length > 0 && (
-                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] divide-y divide-[var(--border)]">
                   {passkeys.map((pk) => {
                     const confirming = confirmPasskeyId === pk.credential_id;
                     return (
                       <div
                         key={pk.credential_id}
-                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm"
                       >
                         <div>
-                          <span className="font-semibold text-[var(--text-primary)]">
+                          <span className="font-medium text-[var(--text-primary)]">
                             {pk.label}
                           </span>
                           <span className="ml-2 text-[var(--text-secondary)] tabular-nums">
@@ -1475,18 +1462,18 @@ export function SettingsView({
                         </div>
 
                         {confirming ? (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => void handleDeletePasskey(pk.credential_id)}
-                              className="btn-danger h-10 md:h-7 px-3 text-[11px] cursor-pointer"
+                              className="btn-secondary h-10 md:h-7 px-3 text-sm cursor-pointer"
                             >
                               确认吊销
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmPasskeyId(null)}
-                              className="btn-secondary h-10 md:h-7 px-2.5 text-[11px] cursor-pointer"
+                              className="btn-secondary h-10 md:h-7 px-3 text-sm cursor-pointer"
                             >
                               取消
                             </button>
@@ -1495,7 +1482,7 @@ export function SettingsView({
                           <button
                             type="button"
                             onClick={() => setConfirmPasskeyId(pk.credential_id)}
-                            className="btn-danger-outline h-10 md:h-7 px-3 text-[11px] cursor-pointer"
+                            className="btn-secondary h-10 md:h-7 px-3 text-sm cursor-pointer"
                           >
                             吊销凭据
                           </button>
@@ -1507,19 +1494,19 @@ export function SettingsView({
               )}
             </div>}
 
-            {!securityFailed && <div className="muse-card p-[var(--density-card-pad)] space-y-3.5">
+            {!securityFailed && <div className="muse-card p-[var(--density-card-pad)] space-y-4">
               <div>
-                <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5 tabular-nums">
-                  <Laptop className="h-4 w-4 text-[var(--success)]" />
+                <div className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2 tabular-nums">
+                  <Laptop className="h-4 w-4 text-[var(--text-secondary)]" />
                   已登录设备（{loading ? '…' : authSessions.length}）
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                   每台设备显示最近活跃的登录，退出设备会结束它的全部会话
                 </p>
               </div>
 
               {authSessions.length > 0 && (
-                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                <div className="rounded-[var(--radius-card)] bg-[var(--bg-soft)] divide-y divide-[var(--border)]">
                   {authSessions.map((s) => {
                     const parsed = parseDeviceLabel(s.label);
                     const DeviceIcon = parsed.isMobile ? Smartphone : Laptop;
@@ -1527,35 +1514,35 @@ export function SettingsView({
                     const confirming = confirmRevokeId === s.id;
 
                     return (
-                      <div key={s.id} className="px-4 py-3.5 space-y-2">
+                      <div key={s.id} className="px-4 py-4 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
-                            <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 mt-0.5">
+                            <span className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 mt-0.5">
                               <DeviceIcon className="h-4 w-4" />
                             </span>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-bold text-[var(--text-primary)]">
+                                <span className="text-sm font-medium text-[var(--text-primary)]">
                                   {parsed.title}
                                 </span>
                                 {s.is_current && (
-                                  <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--success-soft)] text-[var(--success)] text-[11px] font-semibold">
+                                  <span className="px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-secondary)] text-xs font-medium">
                                     当前设备
                                   </span>
                                 )}
                               </div>
                               <div
                                 data-device-meta="true"
-                                className="text-xs text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5"
+                                className="text-sm text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1"
                               >
-                                <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
                                   {[
                                     formatRelativeTime(s.last_used_at),
                                     { passkey: 'Passkey 登录', master_token: '主口令登录', password: '密码登录' }[s.auth_method],
                                   ]
                                     .filter(Boolean)
                                     .map((part, idx) => (
-                                      <span key={part} className="inline-flex items-center gap-x-1.5">
+                                      <span key={part} className="inline-flex items-center gap-x-2">
                                         {idx > 0 && <span aria-hidden="true">·</span>}
                                         <span>{part}</span>
                                       </span>
@@ -1581,18 +1568,18 @@ export function SettingsView({
 
                           <div className="shrink-0">
                             {confirming ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => void handleRevokeSession(s.id)}
-                                  className="btn-danger h-10 md:h-8 px-3.5 text-xs cursor-pointer"
+                                  className="btn-secondary h-10 md:h-8 px-4 text-sm cursor-pointer"
                                 >
                                   确认退出
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmRevokeId(null)}
-                                  className="btn-secondary h-10 md:h-8 px-3 text-xs cursor-pointer"
+                                  className="btn-secondary h-10 md:h-8 px-3 text-sm cursor-pointer"
                                 >
                                   取消
                                 </button>
@@ -1601,7 +1588,7 @@ export function SettingsView({
                               <button
                                 type="button"
                                 onClick={() => setConfirmRevokeId(s.id)}
-                                className="btn-danger-outline h-10 md:h-8 px-3.5 text-xs cursor-pointer"
+                                className="btn-secondary h-10 md:h-8 px-4 text-sm cursor-pointer"
                               >
                                 {s.is_current ? '退出本机' : '退出该设备'}
                               </button>
@@ -1610,7 +1597,7 @@ export function SettingsView({
                         </div>
 
                         {uaOpen && (
-                          <div className="ml-12 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-[11px] font-mono text-[var(--text-secondary)] break-all">
+                          <div className="ml-12 rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-3 py-2 text-sm font-mono text-[var(--text-secondary)] break-all">
                             {s.label}
                           </div>
                         )}

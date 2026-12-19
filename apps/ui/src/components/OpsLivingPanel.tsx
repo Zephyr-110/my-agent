@@ -42,7 +42,7 @@ export function OpsLivingExpandButton({ onExpand }: { onExpand: () => void }) {
       data-ops-living-toggle="expand"
       aria-label="展开右侧生活区"
       title="展开右侧生活区（恢复左右分栏）"
-      className="hidden lg:inline-flex btn-tactile h-8 px-3 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+      className="hidden lg:inline-flex btn-tactile h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-sm font-medium text-[var(--text-primary)] items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
     >
       <PanelRightOpen className="h-3.5 w-3.5 text-[var(--primary)] shrink-0" />
       <span>展开生活区</span>
@@ -256,7 +256,7 @@ export function OpsLivingPanel({
         data-ops-living-toggle="collapse"
         aria-label="收起右侧生活区"
         title="收起右侧生活区（舞台切为全屏背景）"
-        className="btn-tactile absolute top-3 right-3 xl:right-4 z-20 h-8 px-2.5 rounded-[var(--radius-pill)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        className="btn-tactile absolute top-3 right-3 xl:right-4 z-20 h-8 px-3 rounded-[var(--radius-pill)] border border-[var(--border)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',
           backdropFilter: 'blur(10px)',
@@ -272,7 +272,7 @@ export function OpsLivingPanel({
 
       {/* Bottom Dock: Compact High-Signal Persona Summaries */}
       <div
-        className={`relative z-10 min-w-[260px] px-4 xl:px-5 pb-3.5 pt-2 shrink-0 space-y-2 transition-[opacity,transform] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
+        className={`relative z-10 min-w-[260px] px-4 xl:px-6 pb-4 pt-2 shrink-0 space-y-2 transition-[opacity,transform] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
           collapsed ? 'opacity-0 translate-x-3' : 'opacity-100 translate-x-0'
         }`}
       >
@@ -280,10 +280,9 @@ export function OpsLivingPanel({
         <>
         <div
           data-ops-display-spot="brief-header"
-          data-ops-gold-divider="ops-brief"
-          className="flex items-center justify-between px-0.5 pb-1.5 text-[10.5px] text-[var(--text-muted)]"
+          className="flex items-center justify-between px-1 pb-2 text-sm text-[var(--text-muted)]"
         >
-          <span className="font-semibold tracking-[0.06em]">要紧事</span>
+          <span className="font-medium tracking-[0.06em]">要紧事</span>
           <span className="ops-display-kicker">OPS BRIEF</span>
         </div>
 
@@ -293,7 +292,7 @@ export function OpsLivingPanel({
           onClick={onJumpApprovals}
           data-press-surface="card"
           data-approval-card-tone={approvalSummary.tone}
-          className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
+          className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-4 py-3 flex items-center justify-between gap-3 cursor-pointer ${
             approvalSummary.tone === 'danger'
               ? 'border-[var(--danger-border)] hover:border-[var(--danger)]'
               : approvalSummary.tone === 'warning'
@@ -306,7 +305,7 @@ export function OpsLivingPanel({
             WebkitBackdropFilter: 'blur(10px)',
           }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <Inbox
               className={`h-4 w-4 shrink-0 ${
                 approvalSummary.tone === 'danger'
@@ -317,14 +316,14 @@ export function OpsLivingPanel({
               }`}
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">待审批</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-medium text-[var(--text-primary)]">待审批</span>
                 {approvalSegments.length > 0 ? (
                   approvalSegments.map((seg) => (
                     <span
                       key={seg.key}
                       data-approval-count={seg.key}
-                      className={`font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] font-bold ${
+                      className={`font-mono text-xs tabular-nums px-2 py-1 rounded-[var(--radius-pill)] font-medium ${
                         seg.tone === 'danger'
                           ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                           : 'bg-[var(--warning-soft)] text-[var(--warning)]'
@@ -334,17 +333,17 @@ export function OpsLivingPanel({
                     </span>
                   ))
                 ) : (
-                  <span className="font-mono text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-muted)]">
+                  <span className="font-mono text-xs tabular-nums px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-muted)]">
                     0
                   </span>
                 )}
               </div>
-              <div className="mt-0.5 space-y-0.5">
+              <div className="mt-0.5 space-y-1">
                 {approvalSegments.length > 0 ? (
                   approvalSegments.map((seg) => (
                     <div
                       key={seg.key}
-                      className={`text-[11px] truncate ${
+                      className={`text-sm truncate ${
                         seg.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
                       }`}
                     >
@@ -352,7 +351,7 @@ export function OpsLivingPanel({
                     </div>
                   ))
                 ) : (
-                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                  <div className="text-sm text-[var(--text-secondary)] truncate">
                     暂无待审批操作
                   </div>
                 )}
@@ -367,20 +366,16 @@ export function OpsLivingPanel({
           type="button"
           onClick={onJumpOpsHealth}
           data-press-surface="card"
-          className={`btn-tactile w-full text-left rounded-[var(--radius-card)] border px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
-            hasHealthAlert
-              ? 'border-[var(--danger-border)] hover:border-[var(--danger)]'
-              : 'border-[var(--border)] hover:border-[var(--border-strong)]'
-          }`}
+          className="btn-tactile w-full text-left rounded-[var(--radius-card)] px-4 py-3 flex items-center justify-between gap-3 cursor-pointer"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-card) 82%, transparent)',
             backdropFilter: 'blur(10px)',
             WebkitBackdropFilter: 'blur(10px)',
           }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             {hasHealthAlert ? (
-              <AlertTriangle className="h-4 w-4 text-[var(--danger)] shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-[var(--text-primary)] shrink-0" />
             ) : metrics ? (
               <CheckCircle2 className="h-4 w-4 text-[var(--success)] shrink-0" />
             ) : (
@@ -388,18 +383,14 @@ export function OpsLivingPanel({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">主机健康</span>
+                <span className="text-sm font-medium text-[var(--text-primary)]">主机健康</span>
                 <span
-                  className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded-[var(--radius-pill)] ${
-                    hasHealthAlert
-                      ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                      : 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]'
-                  }`}
+                  className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--text-secondary)]"
                 >
                   {hasHealthAlert ? '超标' : metrics ? '正常' : '…'}
                 </span>
               </div>
-              <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
+              <div className="text-xs font-mono text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
                 {metrics
                   ? hasHealthAlert
                     ? `告警：${healthAlerts.join(' · ')}`

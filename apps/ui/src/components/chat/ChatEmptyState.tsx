@@ -22,8 +22,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
   return (
     <div
       data-chat-empty-state={persona}
-      className="my-auto py-8 px-4 rounded-[var(--radius-card-lg)] flex flex-col items-center text-center"
-      style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
+      className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 text-center"
     >
       <PetAvatar
         persona={persona}
@@ -33,28 +32,28 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
         interactive={!petName}
         state={petState}
       />
-      <h2 className="pet-display-title mt-4 text-[18px] font-bold text-[var(--text-primary)]">
+      <h2 className="pet-display-title mt-4 text-xl font-bold text-[var(--text-primary)]">
         {petName ? `${petName}在等你` : identity.readyHeadline}
       </h2>
-      <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
+      <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-md">
         {petName ? '和你的猫咪打个招呼，聊聊今天发生了什么。' : isOps
           ? '可以直接聊天排障、巡检或执行运维任务，高危操作会自动送审确认。'
           : '聊聊今天发生了什么，或者一起放空一会儿。'}
       </p>
-      <div className="flex flex-wrap justify-center gap-2 mt-5">
+      <div className="flex flex-wrap justify-center gap-2 mt-6">
         {isOps ? (
           <>
             <button
               type="button"
               onClick={() => onQuickSend('帮我做一次主机健康巡检')}
-              className="btn-secondary ops-chat-pill px-4 py-2 text-xs cursor-pointer"
+              className="btn-secondary ops-chat-pill px-4 py-2 text-sm cursor-pointer"
             >
               做一次主机健康巡检
             </button>
             <button
               type="button"
               onClick={() => onQuickSend('/shell echo ok')}
-              className="btn-secondary ops-chat-pill px-4 py-2 text-xs cursor-pointer"
+              className="btn-secondary ops-chat-pill px-4 py-2 text-sm cursor-pointer"
             >
               试试本机终端
             </button>
@@ -63,7 +62,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
               onClick={() =>
                 onQuickSend('/shell echo "/etc/ssh/sshd_config" | Out-Null; echo "L3_APPROVED"')
               }
-              className="btn-secondary ops-chat-pill px-4 py-2 text-xs cursor-pointer"
+              className="btn-secondary ops-chat-pill px-4 py-2 text-sm cursor-pointer"
             >
               触发 L3 审批卡片
             </button>
@@ -72,7 +71,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
           <button
             type="button"
             onClick={() => onQuickSend('你好，今天过得怎么样？')}
-            className="btn-secondary px-4 py-2 text-xs cursor-pointer"
+            className="btn-secondary px-4 py-2 text-sm cursor-pointer"
           >
             打个招呼
           </button>

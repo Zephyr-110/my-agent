@@ -80,27 +80,27 @@ export function ChatMessageItem({
         data-msg-id={m.id}
         data-msg-persona={persona}
         data-session-kind={sessionKind ?? ''}
-        className="w-full min-w-0 flex flex-col items-start gap-1.5"
+        className="w-full min-w-0 flex flex-col items-start gap-2"
       >
         <div
           className={`w-full max-w-[96%] md:max-w-[92%] muse-card-soft border-l-4 border-l-[var(--primary)] px-4 py-3 space-y-2 ${
             isNewlyAnimated ? 'msg-assistant-enter' : ''
           }`}
         >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[var(--text-primary)]">后台分身回报</span>
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="font-medium text-[var(--text-primary)]">后台分身回报</span>
+            <span className="font-mono text-xs text-[var(--text-muted)]">
               {status} · {taskId}
             </span>
           </div>
           <SegmentedMarkdown
             content={body ?? ''}
             onNavigate={onNavigatePath}
-            className="text-[13.5px]"
+            className="text-sm"
           />
         </div>
         <div className="flex items-center gap-1 px-1">
-          <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
+          <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
           <CopyButton
             text={m.content}
             label="复制"
@@ -124,11 +124,11 @@ export function ChatMessageItem({
           />
         )}
         {m.content.trim().length > 0 && (
-          <div className="max-w-[88%] md:max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] border border-[var(--border-user-bubble)] px-4 py-2.5 text-[14px] leading-[1.65] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+          <div className="max-w-[88%] md:max-w-[85%] rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)] bg-[var(--bg-user-bubble)] px-4 py-3 text-sm leading-[var(--leading-copy)] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {m.content}
           </div>
         )}
-        <div className="ops-action-bar flex items-center gap-0.5 px-1">
+        <div className="ops-action-bar flex items-center gap-1 px-1">
           {isOps && m.content.trim().length > 0 && (
             <CopyButton
               text={m.content}
@@ -138,7 +138,7 @@ export function ChatMessageItem({
               className="ops-chat-pill"
             />
           )}
-          <span className="text-[11px] font-mono text-[var(--text-muted)] px-1 tabular-nums">
+          <span className="text-xs font-mono text-[var(--text-muted)] px-1 tabular-nums">
             {timestampLabel}
           </span>
         </div>
@@ -189,11 +189,11 @@ export function ChatMessageItem({
           <>
             <ToolCallCard tools={persistedTools} keyPrefix={m.id} />
             <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1">
-              <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
-              <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+              <span className="h-px flex-1 bg-[var(--border)]" />
+              <span className="text-xs font-medium text-[var(--text-muted)] shrink-0">
                 最终答复
               </span>
-              <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
+              <span className="h-px flex-1 bg-[var(--border)]" />
             </div>
           </>
         )}
@@ -203,8 +203,8 @@ export function ChatMessageItem({
             isNewlyAnimated ? 'msg-assistant-enter' : ''
           }`}
         >
-          <div className="flex items-center gap-2 mb-1.5 text-[11.5px] text-[var(--text-muted)]">
-            <span className="font-semibold text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 mb-2 text-xs text-[var(--text-muted)]">
+            <span className="font-medium text-[var(--text-secondary)]">
               {m.role === 'system'
                 ? '系统消息'
                 : sessionKind === 'subagent'
@@ -218,7 +218,7 @@ export function ChatMessageItem({
         </div>
 
         <div className="flex items-center gap-1 px-1">
-          <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
+          <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
           <CopyButton text={m.content} label="复制" copiedLabel="已复制" ariaLabel="复制消息原文" />
         </div>
       </div>
@@ -230,10 +230,10 @@ export function ChatMessageItem({
       data-msg-id={m.id}
       data-msg-persona={persona}
       data-session-kind={sessionKind ?? ''}
-      className="w-full min-w-0 flex flex-col items-start gap-1.5"
+      className="w-full min-w-0 flex flex-col items-start gap-2"
     >
-      <div className="flex items-center gap-1.5 px-1 text-[11.5px] leading-tight text-[var(--text-muted)]">
-        <span className="font-semibold text-[var(--text-secondary)]">{petName ?? identity.name}</span>
+      <div className="flex items-center gap-2 px-1 text-xs leading-tight text-[var(--text-muted)]">
+        <span className="font-medium text-[var(--text-secondary)]">{petName ?? identity.name}</span>
         <span>·</span>
         <span>陪伴聊天</span>
       </div>
@@ -241,12 +241,12 @@ export function ChatMessageItem({
       {persistedTools.length > 0 && (
         <>
           <ToolCallCard tools={persistedTools} keyPrefix={m.id} />
-          <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1 py-0.5">
-            <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
-            <span className="text-[10.5px] font-medium text-[var(--text-muted)] shrink-0">
+          <div className="w-full max-w-[96%] md:max-w-[92%] flex items-center gap-2 px-1 py-1">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span className="text-xs font-medium text-[var(--text-muted)] shrink-0">
               最终答复
             </span>
-            <span className="h-px flex-1 bg-[var(--deco-warm-divider)]" />
+            <span className="h-px flex-1 bg-[var(--border)]" />
           </div>
         </>
       )}
@@ -258,7 +258,7 @@ export function ChatMessageItem({
       />
 
       <div className="flex items-center gap-1 px-1">
-        <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
+        <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">{timestampLabel}</span>
         <CopyButton text={m.content} label="复制" copiedLabel="已复制" ariaLabel="复制助手回复原文" />
       </div>
     </div>

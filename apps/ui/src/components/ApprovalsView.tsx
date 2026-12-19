@@ -37,23 +37,25 @@ function getImpactDescription(item: ApprovalDto, isSocial: boolean, platformLabe
   return '将执行需要人工确认的敏感变更操作';
 }
 
-function formatStatusLabel(status: ApprovalDto['status']): { text: string; tone: string } {
+function formatStatusLabel(status: ApprovalDto['status'], isL3: boolean): { text: string; tone: string } {
   switch (status) {
     case 'PENDING':
       return {
         text: '待审批',
-        tone: 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]',
+        tone: isL3
+          ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+          : 'bg-[var(--warning-soft)] text-[var(--warning)]',
       };
     case 'APPROVED':
     case 'EDITED':
       return {
         text: status === 'EDITED' ? '改后通过' : '已通过',
-        tone: 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]',
+        tone: 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]',
       };
     case 'REJECTED':
       return {
         text: '已拒绝',
-        tone: 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]',
+        tone: 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]',
       };
     default:
       return {
@@ -176,7 +178,7 @@ export function ApprovalsView({
       data-scroll-fade={scrollFade}
       className="h-full overflow-y-auto px-4 md:px-6 py-[var(--density-page-y)]"
     >
-      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-5">
+      <div data-page-stagger-root="true" className="max-w-4xl mx-auto space-y-6">
         <PageHeader
           title="审批"
           description="高危主机命令经你确认后执行"
@@ -186,7 +188,7 @@ export function ApprovalsView({
               disabled={loading}
               data-loading={loading ? 'true' : undefined}
               onClick={() => setManualReload((n) => n + 1)}
-              className="btn-secondary h-10 md:h-9 px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               刷新
@@ -207,18 +209,14 @@ export function ApprovalsView({
         {feedback && (
           <div
             role={feedback.error ? 'alert' : 'status'}
-            className={`rounded-[var(--radius-card)] border px-4 py-2.5 text-xs font-medium ${
-              feedback.error
-                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
-            }`}
+            className="rounded-[var(--radius-card)] bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-primary)]"
           >
             {feedback.text}
           </div>
         )}
 
         {loading ? (
-          <div className="space-y-3.5" aria-label="正在加载审批列表">
+          <div className="space-y-4" aria-label="正在加载审批列表">
             <div className="muse-card p-[var(--density-card-pad)] space-y-3">
               <div className="skeleton h-5 w-48 rounded-[var(--radius-pill)]" />
               <div className="skeleton h-16 w-full rounded-[var(--radius-control)]" />
@@ -232,34 +230,33 @@ export function ApprovalsView({
           <LoadError message="没能加载审批列表，请检查网络连接。" onRetry={() => setManualReload((n) => n + 1)} />
         ) : visibleItems.length === 0 ? (
           <div
-            className="muse-card px-6 py-12 flex flex-col items-center text-center"
-            style={{ backgroundImage: 'var(--deco-warm-empty-halo)' }}
+            className="muse-card px-6 py-8 flex flex-col items-center text-center"
           >
             <PetAvatar persona={activeTheme} variant="hero" size="lg" interactive state="idle" />
             <h3 className="pet-display-title mt-4 text-base font-bold text-[var(--text-primary)]">
               {filter === 'PENDING' ? '当前没有待审批操作' : '还没有历史审批记录'}
             </h3>
-            <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] max-w-md">
+            <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-md">
               高危命令与外发文案会先停在这里，你只需点通过或拒绝，不会被后台悄悄执行。
             </p>
 
             {/* 7-day approval statistics */}
             <div className="mt-6 grid grid-cols-3 gap-3 w-full max-w-md">
-              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
-                <div className="text-[11px] text-[var(--text-secondary)]">近 7 天总计</div>
-                <div className="mt-1 text-lg font-mono font-bold text-[var(--text-primary)] tabular-nums">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-3">
+                <div className="text-sm text-[var(--text-secondary)]">近 7 天总计</div>
+                <div className="mt-1 text-xl font-mono font-medium text-[var(--text-primary)] tabular-nums">
                   {stats7d.total}
                 </div>
               </div>
-              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
-                <div className="text-[11px] text-[var(--text-secondary)]">已通过</div>
-                <div className="mt-1 text-lg font-mono font-bold text-[var(--success)] tabular-nums">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-3">
+                <div className="text-sm text-[var(--text-secondary)]">已通过</div>
+                <div className="mt-1 text-xl font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                   {stats7d.approved}
                 </div>
               </div>
-              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] border border-[var(--border)] px-3 py-3">
-                <div className="text-[11px] text-[var(--text-secondary)]">已拒绝</div>
-                <div className="mt-1 text-lg font-mono font-bold text-[var(--danger)] tabular-nums">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-3">
+                <div className="text-sm text-[var(--text-secondary)]">已拒绝</div>
+                <div className="mt-1 text-xl font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                   {stats7d.rejected}
                 </div>
               </div>
@@ -280,7 +277,7 @@ export function ApprovalsView({
               const matchedRule =
                 typeof item.payload.rule === 'string' ? item.payload.rule : null;
               const platformLabel = item.payload.platform === 'douyin' ? '抖音' : 'X (Twitter)';
-              const statusMeta = formatStatusLabel(item.status);
+              const statusMeta = formatStatusLabel(item.status, isL3);
               const impactText = getImpactDescription(item, isSocial, platformLabel);
 
               const preview =
@@ -302,34 +299,36 @@ export function ApprovalsView({
                 >
                   <div
                     data-approval-top-bar={isL3 ? 'l3' : 'l2'}
-                    className={`${isL3 ? 'h-1.5 bg-[var(--danger)]' : 'h-[2px] bg-[var(--warning)]'} w-full`}
+                    className={`${isL3 ? 'h-1 bg-[var(--danger)]' : isPending ? 'h-1 bg-[var(--warning)]' : 'h-1 bg-[var(--border)]'} w-full`}
                   />
 
                   <div className="p-[var(--density-card-pad)] space-y-4">
                     {/* First-screen priority: Risk Level + Title + Impact Scope */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="space-y-2 min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
                           {isL3 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium">
                               <ShieldAlert className="h-3.5 w-3.5" />
                               高风险（L3）
                             </span>
                           ) : (
                             <span
                               data-l2-tag="true"
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)] text-xs font-semibold"
+                              className={`inline-flex items-center gap-1 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${
+                                isPending ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]'
+                              }`}
                             >
                               <AlertTriangle className="h-3.5 w-3.5" />
                               外发确认（L2）
                             </span>
                           )}
-                          <h3 className="text-[16px] font-bold text-[var(--text-primary)] min-w-0 break-words [overflow-wrap:anywhere]">
+                          <h3 className="text-base font-bold text-[var(--text-primary)] min-w-0 break-words [overflow-wrap:anywhere]">
                             {item.title}
                           </h3>
                         </div>
-                        <p className="text-xs text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
-                          <span className="font-semibold text-[var(--text-primary)]">影响范围：</span>
+                        <p className="text-sm text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
+                          <span className="font-medium text-[var(--text-primary)]">影响范围：</span>
                           {impactText}
                           {matchedRule && (
                             <span className="ml-2 text-[var(--text-muted)] font-mono break-all">
@@ -340,7 +339,7 @@ export function ApprovalsView({
                       </div>
 
                       {(isL3 || !isPending) && (
-                        <span className={`text-xs px-2.5 py-0.5 rounded-[var(--radius-pill)] font-medium shrink-0 ${statusMeta.tone}`}>
+                        <span className={`text-xs px-3 py-1 rounded-[var(--radius-pill)] font-medium shrink-0 ${statusMeta.tone}`}>
                           {statusMeta.text}
                         </span>
                       )}
@@ -351,29 +350,29 @@ export function ApprovalsView({
                       <div
                         className={
                           isL3
-                            ? 'rounded-[var(--radius-card)] bg-[var(--bg-soft)] border border-[var(--border)] p-4 space-y-3'
-                            : 'border-t border-[var(--border)]/70 pt-3.5 space-y-3'
+                            ? 'rounded-[var(--radius-card)] bg-[var(--bg-soft)] p-4 space-y-3'
+                            : 'border-t border-[var(--border)]/70 pt-4 space-y-3'
                         }
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-3">
                             <PetAvatar variant="badge" size="sm" />
                             <div>
-                              <div className="text-xs font-bold text-[var(--text-primary)]">
+                              <div className="text-sm font-medium text-[var(--text-primary)]">
                                 抠抠 Coco · @coco_2c4g
                               </div>
-                              <div className="text-[11px] text-[var(--text-secondary)]">
+                              <div className="text-sm text-[var(--text-secondary)]">
                                 发布渠道：{platformLabel}
                               </div>
                             </div>
                           </div>
-                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+                          <span className="text-xs font-mono px-3 py-1 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] tabular-nums">
                             {(isEditing ? editText : preview).length} 字
                           </span>
                         </div>
 
                         {typeof item.payload.source_mention === 'string' && (
-                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                          <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-secondary)]">
                             <span className="text-[var(--text-muted)]">回复原评论：</span>
                             {item.payload.source_mention}
                           </div>
@@ -387,12 +386,6 @@ export function ApprovalsView({
                               comment?: string;
                               reviewer?: string;
                             };
-                            const tone =
-                              rev.status === 'OPS_APPROVED'
-                                ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
-                                : rev.status === 'OPS_REJECTED'
-                                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                                  : 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]';
                             const label =
                               rev.status === 'OPS_APPROVED'
                                 ? '运维初审通过'
@@ -400,8 +393,8 @@ export function ApprovalsView({
                                   ? '运维建议拦截'
                                   : '运维建议修改';
                             return (
-                              <div className={`rounded-[var(--radius-control)] border px-3 py-2 text-xs space-y-0.5 ${tone}`}>
-                                <div className="font-semibold">
+                              <div className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-sm text-[var(--text-secondary)] space-y-1">
+                                <div className="font-medium">
                                   {label}
                                   {rev.reviewer ? `（${rev.reviewer}）` : ''}
                                 </div>
@@ -417,10 +410,10 @@ export function ApprovalsView({
                             rows={4}
                             value={editText}
                             onChange={(e) => setEditText(e.target.value)}
-                            className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--primary)] p-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] focus:outline-none"
+                            className="w-full rounded-[var(--radius-control)] bg-[var(--bg-input-focus)] border border-[var(--primary)] p-3 text-sm leading-relaxed text-[var(--text-primary)] focus:outline-none"
                           />
                         ) : (
-                          <p className="text-[14px] leading-[1.7] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          <p className="text-sm leading-[var(--leading-copy)] text-[var(--text-primary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                             {preview}
                           </p>
                         )}
@@ -430,20 +423,17 @@ export function ApprovalsView({
                         rows={3}
                         value={editText}
                         onChange={(e) => setEditText(e.target.value)}
-                        className="w-full rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--primary)] p-3.5 font-mono text-xs text-[var(--terminal-text)] focus:outline-none"
+                        className="w-full rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--primary)] p-4 font-mono text-sm text-[var(--terminal-text)] focus:outline-none"
                       />
                     ) : (
                       <div className="rounded-[var(--radius-card)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-                        <div className="px-3.5 py-2 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full bg-[#D4564A]/80" />
-                          <span className="h-2 w-2 rounded-full bg-[#E5A93B]/80" />
-                          <span className="h-2 w-2 rounded-full bg-[#2A8556]/80" />
+                        <div className="px-4 py-2 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-2">
                           <Terminal className="h-3 w-3 ml-2 text-[var(--terminal-muted)]" />
-                          <span className="text-[11px] font-mono text-[var(--terminal-muted)]">
+                          <span className="text-xs font-mono text-[var(--terminal-muted)]">
                             即将执行的命令
                           </span>
                         </div>
-                        <pre className="p-4 text-[13px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                        <pre className="p-4 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto leading-relaxed">
                           $ {preview}
                         </pre>
                       </div>
@@ -451,7 +441,7 @@ export function ApprovalsView({
 
                     {/* Prominent Solid Green Approve / Solid Red Reject Buttons */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap tabular-nums">
+                      <div className="text-xs font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap tabular-nums">
                         <span>{formatDateTime24(item.created_at)}</span>
                         <span>·</span>
                         <CopyIdTag id={item.id} />
@@ -466,7 +456,7 @@ export function ApprovalsView({
                                 disabled={busyId === item.id}
                                 data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'approve')}
-                                className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                                className="btn-primary h-10 px-6 text-sm inline-flex items-center gap-2 shadow-sm cursor-pointer"
                               >
                                 {busyId === item.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -482,7 +472,7 @@ export function ApprovalsView({
                                 disabled={busyId === item.id}
                                 data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'reject')}
-                                className="btn-danger h-10 px-5 text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                                className="btn-secondary h-10 px-6 text-sm inline-flex items-center gap-2 shadow-sm cursor-pointer"
                               >
                                 {busyId === item.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -495,7 +485,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => startEdit(item)}
-                                className="btn-secondary h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                                className="btn-secondary h-10 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                                 {isSocial ? '改字' : '修改命令'}
@@ -508,7 +498,7 @@ export function ApprovalsView({
                                 disabled={busyId === item.id}
                                 data-loading={busyId === item.id ? 'true' : undefined}
                                 onClick={() => void handleDecide(item, 'edit_and_approve')}
-                                className="btn-approve h-10 px-5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                                className="btn-primary h-10 px-6 text-sm inline-flex items-center gap-2 cursor-pointer"
                               >
                                 {busyId === item.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -521,7 +511,7 @@ export function ApprovalsView({
                                 type="button"
                                 disabled={busyId === item.id}
                                 onClick={() => setEditingId(null)}
-                                className="btn-secondary h-10 px-4 text-xs cursor-pointer"
+                                className="btn-secondary h-10 px-4 text-sm cursor-pointer"
                               >
                                 取消
                               </button>

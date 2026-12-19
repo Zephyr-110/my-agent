@@ -48,16 +48,16 @@ export function CopyButton({
   const buttonTone =
     variant === 'terminal'
       ? copied
-        ? 'bg-transparent text-[#34D399] hover:bg-white/10'
+        ? 'bg-transparent text-[var(--terminal-text)] hover:bg-white/10'
         : 'bg-transparent text-[var(--terminal-muted)] hover:text-[var(--terminal-text)] hover:bg-white/10'
       : copied
-        ? 'bg-transparent text-[var(--success)] hover:bg-[var(--bg-hover)]'
+        ? 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
         : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]';
 
   const badgeTone =
     variant === 'terminal'
       ? 'bg-[var(--terminal-header)] text-[var(--terminal-text)] border border-[var(--terminal-border)]'
-      : 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]';
+      : 'bg-[var(--neutral-bg)] text-[var(--text-secondary)] border border-[var(--border)]';
 
   const resolvedTitle = copied ? copiedLabel : (ariaLabel ?? label);
 
@@ -67,7 +67,7 @@ export function CopyButton({
         <span
           role="status"
           aria-live="polite"
-          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-0.5 text-[10.5px] font-medium leading-tight shadow-xs ${
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-1 text-xs font-medium leading-tight shadow-xs ${
             badgeSide === 'right' ? 'left-full ml-1' : 'right-full mr-1'
           } ${badgeTone}`}
         >

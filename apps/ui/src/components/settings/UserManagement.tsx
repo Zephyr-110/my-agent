@@ -47,12 +47,12 @@ export function UserManagement() {
           <button type="button" className="btn-primary px-4 py-2 text-sm" disabled={creating} onClick={() => void createInvite()}>{creating ? '正在生成…' : '生成邀请码'}</button>
         </div>
         {invite && (
-          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-soft)] px-3 py-1">
+          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] bg-[var(--bg-soft)] px-3 py-1">
             <output aria-label="新邀请码" className="min-w-0 break-all font-mono text-sm">{invite}</output>
             <CopyButton key={invite} text={invite} ariaLabel="复制邀请码" />
           </div>
         )}
-        {inviteError && <p role="alert" className="text-sm text-[var(--warning)]">邀请码生成失败，请重试。</p>}
+        {inviteError && <p role="alert" className="text-sm text-[var(--text-secondary)]">邀请码生成失败，请重试。</p>}
       </section>
 
       <section className="muse-card space-y-3 p-[var(--density-card-pad)]" aria-labelledby="user-list-heading">
@@ -99,7 +99,7 @@ function UserQuotaRow({ user }: { user: ManagedUser }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="break-all font-medium">{user.username}</p>
-          <p className="mt-1 text-xs tabular-nums text-[var(--text-secondary)]">本月已用 {tokenNumber.format(quota.used_tokens)} token · {paused ? '已暂停' : '不限额'}</p>
+          <p className="mt-1 text-sm tabular-nums text-[var(--text-secondary)]">本月已用 {tokenNumber.format(quota.used_tokens)} token · {paused ? '已暂停' : '不限额'}</p>
         </div>
         {!owner && (
           <button type="button" disabled={saving} onClick={() => void toggleCalls()} aria-label={`${action}（${user.username}）`} className="btn-secondary px-3 py-2 text-sm">
@@ -107,7 +107,7 @@ function UserQuotaRow({ user }: { user: ManagedUser }) {
           </button>
         )}
       </div>
-      {status && <p role={status.error ? 'alert' : 'status'} className="mt-1 text-xs text-[var(--text-secondary)]">{status.message}</p>}
+      {status && <p role={status.error ? 'alert' : 'status'} className="mt-1 text-sm text-[var(--text-secondary)]">{status.message}</p>}
     </li>
   );
 }

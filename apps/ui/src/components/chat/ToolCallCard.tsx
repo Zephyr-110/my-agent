@@ -25,6 +25,9 @@ function ToneStatusIcon({ tone }: { tone: ToolCardTone }) {
   if (tone === 'l3') {
     return <ShieldAlert className="h-3.5 w-3.5 text-[var(--danger)] shrink-0" />;
   }
+  if (tone === 'error') {
+    return <AlertTriangle className="h-3.5 w-3.5 text-[var(--text-primary)] shrink-0" />;
+  }
   if (tone === 'l2') {
     return <AlertTriangle className="h-3.5 w-3.5 text-[var(--warning)] shrink-0" />;
   }
@@ -55,10 +58,11 @@ function getTonePillClass(tone: ToolCardTone): string {
       return 'bg-[var(--danger-soft)] text-[var(--danger)]';
     case 'l2':
       return 'bg-[var(--warning-soft)] text-[var(--warning)]';
+    case 'error':
     case 'running':
       return 'bg-[var(--neutral-bg)] text-[var(--text-secondary)]';
     default:
-      return 'tool-card-done-pill';
+      return 'bg-[var(--primary-soft)] text-[var(--primary)]';
   }
 }
 
@@ -74,18 +78,18 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
         aria-expanded={detailOpen}
         data-tool-step-row={step.index}
         data-tool-write={step.isWrite ? 'true' : 'false'}
-        className="w-full min-h-[34px] px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-[var(--bg-hover)]/70 cursor-pointer"
+        className="w-full min-h-[34px] px-3 py-2 flex items-center gap-2 text-left hover:bg-[var(--bg-hover)]/70 cursor-pointer"
       >
-        <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums shrink-0 w-5">
+        <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums shrink-0 w-5">
           {String(step.index).padStart(2, '0')}
         </span>
 
-        <span className="text-[11.5px] font-medium text-[var(--text-primary)] shrink-0 inline-flex items-center gap-1">
+        <span className="text-xs font-medium text-[var(--text-primary)] shrink-0 inline-flex items-center gap-1">
           {step.isWrite && (
             <span
               title="写操作"
               aria-label="写操作"
-              className="text-[11px] text-[var(--text-secondary)] leading-none"
+              className="text-sm text-[var(--text-secondary)] leading-none"
             >
               ✎
             </span>
@@ -95,7 +99,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
 
         <span
           title={step.targetPath}
-          className="font-mono text-[11px] text-[var(--text-muted)] truncate flex-1 min-w-0"
+          className="font-mono text-sm text-[var(--text-muted)] truncate flex-1 min-w-0"
         >
           {truncatePathBySegments(step.targetPath)}
         </span>
@@ -104,10 +108,10 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
           <Loader2 className="h-3 w-3 text-[var(--text-muted)] animate-spin shrink-0" />
         )}
         {step.status === 'error' && (
-          <span className="text-[10px] font-mono text-[var(--danger)] shrink-0">ERR</span>
+          <span className="text-xs text-[var(--text-secondary)] shrink-0">ERR</span>
         )}
         {step.status === 'waiting_approval' && (
-          <span className="text-[10px] font-mono text-[var(--warning)] shrink-0">待批</span>
+          <span className="text-xs text-[var(--warning)] shrink-0">待批</span>
         )}
 
         <ChevronRight
@@ -117,10 +121,10 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
       </button>
 
       {detailOpen && (
-        <div className="px-2.5 pb-2">
+        <div className="px-3 pb-2">
           <div className="rounded-[var(--radius-control)] bg-[var(--terminal-bg)] border border-[var(--terminal-border)] overflow-hidden">
-            <div className="pl-3 pr-1 py-0.5 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
-              <span className="text-[10px] font-mono text-[var(--terminal-muted)] truncate">
+            <div className="pl-3 pr-1 py-1 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center justify-between gap-2">
+              <span className="text-xs font-mono text-[var(--terminal-muted)] truncate">
                 {step.tool} · 输入与输出
               </span>
               <CopyButton
@@ -131,7 +135,7 @@ function ToolStepRow({ step }: { step: NormalizedToolStep }) {
                 ariaLabel={`复制 ${step.tool} 工具详情`}
               />
             </div>
-            <pre className="px-3 py-2 text-[11.5px] font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-52 overflow-y-auto leading-relaxed">
+            <pre className="px-3 py-2 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto max-h-52 overflow-y-auto leading-relaxed">
               {step.detail}
             </pre>
           </div>
@@ -177,7 +181,7 @@ export function ToolCallCard({
       data-tool-card="true"
       data-tool-tone={summary.tone}
       data-tool-open={open ? 'true' : 'false'}
-      className="relative w-full max-w-[98%] md:max-w-[95%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 border border-[var(--border)] overflow-hidden"
+      className="relative w-full max-w-[98%] md:max-w-[95%] rounded-[var(--radius-card)] bg-[var(--bg-soft)]/92 overflow-hidden"
     >
       {/* Left 2px semantic status accent strip */}
       <span aria-hidden="true" data-tool-tone={summary.tone} className="tool-card-bar" />
@@ -193,19 +197,19 @@ export function ToolCallCard({
       >
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <ToneStatusIcon tone={summary.tone} />
-          <span className="text-[12px] font-semibold text-[var(--text-primary)] shrink-0">
+          <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">
             {activeRunningStep ? `正在执行 · ${activeRunningStep.opName}` : '执行过程'}
           </span>
           {activeRunningStep ? (
             <span
               title={activeRunningStep.targetPath}
-              className="font-mono text-[11px] text-[var(--text-secondary)] truncate max-w-[260px]"
+              className="font-mono text-sm text-[var(--text-secondary)] truncate max-w-[260px]"
             >
               {truncatePathBySegments(activeRunningStep.targetPath, 34)}
             </span>
           ) : (
             summary.totalSteps > 0 && (
-              <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
+              <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums truncate">
                 共 {summary.totalSteps} 步 · 读 {summary.readCount} / 写 {summary.writeCount}
                 {summary.durationLabel ? ` · ${summary.durationLabel}` : ''}
               </span>
@@ -213,9 +217,9 @@ export function ToolCallCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`px-2 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-medium ${getTonePillClass(summary.tone)}`}
+            className={`px-2 py-1 rounded-[var(--radius-pill)] text-xs font-medium ${getTonePillClass(summary.tone)}`}
           >
             {summary.statusLabel}
           </span>
@@ -229,13 +233,13 @@ export function ToolCallCard({
       {/* Panel-motion collapsible body */}
       <div className="tool-card-collapse" data-open={open ? 'true' : 'false'}>
         <div className="overflow-hidden">
-          <div className="pl-3.5 pr-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-[var(--border)]/70">
+          <div className="pl-4 pr-3 pb-3 pt-1 space-y-2 border-t border-[var(--border)]/70">
             {interimNotes && interimNotes.length > 0 && (
               <div className="space-y-1">
                 {interimNotes.map((note, idx) => (
                   <p
                     key={`${keyPrefix}-note-${idx}`}
-                    className="text-[12px] text-[var(--text-secondary)] leading-relaxed px-2.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 border border-[var(--border)]/70 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                    className="text-sm text-[var(--text-secondary)] leading-relaxed px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)]/60 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                   >
                     {note}
                   </p>
@@ -244,7 +248,7 @@ export function ToolCallCard({
             )}
 
             {steps.length > 0 && (
-              <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)]/70 border border-[var(--border)]/80 overflow-hidden">
+              <div className="rounded-[var(--radius-control)] bg-[var(--bg-surface)]/70 overflow-hidden">
                 {steps.map((step) => (
                   <ToolStepRow key={`${keyPrefix}-step-${step.index}`} step={step} />
                 ))}

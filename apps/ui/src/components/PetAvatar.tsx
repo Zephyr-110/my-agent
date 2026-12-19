@@ -76,9 +76,9 @@ function getBadgeRingStyle(state: PetAvatarState): {
 } {
   switch (state) {
     case 'alert':
-      return { borderColor: 'var(--danger)', borderStyle: 'solid' };
+      return { borderColor: 'var(--text-primary)', borderStyle: 'solid' };
     case 'waiting_approval':
-      return { borderColor: 'var(--warning)', borderStyle: 'solid' };
+      return { borderColor: 'var(--text-secondary)', borderStyle: 'solid' };
     case 'working':
     case 'awake':
       return { borderColor: 'var(--primary)', borderStyle: 'solid' };
@@ -230,7 +230,7 @@ export function PetAvatar({
       {quote && (
         <span
           role="status"
-          className="coco-bubble-pop pointer-events-none absolute bottom-full left-1/2 mb-2 z-50 whitespace-nowrap rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3.5 py-1 text-xs font-medium text-[var(--text-primary)] shadow-md"
+          className="coco-bubble-pop pointer-events-none absolute bottom-full left-1/2 mb-2 z-50 whitespace-nowrap rounded-full bg-[var(--bg-surface)] px-4 py-1 text-xs font-medium text-[var(--text-primary)] shadow-md"
         >
           {quote}
         </span>
