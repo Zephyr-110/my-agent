@@ -20,8 +20,8 @@ android {
         applicationId "dev.myagent.console"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.4.0"
+        versionCode 6
+        versionName "1.5.0"
         buildConfigField "String", "APK_DOWNLOAD_AUTHORITY", "\"${apkDownloadAuthority.replace('\\', '\\\\').replace('"', '\\"')}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
