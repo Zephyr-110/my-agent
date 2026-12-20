@@ -32,6 +32,8 @@
 
   /* Surfaces */
   --bg-canvas: #faf6f0;
+  --crt-base: #e8ddd1;
+  --crt-glow: radial-gradient(ellipse at center, #f5eee6 0%, #eee4d9 58%, var(--crt-base) 100%);
   --bg-sidebar: #f4ece2;
   --bg-card: #ffffff;
   --bg-surface: #ffffff;
@@ -615,10 +617,6 @@ body::before {
   -webkit-backdrop-filter: blur(12px);
 }
 
-[data-console-camera='push'][data-theme='ops'] {
-  --crt-glow: radial-gradient(ellipse at center, #8b7658 0%, #514437 58%, var(--crt-base) 100%);
-}
-
 [data-console-active='true'] {
   --ops-panel-stage-scrim: linear-gradient(to right, rgba(12, 11, 10, 0.08), rgba(12, 11, 10, 0.16) 38%, rgba(12, 11, 10, 0.38) 72%, rgba(12, 11, 10, 0.32));
 }
@@ -626,13 +624,18 @@ body::before {
 [data-surface='panel'] .muse-card,
 [data-surface='panel'] .muse-card-soft {
   background-color: color-mix(in srgb, var(--bg-card) 86%, transparent);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 [data-theme='ops'] [data-surface='panel'] .muse-card,
 [data-theme='ops'] [data-surface='panel'] .muse-card-soft {
   background-color: color-mix(in srgb, var(--bg-card) 78%, transparent);
+}
+
+[data-console-card-blur='off'] :is(.muse-card, .muse-card-soft) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* Ops chat bubbles & composer carry subtle translucency so nook lighting breathes softly on mobile */

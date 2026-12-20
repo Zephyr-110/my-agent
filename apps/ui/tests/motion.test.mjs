@@ -94,9 +94,15 @@ test('desktop hands off before the CRT fills the frame and pulls back within 260
 });
 
 test('narrow screens use the 200 ms pane transition and reduced motion uses a short fade', () => {
-  assert.equal(chooseConsoleMotion(false, false, true), 'dolly');
-  assert.equal(chooseConsoleMotion(false, true, true), 'scale');
+  assert.equal(chooseConsoleMotion(false, false, false, true), 'dolly');
+  assert.equal(chooseConsoleMotion(false, false, true, true), 'scale');
   assert.equal(consoleMotionDuration('push', 'scale'), 200);
-  assert.equal(chooseConsoleMotion(true, false, true), 'fade');
+  assert.equal(chooseConsoleMotion(true, false, false, true), 'fade');
   assert.ok(consoleMotionDuration('pull', 'fade') <= 150);
+});
+
+test('light theme always crossfades, including on narrow screens', () => {
+  assert.equal(chooseConsoleMotion(false, true, false, true), 'fade');
+  assert.equal(chooseConsoleMotion(false, true, true, true), 'fade');
+  assert.equal(consoleMotionDuration('push', 'fade'), 120);
 });

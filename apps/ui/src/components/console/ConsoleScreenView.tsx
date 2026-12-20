@@ -60,6 +60,8 @@ interface ConsoleScreenViewProps {
   onDefaultPersonaChange: (nextMode: DefaultPersonaMode) => void;
   petStateBgMode: PetStateBackgroundMode;
   onPetStateBgModeChange: (nextMode: PetStateBackgroundMode) => void;
+  consoleCardBlur: boolean;
+  onConsoleCardBlurChange: (enabled: boolean) => void;
 }
 
 const CONSOLE_TABS: Array<SegmentedTabItem<ConsoleSection>> = [
@@ -108,6 +110,8 @@ export function ConsoleScreenView({
   onDefaultPersonaChange,
   petStateBgMode,
   onPetStateBgModeChange,
+  consoleCardBlur,
+  onConsoleCardBlurChange,
 }: ConsoleScreenViewProps) {
   const isVaultSection = section === 'vault' || section === 'skills' || section === 'backup';
 
@@ -115,6 +119,7 @@ export function ConsoleScreenView({
     <div
       data-console-screen="true"
       data-console-section={section}
+      data-console-card-blur={consoleCardBlur ? 'on' : 'off'}
       className="h-full flex flex-col min-w-0 min-h-0 overflow-hidden"
     >
       {/* Compact Console Section Switcher Bar */}
@@ -208,6 +213,8 @@ export function ConsoleScreenView({
               onDefaultPersonaChange={onDefaultPersonaChange}
               petStateBgMode={petStateBgMode}
               onPetStateBgModeChange={onPetStateBgModeChange}
+              consoleCardBlur={consoleCardBlur}
+              onConsoleCardBlurChange={onConsoleCardBlurChange}
               isPetTheme={false}
             />
           </div>

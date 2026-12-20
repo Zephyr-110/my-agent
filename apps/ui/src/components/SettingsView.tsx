@@ -80,6 +80,8 @@ interface SettingsViewProps {
   onDefaultPersonaChange?: (mode: DefaultPersonaMode) => void;
   petStateBgMode?: PetStateBackgroundMode;
   onPetStateBgModeChange?: (mode: PetStateBackgroundMode) => void;
+  consoleCardBlur?: boolean;
+  onConsoleCardBlurChange?: (enabled: boolean) => void;
   isPetTheme?: boolean;
 }
 
@@ -308,6 +310,8 @@ export function SettingsView({
   onDefaultPersonaChange,
   petStateBgMode = 'animated',
   onPetStateBgModeChange,
+  consoleCardBlur = true,
+  onConsoleCardBlurChange,
   isPetTheme = true,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] = useState<SettingsSection>(
@@ -1157,6 +1161,18 @@ export function SettingsView({
         {/* Section 3: Pet Theme & Switchable Backgrounds (Pet Persona Only) */}
         {section === 'appearance' && (
           <div className="space-y-4">
+            {onConsoleCardBlurChange && (
+              <label className="muse-card flex cursor-pointer items-center justify-between gap-4 p-[var(--density-card-pad)]">
+                <span className="text-sm font-medium text-[var(--text-primary)]">后台卡片背景模糊</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={consoleCardBlur}
+                  onChange={(event) => onConsoleCardBlurChange(event.currentTarget.checked)}
+                  className="h-5 w-5 shrink-0 accent-[var(--primary)]"
+                />
+              </label>
+            )}
             <DefaultPersonaCard
               defaultPersona={defaultPersona}
               onDefaultPersonaChange={(next) => onDefaultPersonaChange?.(next)}

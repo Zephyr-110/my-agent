@@ -8,8 +8,8 @@ export const CONSOLE_DOLLY_OUT_MS = 240;
 export const CONSOLE_SCALE_MS = 200;
 const ROOM_FADE_IN_MS = 100;
 
-export function chooseConsoleMotion(reduced: boolean, narrow: boolean, roomReady: boolean): ConsoleMotion {
-  if (reduced) return 'fade';
+export function chooseConsoleMotion(reduced: boolean, lightTheme: boolean, narrow: boolean, roomReady: boolean): ConsoleMotion {
+  if (reduced || lightTheme) return 'fade';
   if (narrow) return 'scale';
   return roomReady ? 'dolly' : 'fade';
 }

@@ -93,6 +93,7 @@ import { useConsoleCamera } from './lib/useConsoleCamera';
 import { type AgentConnection, useAgentWebSocket } from './lib/ws';
 
 export type { AppTheme, TabKey };
+const CONSOLE_CARD_BLUR_KEY = 'my_agent_console_card_blur';
 
 export function App() {
   return platform.isNative ? <AppUpdates><AppContent /></AppUpdates> : <AppContent />;
@@ -159,6 +160,13 @@ function OwnerApp({
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [consoleCardBlur, setConsoleCardBlur] = useState(() => {
+    try {
+      return sessionStorage.getItem(CONSOLE_CARD_BLUR_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const deletedSessionIds = useRef(new Set<string>());
@@ -624,10 +632,19 @@ function OwnerApp({
             mode
           );
         }
-      }, opsStageBounds);
+      }, opsStageBounds, (options.overrideTheme ?? (chatMode === 'pet' ? 'pet' : 'ops')) === 'pet');
     },
     [chatMode, opsStageBounds, playConsoleCamera, syncUrlWithDepth]
   );
+
+  const handleConsoleCardBlurChange = (enabled: boolean) => {
+    setConsoleCardBlur(enabled);
+    try {
+      sessionStorage.setItem(CONSOLE_CARD_BLUR_KEY, enabled ? 'on' : 'off');
+    } catch {
+      // The switch still works for the current page when storage is unavailable.
+    }
+  };
 
   useBackRoute(historyDepthRef, tab === 'home', () => navigateTab('home', { historyMode: 'replace' }));
 
@@ -1088,6 +1105,8 @@ function OwnerApp({
                   onDefaultPersonaChange={petBgSignals.setDefaultPersona}
                   petStateBgMode={petBgSignals.petStateBgMode}
                   onPetStateBgModeChange={petBgSignals.setPetStateBgMode}
+                  consoleCardBlur={consoleCardBlur}
+                  onConsoleCardBlurChange={handleConsoleCardBlurChange}
                 />
               </section>
             )}

@@ -28,6 +28,7 @@ export function useConsoleCamera() {
     direction: ConsoleDirection | null,
     navigate: () => void,
     chatRoom: ConsoleRoomAnchor | null,
+    lightTheme: boolean,
   ) => {
     if (!direction || document.hidden) {
       setTransition(null);
@@ -41,7 +42,8 @@ export function useConsoleCamera() {
     const anchor = remembered?.width === width && remembered.height === height ? remembered.bounds : null;
     const motion = chooseConsoleMotion(
       window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      width < 768 || height > width,
+      lightTheme,
+      width < 768 || height >= width,
       posterReady.current,
     );
     setTransition({ direction, motion, anchor, startedAt: performance.now(), navigate });
