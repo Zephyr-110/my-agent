@@ -514,11 +514,8 @@ export function StateBackgroundPlayer({
                   decoding="async"
                   className="absolute inset-0 h-full w-full object-cover object-center select-none"
                   style={{
-                    opacity: hasFirstFrame && !prefersReducedMotion ? 0 : 1,
                     filter: isSleepingActive ? 'brightness(0.72)' : 'brightness(1)',
-                    transition: prefersReducedMotion
-                      ? 'none'
-                      : `${hasFirstFrame ? fadeOut : fadeIn}, ${dimScene}`,
+                    transition: prefersReducedMotion ? 'none' : dimScene,
                   }}
                 />
               )}
@@ -644,6 +641,9 @@ export function StateBackgroundPlayer({
                     }
             }
           >
+            {isFullFrame && sceneUrl && (
+              <img src={sceneUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />
+            )}
             {([0, 1] as const).map((slotIdx) => {
               const slot = state.slots[slotIdx];
               const isActiveSlot = hasFirstFrame && state.activeSlot === slotIdx;

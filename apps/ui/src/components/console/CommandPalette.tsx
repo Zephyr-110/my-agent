@@ -198,8 +198,9 @@ export function CommandPalette({
                   data-command-item={item.id}
                   data-selected={selected ? 'true' : undefined}
                   onMouseEnter={() => setActiveIndex(idx)}
+                  onPointerDown={() => setActiveIndex(idx)}
                   onClick={() => handleChoose(item)}
-                  className={`w-full px-3 py-2 rounded-[var(--radius-control)] text-left flex items-center justify-between gap-3 cursor-pointer border ${
+                  className={`touch-manipulation w-full px-3 py-2 rounded-[var(--radius-control)] text-left flex items-center justify-between gap-3 cursor-pointer border ${
                     selected
                       ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)]'
                       : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'

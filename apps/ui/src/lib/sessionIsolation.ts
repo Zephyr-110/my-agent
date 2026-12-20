@@ -126,6 +126,8 @@ export function createSessionScope(sessionId: string) {
     streamText: '',
     hadLiveStream: false,
     taskRevision: 0,
+    historyRequest: 0,
+    appliedHistoryRequest: 0,
     syncTasks(tasks: readonly TaskDto[]) {
       activeTasks.clear();
       for (const task of tasks) {

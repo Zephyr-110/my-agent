@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
 import type { TabKey } from './routes';
 import type { AppTheme } from './theme';
-import { PANEL_EXIT_MS, SCENE_MS } from './motionTimings';
+import { PANEL_EXIT_MS, PERSONA_SCENE_MS, REDUCED_MOTION_MS, SCENE_MS } from './motionTimings';
 
 // Decide once per navigation. Finishing the camera or clearing approval focus
 // must never start a delayed pane entrance.
 export function usePageNavigationMotion(tab: TabKey, skipMotion: boolean) {
   const reducedMotion = usePrefersReducedMotion();
   const [state, setState] = useState({ tab, entering: false });
-  const canEnter = !skipMotion && !reducedMotion;
+  const canEnter = !skipMotion;
   if (state.tab !== tab || (state.entering && !canEnter)) {
     setState({ tab, entering: canEnter });
   }
@@ -17,11 +17,11 @@ export function usePageNavigationMotion(tab: TabKey, skipMotion: boolean) {
   useEffect(() => {
     if (!state.entering) return;
     // The sixth and final block starts 180ms after the 240ms pane entrance begins.
-    const timer = window.setTimeout(() => setState({ tab, entering: false }), SCENE_MS);
+    const timer = window.setTimeout(() => setState({ tab, entering: false }), reducedMotion ? REDUCED_MOTION_MS : SCENE_MS);
     return () => window.clearTimeout(timer);
-  }, [state.entering, tab]);
+  }, [reducedMotion, state.entering, tab]);
 
-  return state.entering && !reducedMotion ? tab : null;
+  return state.entering ? tab : null;
 }
 
 /**
@@ -41,7 +41,7 @@ export function useAnimatedPresence(open: boolean) {
     if (open || !mounted) return;
     const timer = window.setTimeout(() => {
       setMounted(false);
-    }, reducedMotion ? 0 : PANEL_EXIT_MS);
+    }, reducedMotion ? REDUCED_MOTION_MS : PANEL_EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [mounted, open, reducedMotion]);
 
@@ -70,7 +70,7 @@ export function usePersonaSwitchMotion(theme: AppTheme, skipMotion: boolean) {
     switchSeq: 0,
   });
 
-  const canSwitch = !reducedMotion && !skipMotion;
+  const canSwitch = !skipMotion;
   if (state.prevTheme !== theme || (state.switching && !canSwitch)) {
     setState({
       prevTheme: theme,
@@ -86,13 +86,12 @@ export function usePersonaSwitchMotion(theme: AppTheme, skipMotion: boolean) {
       setState((cur) =>
         cur.switching ? { ...cur, switching: false, outgoingTheme: null } : cur
       );
-    }, SCENE_MS);
+    }, reducedMotion ? REDUCED_MOTION_MS : PERSONA_SCENE_MS);
     return () => window.clearTimeout(timer);
-  }, [state.switching, state.switchSeq]);
+  }, [reducedMotion, state.switching, state.switchSeq]);
 
   return {
-    switching: reducedMotion ? false : state.switching,
-    outgoingTheme: reducedMotion ? null : state.outgoingTheme,
-    switchSeq: state.switchSeq,
+    switching: state.switching,
+    outgoingTheme: state.outgoingTheme,
   };
 }

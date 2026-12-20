@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LOGIN_ASSET_URLS } from './loginScene';
+import { chooseConsoleMotion, consoleMotionDuration, type ConsoleDirection, type ConsoleMotion } from './consoleTransition';
 
-type Direction = 'push' | 'pull';
-export type ConsoleTransition = { direction: Direction; moving: boolean; navigate: () => void };
+type ConsoleRoomAnchor = Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>;
+
+export type ConsoleTransition = {
+  direction: ConsoleDirection;
+  motion: ConsoleMotion;
+  anchor: ConsoleRoomAnchor | null;
+  startedAt: number;
+  navigate: () => void;
+};
 
 export function useConsoleCamera() {
   const posterReady = useRef(false);
+  const panelAnchor = useRef<{ bounds: ConsoleRoomAnchor | null; width: number; height: number } | null>(null);
   const [transition, setTransition] = useState<ConsoleTransition | null>(null);
   useEffect(() => {
     let active = true;
@@ -15,15 +24,40 @@ export function useConsoleCamera() {
     return () => { active = false; };
   }, []);
 
-  const play = useCallback((direction: Direction | null, navigate: () => void) => {
-    if (direction && !document.hidden) {
-      const moving = posterReady.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      setTransition({ direction, moving, navigate });
-    } else {
+  const play = useCallback((
+    direction: ConsoleDirection | null,
+    navigate: () => void,
+    chatRoom: ConsoleRoomAnchor | null,
+  ) => {
+    if (!direction || document.hidden) {
       setTransition(null);
       navigate();
+      return;
     }
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (direction === 'push') panelAnchor.current = { bounds: chatRoom, width, height };
+    const remembered = panelAnchor.current;
+    const anchor = remembered?.width === width && remembered.height === height ? remembered.bounds : null;
+    const motion = chooseConsoleMotion(
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      width < 768 || height > width,
+      posterReady.current,
+    );
+    setTransition({ direction, motion, anchor, startedAt: performance.now(), navigate });
+    if (motion !== 'dolly') navigate();
   }, []);
-  const finish = useCallback(() => setTransition(null), []);
+
+  const finish = useCallback((completed: ConsoleTransition) => {
+    setTransition((current) => current === completed ? null : current);
+  }, []);
+
+  useEffect(() => {
+    if (!transition || transition.motion === 'dolly') return;
+    const duration = consoleMotionDuration(transition.direction, transition.motion);
+    const timeout = window.setTimeout(() => finish(transition), duration);
+    return () => window.clearTimeout(timeout);
+  }, [finish, transition]);
+
   return { play, transition, finish };
 }

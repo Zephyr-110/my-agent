@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CONTROL_MS, PANEL_MS, SCENE_MS, PANEL_EXIT_MS, SCENE_EXIT_MS } from '../src/lib/motionTimings.ts';
 import { installTouchPress } from '../src/lib/touchPress.ts';
+import { chooseConsoleMotion, consoleDollyFrame, consoleMotionDuration } from '../src/lib/consoleTransition.ts';
 
 test('JS lifetimes match the motion tokens used by the UI', () => {
   const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
@@ -63,4 +64,39 @@ test('touch feedback follows the primary finger and clears on cancellation, blur
   assert.equal(button.pressed, false);
   fire('pointerdown');
   assert.equal(button.pressed, false);
+});
+
+test('command palette trigger and items apply zero-delay press highlight above generic button rules', () => {
+  const css = readFileSync(new URL('../src/motion.css', import.meta.url), 'utf8');
+  const genericPressAt = css.indexOf('transition-duration: var(--motion-duration-press);');
+  const triggerRuleAt = css.indexOf('button[data-command-palette-trigger].btn-icon:is(:active, [data-touch-pressed])');
+  const itemRuleAt = css.indexOf('button[data-command-item]:is(:active, [data-touch-pressed])');
+  assert.ok(genericPressAt > 0 && triggerRuleAt > genericPressAt && itemRuleAt > genericPressAt);
+  assert.match(css.slice(triggerRuleAt, itemRuleAt), /transition-duration:\s*0ms;/);
+  assert.match(css.slice(itemRuleAt), /transition-duration:\s*0ms;/);
+  const palette = readFileSync(new URL('../src/components/console/CommandPalette.tsx', import.meta.url), 'utf8');
+  assert.match(palette, /onPointerDown=\{\(\) => setActiveIndex\(idx\)\}/);
+  assert.match(palette, /touch-manipulation/);
+});
+
+test('desktop hands off before the CRT fills the frame and pulls back within 260 ms', () => {
+  const enter = consoleMotionDuration('push', 'dolly');
+  const exit = consoleMotionDuration('pull', 'dolly');
+  assert.ok(exit <= 260);
+  assert.equal(consoleDollyFrame('push', 0).roomOpacity, 0);
+  assert.ok(consoleDollyFrame('push', 50).roomOpacity < 1);
+  const handoff = consoleDollyFrame('push', 125);
+  assert.equal(handoff.revealDestination, true);
+  assert.ok(handoff.cameraProgress < 1 && handoff.roomOpacity < 1);
+  assert.equal(consoleDollyFrame('push', enter).roomOpacity, 0);
+  assert.ok(consoleDollyFrame('pull', exit - 15).cameraProgress > 0);
+  assert.equal(consoleDollyFrame('pull', exit).roomOpacity, 0);
+});
+
+test('narrow screens use the 200 ms pane transition and reduced motion uses a short fade', () => {
+  assert.equal(chooseConsoleMotion(false, false, true), 'dolly');
+  assert.equal(chooseConsoleMotion(false, true, true), 'scale');
+  assert.equal(consoleMotionDuration('push', 'scale'), 200);
+  assert.equal(chooseConsoleMotion(true, false, true), 'fade');
+  assert.ok(consoleMotionDuration('pull', 'fade') <= 150);
 });

@@ -225,6 +225,9 @@
     --motion-ease-signature: cubic-bezier(0.16, 1, 0.3, 1);
     --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
     --motion-duration-control: 120ms;
+    --motion-duration-reduced: 120ms;
+    --motion-duration-console-scale: 200ms;
+    --motion-duration-persona-scene: 180ms;
     --motion-duration-panel: 240ms;
     --motion-duration-scene: 420ms;
     --motion-duration-panel-exit: calc(var(--motion-duration-panel) * 0.7);
@@ -692,10 +695,6 @@ body::before {
 /* ============================================================================
  * Pet-Only Switchable Content Backgrounds (never applied in Ops theme)
  * ============================================================================ */
-
-[data-theme='ops'] .pet-bg-layer {
-  display: none !important;
-}
 
 .pet-bg-default {
   background-color: #faf6f0;

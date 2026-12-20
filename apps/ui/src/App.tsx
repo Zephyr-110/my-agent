@@ -14,6 +14,7 @@ import { CommandPalette } from './components/console/CommandPalette';
 import { ChatHistorySkeleton } from './components/chat/ChatHistorySkeleton';
 import { ConsoleCamera } from './components/console/ConsoleCamera';
 import { ConsoleScreenView } from './components/console/ConsoleScreenView';
+import { preloadConsoleSection } from './components/console/consoleSections';
 import { DesktopSidebar } from './components/home/DesktopSidebar';
 import { LoginGate } from './components/LoginGate';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
@@ -571,6 +572,7 @@ function OwnerApp({
     }
   }, []);
   const { play: playConsoleCamera, transition: consoleTransition, finish: finishConsoleTransition } = useConsoleCamera();
+  useEffect(() => preloadConsoleSection('ops'), []);
 
   const navigateTab = useCallback(
     (
@@ -588,6 +590,7 @@ function OwnerApp({
       const nextConsoleSec = options.consoleSection ?? 'ops';
       const direction = prevTab === 'home' && next === 'console' ? 'push'
         : prevTab === 'console' && next === 'home' ? 'pull' : null;
+      if (next === 'console') preloadConsoleSection(nextConsoleSec);
       playConsoleCamera(direction, () => {
         if (next === 'console') {
           setConsoleSection(nextConsoleSec);
@@ -621,9 +624,9 @@ function OwnerApp({
             mode
           );
         }
-      });
+      }, opsStageBounds);
     },
-    [chatMode, playConsoleCamera, syncUrlWithDepth]
+    [chatMode, opsStageBounds, playConsoleCamera, syncUrlWithDepth]
   );
 
   useBackRoute(historyDepthRef, tab === 'home', () => navigateTab('home', { historyMode: 'replace' }));
@@ -800,9 +803,11 @@ function OwnerApp({
   }, [applyParsedDeepLink]);
 
   const cameraActive = consoleTransition !== null;
+  const paneMotion = consoleTransition?.motion === 'dolly' ? undefined : consoleTransition?.motion;
+  const pageMotionRole = (pane: 'home' | 'console') => paneMotion && (pane === tab ? 'incoming' : 'outgoing');
   const skipPaneMotion = cameraActive || (tab === 'home' && instantApprovalFocus);
   const enteringTab = usePageNavigationMotion(tab, skipPaneMotion);
-  const personaSwitch = usePersonaSwitchMotion(activeTheme, cameraActive);
+  const personaSwitch = usePersonaSwitchMotion(activeTheme, consoleTransition?.motion === 'dolly');
 
   // Top-level entries: 家 (primary nav) + 后台 (corner icon entry)
   const navItems: Array<{
@@ -826,15 +831,15 @@ function OwnerApp({
       data-theme={activeTheme}
       data-shell-moving={cameraActive || enteringTab || personaSwitch.switching || loginHandover ? 'true' : undefined}
       data-console-active={tab === 'console' ? 'true' : undefined}
+      data-console-pane-motion={paneMotion}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
       className="app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
-      {consoleTransition && <ConsoleCamera transition={consoleTransition} finish={finishConsoleTransition} />}
+      {consoleTransition?.motion === 'dolly' && <ConsoleCamera transition={consoleTransition} finish={finishConsoleTransition} />}
       {/* Unified Root Full-Screen Background Stage (crossfade on Ops <-> Pet switch) */}
       <RootSceneStage
         activeTheme={activeTheme}
         outgoingTheme={personaSwitch.outgoingTheme}
-        switchSeq={personaSwitch.switchSeq}
         authed
         petBgId={petBgId}
         onMissingPetBackground={handleMissingPetBackground}
@@ -962,7 +967,7 @@ function OwnerApp({
               }}
               aria-label="命令面板"
               title="命令面板（Ctrl/⌘ + K）"
-              className="btn-icon h-10 w-10 md:h-8 md:w-8 bg-[var(--bg-surface)] cursor-pointer shrink-0"
+              className="btn-icon touch-manipulation h-10 w-10 md:h-8 md:w-8 bg-[var(--bg-surface)] cursor-pointer shrink-0"
             >
               <Command className="h-4 w-4" />
             </button>
@@ -975,7 +980,9 @@ function OwnerApp({
             {visitedTabs.includes('home') && (
               <section
                 aria-hidden={tab !== 'home'}
+                inert={tab !== 'home'}
                 data-surface="chat"
+                data-console-transition-role={pageMotionRole('home')}
                 data-pane-entering={enteringTab === 'home' ? 'true' : undefined}
                 data-skip-motion={tab === 'home' && skipPaneMotion ? 'true' : undefined}
                 className={`page-pane ${tab === 'home' ? 'page-pane-active' : 'page-pane-inactive'}`}
@@ -1045,7 +1052,9 @@ function OwnerApp({
             {visitedTabs.includes('console') && (
               <section
                 aria-hidden={tab !== 'console'}
+                inert={tab !== 'console'}
                 data-surface="panel"
+                data-console-transition-role={pageMotionRole('console')}
                 data-skip-motion={tab === 'console' && cameraActive ? 'true' : undefined}
                 data-pane-entering={enteringTab === 'console' ? 'true' : undefined}
                 className={`page-pane ${tab === 'console' ? 'page-pane-active' : 'page-pane-inactive'}`}

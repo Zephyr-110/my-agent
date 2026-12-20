@@ -20,17 +20,12 @@ import type {
 import type { AppTheme } from '../../lib/theme';
 import type { WsSubscribeFn } from '../../lib/ws';
 import { SegmentedTabs, type SegmentedTabItem } from '../PageHeader';
+import { loadApprovals, loadOps, loadSettings, loadVault } from './consoleSections';
 
-const ApprovalsView = lazy(() =>
-  import('../ApprovalsView').then((m) => ({ default: m.ApprovalsView }))
-);
-const OpsView = lazy(() => import('../OpsView').then((m) => ({ default: m.OpsView })));
-const SettingsView = lazy(() =>
-  import('../SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const VaultPetView = lazy(() =>
-  import('../VaultPetView').then((m) => ({ default: m.VaultPetView }))
-);
+const ApprovalsView = lazy(loadApprovals);
+const OpsView = lazy(loadOps);
+const SettingsView = lazy(loadSettings);
+const VaultPetView = lazy(loadVault);
 
 interface ConsoleScreenViewProps {
   isActive: boolean;
@@ -156,7 +151,7 @@ export function ConsoleScreenView({
 
       {/* Housed Existing Views (mounted verbatim without modifying internals) */}
       <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative bg-[var(--bg-reading-scrim)]">
-        <Suspense fallback={null}>
+        <Suspense fallback={<p role="status" className="px-4 py-5 text-sm text-[var(--text-secondary)]">正在加载后台…</p>}>
         {section === 'ops' && (
           <div className="h-full min-w-0 overflow-hidden">
             <OpsView

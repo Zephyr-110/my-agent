@@ -833,6 +833,42 @@
   animation: page-pane-rise var(--motion-duration-panel) var(--motion-ease-signature) backwards;
 }
 
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ui-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes console-scale-in {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+[data-console-pane-motion] .page-pane[data-console-transition-role='outgoing'] {
+  visibility: visible;
+  animation: ui-fade-out var(--console-pane-duration) ease-out both;
+}
+
+[data-console-pane-motion] .page-pane[data-console-transition-role='incoming'] {
+  animation: ui-fade-in var(--console-pane-duration) ease-out both;
+}
+
+[data-console-pane-motion='fade'] {
+  --console-pane-duration: var(--motion-duration-reduced);
+}
+
+[data-console-pane-motion='scale'] {
+  --console-pane-duration: var(--motion-duration-console-scale);
+}
+
+[data-console-pane-motion='scale'] .page-pane[data-console-transition-role='incoming'] {
+  animation-name: console-scale-in;
+}
+
 /* Avoid re-sampling glass on every frame while the underlying scene moves. */
 [data-shell-moving] :is(.app-sidebar-surface, .muse-card, .muse-card-soft, .assistant-bubble, .ops-ai-bubble),
 .list-item-stagger:is(.muse-card, .muse-card-soft),
@@ -959,6 +995,27 @@ textarea,
 }
 
 [data-press-surface='row']:is(:active, [data-touch-pressed]):not(:disabled) {
+  background-color: var(--bg-surface-hover);
+}
+
+:is(:root, [data-theme='ops']) button[data-command-palette-trigger].btn-icon:is(:active, [data-touch-pressed]):not(:disabled):not([aria-disabled='true']) {
+  background-color: var(--bg-active-pill);
+  color: var(--text-active-pill);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+  transition-duration: 0ms;
+}
+
+[data-theme='ops'] button[data-command-palette-trigger].btn-icon:is(:active, [data-touch-pressed]):not(:disabled):not([aria-disabled='true']) {
+  background-color: var(--bg-surface-hover);
+}
+
+:is(:root, [data-theme='ops']) button[data-command-item]:is(:active, [data-touch-pressed]):not(:disabled):not([aria-disabled='true']):not([data-no-press]) {
+  background-color: var(--bg-hover);
+  border-color: var(--primary-border);
+  transition-duration: 0ms;
+}
+
+[data-theme='ops'] button[data-command-item]:is(:active, [data-touch-pressed]):not(:disabled):not([aria-disabled='true']):not([data-no-press]) {
   background-color: var(--bg-surface-hover);
 }
 
@@ -1284,15 +1341,6 @@ body,
   }
 }
 
-@keyframes scene-crossfade-out {
-  0% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 @keyframes persona-handover-pop {
   0% {
     opacity: 0.72;
@@ -1325,14 +1373,12 @@ body,
 
 .scene-crossfade-in {
   z-index: 1;
-  animation: scene-crossfade-in var(--motion-duration-scene) var(--motion-ease-signature) both;
+  animation: scene-crossfade-in var(--motion-duration-persona-scene) ease-out both;
   will-change: opacity;
 }
 
 .scene-crossfade-out {
   z-index: 0;
-  animation: scene-crossfade-out var(--motion-duration-scene-exit) var(--motion-ease-exit) both;
-  will-change: opacity;
 }
 
 [data-persona-switching='true'],
@@ -1605,6 +1651,40 @@ body,
   .submission-card-enter,
   [data-persona-switching='true'] [data-persona-handover='true'] {
     animation: none !important;
+  }
+
+  .page-pane-active[data-pane-entering='true']:not([data-skip-motion]),
+  [data-console-pane-motion] .page-pane[data-console-transition-role='incoming'],
+  .drawer-left-enter,
+  .drawer-right-enter,
+  .modal-panel-enter,
+  .overlay-backdrop-enter,
+  .scene-crossfade-in {
+    animation: ui-fade-in var(--motion-duration-reduced) ease-out both !important;
+  }
+
+  [data-console-pane-motion] .page-pane[data-console-transition-role='outgoing'],
+  .drawer-left-exit,
+  .drawer-right-exit,
+  .modal-panel-exit,
+  .overlay-backdrop-exit {
+    animation: ui-fade-out var(--motion-duration-reduced) ease-out both !important;
+  }
+
+  .mobile-drawer :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    transform: none !important;
+  }
+
+  .mobile-drawer[data-open='true'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    animation: ui-fade-in var(--motion-duration-reduced) ease-out both;
+  }
+
+  .mobile-drawer[data-open='false'][data-dragging='false'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    animation: ui-fade-out var(--motion-duration-reduced) ease-out both;
+  }
+
+  .mobile-drawer[data-open='false'][data-dragging='true'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    opacity: 0 !important;
   }
 
   .page-pane-inactive,

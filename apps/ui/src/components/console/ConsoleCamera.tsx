@@ -1,107 +1,100 @@
-import { CONTROL_MS, SCENE_MS } from '../../lib/motionTimings';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { easeSignature, evaluateDollyFrame, formatMatrix3d, formatSceneTransform } from '../../lib/loginCamera';
+import { consoleDollyFrame, consoleMotionDuration } from '../../lib/consoleTransition';
+import { easeSignature, evaluateDollyFrame, formatSceneTransform } from '../../lib/loginCamera';
 import { computeLandscapeStageLayout, LOGIN_ASSET_URLS } from '../../lib/loginScene';
 import type { ConsoleTransition } from '../../lib/useConsoleCamera';
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
 export function ConsoleCamera({ transition, finish }: {
   transition: ConsoleTransition;
-  finish: () => void;
+  finish: (transition: ConsoleTransition) => void;
 }) {
   const veil = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const room = useRef<HTMLImageElement>(null);
-  const screen = useRef<HTMLDivElement>(null);
-  const { moving } = transition;
 
   useLayoutEffect(() => {
     const layer = veil.current!;
-    const push = transition.direction === 'push';
-    const duration = moving ? SCENE_MS : CONTROL_MS;
-    const coverAt = moving ? (push ? 260 : 55) : duration / 2;
-    // Mount the destination while the CRT still covers it.
-    const navigateAt = moving && push ? 195 : coverAt;
-    const start = performance.now();
+    const viewport = stage.current!;
+    const image = room.current!;
+    const { width, height } = layer.getBoundingClientRect();
+    const { direction, anchor, startedAt } = transition;
+    const duration = consoleMotionDuration(direction, 'dolly');
+    const layout = computeLandscapeStageLayout(width, height);
+    Object.assign(image.style, {
+      left: `${layout.stageLeft}px`, top: `${layout.stageTop}px`,
+      width: `${layout.stageWidth}px`, height: `${layout.stageHeight}px`,
+      transformOrigin: `${layout.originPct.x}% ${layout.originPct.y}%`,
+    });
+
     let frameId = 0;
     let navigated = false;
-
     function navigate() {
       if (navigated) return;
       navigated = true;
       flushSync(transition.navigate);
     }
-
     function paint(elapsed: number) {
-      if (moving) {
-        const width = layer.clientWidth;
-        const height = layer.clientHeight;
-        const layout = computeLandscapeStageLayout(width, height);
-        if (width < height) {
-          // Keep the CRT visible in the portrait crop while covering the viewport.
-          layout.stageLeft = width / 2 - layout.originStagePx.x;
-          layout.originViewportPx = { ...layout.originViewportPx, x: width / 2 };
-          layout.zoomTx = 0;
-        }
-        // Keep the room in frame until the push is close to the console handoff.
-        const raw = push ? clamp(elapsed / coverAt) ** 2 : 1 - clamp((elapsed - coverAt) / 300);
-        const camera = evaluateDollyFrame(raw, layout, transition.direction);
-        Object.assign(room.current!.style, {
-          left: `${layout.stageLeft}px`, top: `${layout.stageTop}px`,
-          width: `${layout.stageWidth}px`, height: `${layout.stageHeight}px`,
-          transformOrigin: `${layout.originPct.x}% ${layout.originPct.y}%`,
-          transform: formatSceneTransform(camera.scene),
-        });
-        Object.assign(screen.current!.style, {
-          transform: formatMatrix3d(camera.terminalMatrix3d),
-          opacity: String(camera.terminalOpacity),
-        });
+      const frame = consoleDollyFrame(direction, elapsed);
+      const camera = evaluateDollyFrame(frame.cameraProgress, layout, direction);
+      image.style.transform = formatSceneTransform(camera.scene);
+      layer.style.opacity = String(easeSignature(frame.roomOpacity));
+
+      if (anchor) {
+        const inset = 1 - easeSignature(frame.boxProgress);
+        const scale = Math.max(anchor.width / width, anchor.height / height);
+        const left = anchor.left + (anchor.width - width * scale) / 2;
+        const top = anchor.top + (anchor.height - height * scale) / 2;
+        layer.style.clipPath = `inset(${anchor.top * inset}px ${Math.max(0, width - anchor.left - anchor.width) * inset}px ${Math.max(0, height - anchor.top - anchor.height) * inset}px ${anchor.left * inset}px)`;
+        viewport.style.transform = `translate3d(${left * inset}px, ${top * inset}px, 0) scale(${1 - (1 - scale) * inset})`;
       }
-      const fadeIn = moving ? 55 : coverAt;
-      const fadeOut = moving ? (push ? 210 : 260) : coverAt;
-      const fadeProgress = clamp((elapsed - fadeOut) / (duration - fadeOut));
-      const fadeOpacity = moving && push
-        ? 1 - easeSignature(fadeProgress)
-        : easeSignature(1 - fadeProgress);
-      layer.style.opacity = String(easeSignature(clamp(elapsed / fadeIn)) *
-        fadeOpacity);
+      return frame.revealDestination;
     }
-
-    function tick(now: number) {
-      const elapsed = now - start;
-      paint(elapsed);
-      if (elapsed >= navigateAt) navigate();
-      if (elapsed < duration) frameId = requestAnimationFrame(tick);
-      else finish();
-    }
-
-    function onVisibilityChange() {
-      if (!document.hidden) return;
+    function complete() {
       cancelAnimationFrame(frameId);
+      layer.style.opacity = '0';
       navigate();
-      finish();
+      finish(transition);
+    }
+    function tick(now: number) {
+      const elapsed = now - startedAt;
+      if (elapsed >= duration) {
+        complete();
+        return;
+      }
+      if (paint(elapsed)) navigate();
+      frameId = requestAnimationFrame(tick);
+    }
+    function onVisibilityChange() {
+      if (document.hidden) complete();
     }
 
     paint(0);
     frameId = requestAnimationFrame(tick);
+    const deadline = window.setTimeout(complete, Math.max(0, duration - (performance.now() - startedAt)));
+    window.addEventListener('resize', complete);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       cancelAnimationFrame(frameId);
+      window.clearTimeout(deadline);
+      window.removeEventListener('resize', complete);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [finish, moving, transition]);
+  }, [finish, transition]);
 
   return createPortal(
-    <div ref={veil} data-console-camera={transition.direction} data-camera-motion={moving ? 'dolly' : 'fade'}
-      data-theme="ops" aria-hidden="true" className="fixed inset-0 z-[95] overflow-hidden bg-[var(--crt-base)] opacity-0">
-      {moving && <>
-        <img ref={room} src={LOGIN_ASSET_URLS.poster16x9} alt="" className="pointer-events-none absolute max-w-none select-none" />
-        <div
-          ref={screen}
-          className="absolute inset-0 origin-top-left [background:var(--crt-glow)]"
-        />
-      </>}
-    </div>, document.body
+    <div
+      ref={veil}
+      data-console-camera={transition.direction}
+      data-camera-motion="dolly"
+      data-camera-anchor={transition.anchor ? 'chat-room' : undefined}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[95] overflow-hidden opacity-0"
+    >
+      <div ref={stage} className="absolute inset-0 origin-top-left">
+        <img ref={room} src={LOGIN_ASSET_URLS.poster16x9} alt="" className="absolute max-w-none select-none" />
+      </div>
+    </div>,
+    document.body,
   );
 }

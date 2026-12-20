@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuthenticatedMediaUrl } from '../lib/authMedia';
+import { type AuthMediaState, useAuthenticatedMediaUrl } from '../lib/authMedia';
 import { useDocumentVisible, usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
   extractCustomBgUploadId,
@@ -10,6 +10,7 @@ import {
 import {
   isSaveDataEnabled,
   PET_STATE_BG_MANIFEST_URL,
+  PET_STATE_BG_POSTER_URL,
   type PetStateBackgroundMode,
 } from '../lib/petStateBackground';
 import type { StateBgEventPulse } from '../lib/stateBackgroundQueue';
@@ -23,6 +24,7 @@ import {
 
 interface PetBackgroundLayerProps {
   bgId: PetBackgroundId;
+  resolvedMedia?: AuthMediaState;
   /** True only when this component is mounted inside the currently active pet background surface */
   isActiveSurface: boolean;
   /** True when the app is currently in Pet theme */
@@ -58,6 +60,7 @@ interface PetBackgroundLayerProps {
  */
 export function PetBackgroundLayer({
   bgId,
+  resolvedMedia,
   isActiveSurface,
   isPetTheme,
   forcePetPreview = false,
@@ -96,7 +99,8 @@ export function PetBackgroundLayer({
     setVideoFailed(true);
   }, []);
 
-  const media = useAuthenticatedMediaUrl(shouldRenderLayer && apiPath ? apiPath : null);
+  const localMedia = useAuthenticatedMediaUrl(!resolvedMedia && shouldRenderLayer ? apiPath : null);
+  const media = resolvedMedia ?? localMedia;
   const hasCapturedFrame = Boolean(media.url && capturedUrl === media.url);
 
   // Strict 4-condition animation activation gate
@@ -144,6 +148,7 @@ export function PetBackgroundLayer({
     return (
       <StateBackgroundPlayer
         manifestUrl={PET_STATE_BG_MANIFEST_URL}
+        sceneUrl={PET_STATE_BG_POSTER_URL}
         presentation="full-frame-vignette"
         turnPhase={turnPhase}
         isSleeping={isSleeping}

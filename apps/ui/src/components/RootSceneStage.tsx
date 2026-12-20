@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
+import { useAuthenticatedMediaUrl } from '../lib/authMedia';
 import type { OpsBackgroundMode } from '../lib/opsStateBackground';
-import type { PetBackgroundId } from '../lib/petBackgrounds';
-import type { PetStateBackgroundMode } from '../lib/petStateBackground';
+import { extractCustomBgUploadId, type PetBackgroundId } from '../lib/petBackgrounds';
+import { PET_STATE_BG_POSTER_URL, type PetStateBackgroundMode } from '../lib/petStateBackground';
 import type { StateBgEventPulse } from '../lib/stateBackgroundQueue';
 import type { AppTheme } from '../lib/theme';
 import type { TurnPhase } from '../lib/turnStateMachine';
@@ -14,7 +16,6 @@ import {
 interface RootSceneStageProps {
   activeTheme: AppTheme;
   outgoingTheme: AppTheme | null;
-  switchSeq: number;
   authed: boolean;
   petBgId: PetBackgroundId;
   onMissingPetBackground: (missingId: PetBackgroundId) => void;
@@ -35,13 +36,11 @@ interface RootSceneStageProps {
  * Unified root full-screen scene stage with crossfade choreography during
  * Ops <-> Pet persona switches:
  * - Steady state: renders only the active persona scene (zero duplicate GPU layers)
- * - Switching window: mounts outgoing scene fading out (1 -> 0) underneath
- *   incoming scene fading in (0 -> 1) so Ops dark room <-> Pet cream never hard-cuts.
+ * - The incoming scene fades over the existing frame so there is no uncovered background.
  */
 export function RootSceneStage({
   activeTheme,
   outgoingTheme,
-  switchSeq,
   authed,
   petBgId,
   onMissingPetBackground,
@@ -58,10 +57,40 @@ export function RootSceneStage({
   opsStageBounds,
 }: RootSceneStageProps) {
   const isCrossfading = outgoingTheme !== null && outgoingTheme !== activeTheme;
+  const customBgId = extractCustomBgUploadId(petBgId);
+  const petMedia = useAuthenticatedMediaUrl(authed && customBgId ? `/api/uploads/${encodeURIComponent(customBgId)}` : null);
+  const [previousLayouts, setPreviousLayouts] = useState<Partial<Record<AppTheme, {
+    context: RootSceneStageProps['opsSurfaceContext'];
+    bounds: StateBackgroundStageBounds | null;
+  }>>>({});
+  const activeLayout = previousLayouts[activeTheme];
+  if (activeLayout?.context !== opsSurfaceContext || activeLayout.bounds !== opsStageBounds) {
+    setPreviousLayouts({
+      ...previousLayouts,
+      [activeTheme]: { context: opsSurfaceContext, bounds: opsStageBounds },
+    });
+  }
+
+  useEffect(() => {
+    const sources = [
+      opsBgMode === 'nook' ? opsSceneUrl : null,
+      petMedia.url,
+      petBgId === 'default' && petStateBgMode === 'animated' ? PET_STATE_BG_POSTER_URL : null,
+    ];
+    for (const src of sources) {
+      if (!src) continue;
+      const poster = new Image();
+      poster.src = src;
+      void poster.decode().catch(() => {});
+    }
+  }, [opsBgMode, opsSceneUrl, petBgId, petMedia.url, petStateBgMode]);
 
   const renderScene = (theme: AppTheme, isIncoming: boolean) => {
     const shouldBreathe = theme === 'pet' || opsBgMode === 'nook';
     const isActiveLayer = theme === activeTheme;
+    const oldLayout = !isIncoming ? previousLayouts[theme] : undefined;
+    const context = oldLayout?.context ?? opsSurfaceContext;
+    const bounds = oldLayout ? oldLayout.bounds : opsStageBounds;
     const motionClass = isCrossfading
       ? isIncoming
         ? 'scene-crossfade-in'
@@ -70,7 +99,8 @@ export function RootSceneStage({
 
     return (
       <div
-        key={`${theme}-${isCrossfading ? switchSeq : 'steady'}`}
+        key={theme}
+        data-theme={theme}
         data-scene-layer={theme}
         data-scene-role={isCrossfading ? (isIncoming ? 'incoming' : 'outgoing') : 'steady'}
         className={`pointer-events-none absolute inset-0 overflow-hidden ${
@@ -80,6 +110,7 @@ export function RootSceneStage({
         {theme === 'pet' ? (
           <PetBackgroundLayer
             bgId={petBgId}
+            resolvedMedia={customBgId ? petMedia : undefined}
             isPetTheme
             isActiveSurface={authed && isActiveLayer}
             onMissingBackground={onMissingPetBackground}
@@ -89,8 +120,8 @@ export function RootSceneStage({
             targetState={petTargetState}
             eventPulse={petEventPulse}
             isKoukouSleeping={isKoukouSleeping}
-            surfaceContext={opsSurfaceContext}
-            stageBounds={opsSurfaceContext === 'chat-desktop-split' ? opsStageBounds : null}
+            surfaceContext={context}
+            stageBounds={context === 'chat-desktop-split' ? bounds : null}
           />
         ) : (
           <StateBackgroundPlayer
@@ -102,15 +133,15 @@ export function RootSceneStage({
             isSleeping={isSleeping}
             enabled={opsBgMode !== 'off'}
             isActiveSurface={authed && isActiveLayer}
-            surfaceContext={opsSurfaceContext}
-            stageBounds={opsSurfaceContext === 'chat-desktop-split' ? opsStageBounds : null}
+            surfaceContext={context}
+            stageBounds={context === 'chat-desktop-split' ? bounds : null}
           />
         )}
         <AmbientSceneOverlay
           theme={theme}
           opsBgMode={opsBgMode}
-          opsStageBounds={opsSurfaceContext === 'chat-desktop-split' ? opsStageBounds : null}
-          opsSurfaceContext={opsSurfaceContext}
+          opsStageBounds={context === 'chat-desktop-split' ? bounds : null}
+          opsSurfaceContext={context}
           isPetDefaultBg={petBgId === 'default' && petStateBgMode !== 'animated'}
         />
         {theme === 'ops' && (

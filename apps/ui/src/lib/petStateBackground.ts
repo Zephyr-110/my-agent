@@ -6,6 +6,7 @@ import type { ChatPersonaMode } from './sessionIsolation.ts';
  * component (`StateBackgroundPlayer`) and queue reducer remain 100% persona-agnostic.
  */
 export const PET_STATE_BG_MANIFEST_URL = '/backgrounds/koukou/manifest.json';
+export const PET_STATE_BG_POSTER_URL = '/backgrounds/koukou/idle-poster.webp';
 
 export type PetStateBackgroundMode = 'animated' | 'off';
 

@@ -83,6 +83,8 @@ export function ApprovalsView({
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [manualReload, setManualReload] = useState(0);
+  const initialLoading = fetchedAt === 0 && loading;
+  const initialLoadFailed = fetchedAt === 0 && loadFailed;
 
   useEffect(() => {
     let cancelled = false;
@@ -172,7 +174,7 @@ export function ApprovalsView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const visibleIds = useMemo(() => visibleItems.map((i) => i.id), [visibleItems]);
   // Mark arrivals under the CRT as seen so they never stagger after the handoff.
-  const staggerSlots = useOnceSeenStagger(visibleIds, !loading, skipMotion ? 0 : undefined);
+  const staggerSlots = useOnceSeenStagger(visibleIds, !initialLoading, skipMotion ? 0 : undefined);
   const scrollFade = useScrollEdgeFade(scrollRef, `${visibleItems.length}:${filter}`);
 
   return (
@@ -202,8 +204,8 @@ export function ApprovalsView({
               activeKey={filter}
               onChange={setFilter}
               items={[
-                { key: 'PENDING', label: '待审批', badge: loading ? '…' : loadFailed ? null : pendingItems.length },
-                { key: 'ALL', label: '全部记录', badge: loading ? '…' : loadFailed ? null : allItems.length },
+                { key: 'PENDING', label: '待审批', badge: initialLoading ? '…' : initialLoadFailed ? null : pendingItems.length },
+                { key: 'ALL', label: '全部记录', badge: initialLoading ? '…' : initialLoadFailed ? null : allItems.length },
               ]}
             />
           }
@@ -218,7 +220,11 @@ export function ApprovalsView({
           </div>
         )}
 
-        {loading ? (
+        {loadFailed && !initialLoadFailed && !loading && (
+          <p role="status" className="text-sm text-[var(--text-secondary)]">刷新失败，当前显示上次加载的记录。</p>
+        )}
+
+        {initialLoading ? (
           <div className="space-y-4" aria-label="正在加载审批列表">
             <div className="muse-card p-[var(--density-card-pad)] space-y-3">
               <div className="skeleton h-5 w-48 rounded-[var(--radius-pill)]" />
@@ -229,7 +235,7 @@ export function ApprovalsView({
               </div>
             </div>
           </div>
-        ) : loadFailed ? (
+        ) : initialLoadFailed ? (
           <LoadError message="没能加载审批列表，请检查网络连接。" onRetry={() => setManualReload((n) => n + 1)} />
         ) : visibleItems.length === 0 ? (
           <div

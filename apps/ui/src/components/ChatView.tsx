@@ -2,6 +2,14 @@ import { ErrorDetails } from './ErrorDetails';
 import { platform } from '../platform/index.ts';
 import { detectChatErrorMessage } from '../lib/errorSummary';
 import { useBackOverlay } from '../lib/appBack';
+import {
+  CHAT_HISTORY_PAGE_SIZE,
+  type ChatHistorySnapshot,
+  historyPagesOverlap,
+  mergeSessionMessages,
+  rememberChatHistory,
+  shouldShowChatHistorySkeleton,
+} from '../lib/chatHistory';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -50,7 +58,7 @@ import {
   updateSessionDraft,
 } from '../lib/sessionIsolation';
 import { setStoredChatPersonaMode } from '../lib/submissionQueue';
-import { MONTHLY_QUOTA_MESSAGE } from '../lib/tenant';
+import { ApiError, MONTHLY_QUOTA_MESSAGE } from '../lib/tenant';
 import {
   CHAT_UPLOAD_ACCEPT,
   formatFileSize,
@@ -125,17 +133,6 @@ function formatTime(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function mergeSessionMessages(existing: MessageDto[], latest: MessageDto[]): MessageDto[] {
-  if (existing.length === 0) return latest;
-  if (latest.length === 0) return existing;
-  const latestMap = new Map(latest.map((m) => [m.id, m]));
-  const oldestLatestTs = latest[0]!.created_at;
-  const preservedOlder = existing.filter(
-    (m) => !latestMap.has(m.id) && m.created_at <= oldestLatestTs
-  );
-  return [...preservedOlder, ...latest];
-}
-
 export function ChatView({
   isActive = true,
   connected,
@@ -166,6 +163,7 @@ export function ChatView({
   onActiveTaskDetected,
 }: ChatViewProps) {
   const deletedSessionIds = useRef(new Set<string>());
+  const [historyCache] = useState(() => new Map<string, ChatHistorySnapshot>());
   const [localSessions, setLocalSessions] = useState<SessionDto[]>([]);
   const sessions = externalSessions && externalSessions.length > 0 ? externalSessions : localSessions;
   const updateSessions = useCallback(
@@ -251,21 +249,28 @@ export function ChatView({
   // Never commit the previous session's history or live tail under the new ID.
   const [viewSessionId, setViewSessionId] = useState(activeId);
   if (viewSessionId !== activeId) {
+    const cached = historyCache.get(activeId);
     setViewSessionId(activeId);
     resetLiveState();
-    setMessages([]);
-    setLoadedSession(null);
+    setMessages(cached?.messages ?? []);
+    setLoadedSession(cached?.session ?? null);
     setFailedSessionId(null);
     setTasks(null);
-    setHasMore(false);
+    setHasMore(cached?.hasMore ?? false);
+    setAnimatedMsgIds(new Set());
     setHasUnreadNew(false);
     setLoadingOlder(false);
-    setLoadingMessages(Boolean(activeId));
+    setLoadingMessages(Boolean(activeId && !cached));
   }
   useLayoutEffect(() => {
     sessionRef.current = createSessionScope(activeId);
     return cancelDeltaFrame;
   }, [activeId, cancelDeltaFrame]);
+  useLayoutEffect(() => {
+    if (loadedSession?.id === activeId && !deletedSessionIds.current.has(activeId)) {
+      rememberChatHistory(historyCache, { session: loadedSession, messages, hasMore });
+    }
+  }, [activeId, hasMore, historyCache, loadedSession, messages]);
 
   const toastTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -361,14 +366,16 @@ export function ChatView({
       const scope = sessionRef.current;
       if (!sid || scope.sessionId !== sid) return;
       const taskRevision = ++scope.taskRevision;
-      const data = await api.getSessionMessages(sid, 30);
-      if (sessionRef.current !== scope) return;
+      const request = ++scope.historyRequest;
+      const data = await api.getSessionMessages(sid, CHAT_HISTORY_PAGE_SIZE);
+      if (sessionRef.current !== scope || request < scope.appliedHistoryRequest) return;
+      scope.appliedHistoryRequest = request;
       setLoadedSession(data.session);
       setFailedSessionId(null);
       const wasStreamingLive = scope.hadLiveStream;
       if (options.replace) {
         setMessages(data.messages);
-        setHasMore(data.messages.length >= 30);
+        setHasMore(data.messages.length >= CHAT_HISTORY_PAGE_SIZE);
       } else {
         setMessages((prev) => {
           const prevIds = new Set(prev.map((m) => m.id));
@@ -431,6 +438,8 @@ export function ChatView({
     let cancelled = false;
     const scope = sessionRef.current;
     const taskRevision = ++scope.taskRevision;
+    const request = ++scope.historyRequest;
+    const cached = historyCache.get(activeId);
     pendingInitialAnchorRef.current = true;
     isAtBottomRef.current = true;
     savedScrollTopRef.current = null;
@@ -438,9 +447,11 @@ export function ChatView({
     loadingOlderRef.current = false;
     prevTailSigRef.current = '';
 
-    api.getSessionMessages(activeId, 30)
+    api.getSessionMessages(activeId, CHAT_HISTORY_PAGE_SIZE)
       .then((data) => {
-        if (cancelled || scope !== sessionRef.current || deletedSessionIds.current.has(data.session.id)) return;
+        if (cancelled || scope !== sessionRef.current || request < scope.appliedHistoryRequest ||
+            deletedSessionIds.current.has(data.session.id)) return;
+        scope.appliedHistoryRequest = request;
         setLoadedSession(data.session);
         setFailedSessionId(null);
         setLocalSessions((prev) =>
@@ -449,7 +460,7 @@ export function ChatView({
         onSessionsSync?.((prev) =>
           prev.some((s) => s.id === data.session.id) ? prev : [data.session, ...prev]
         );
-        setMessages(data.messages);
+        setMessages((previous) => mergeSessionMessages(previous, data.messages));
         setOptimisticMessages((prev) =>
           reconcileOptimisticWithPersisted(prev, data.messages, activeId)
         );
@@ -457,11 +468,21 @@ export function ChatView({
           scope.syncTasks(data.tasks);
           setTasks(data.tasks);
         }
-        setHasMore(data.messages.length >= 30);
-        setAnimatedMsgIds(new Set());
+        setHasMore((previous) => data.messages.length >= CHAT_HISTORY_PAGE_SIZE &&
+          (previous || !cached || !historyPagesOverlap(cached.messages, data.messages)));
       })
-      .catch(() => {
-        if (!cancelled && scope === sessionRef.current) setFailedSessionId(activeId);
+      .catch((error: unknown) => {
+        if (cancelled || scope !== sessionRef.current || request < scope.appliedHistoryRequest) return;
+        if (error instanceof ApiError && error.status === 404) {
+          scope.appliedHistoryRequest = request;
+          historyCache.delete(activeId);
+          setMessages([]);
+          setLoadedSession(null);
+          setHasMore(false);
+          setFailedSessionId(activeId);
+        } else if (!cached) {
+          setFailedSessionId(activeId);
+        }
       })
       .finally(() => {
         if (!cancelled && scope === sessionRef.current) setLoadingMessages(false);
@@ -469,7 +490,7 @@ export function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [activeId, historyAttempt, onSessionsSync]);
+  }, [activeId, historyAttempt, historyCache, onSessionsSync]);
 
   useEffect(() => {
     const reconnected = connected && !wasConnectedRef.current;
@@ -602,7 +623,9 @@ export function ChatView({
   const visibleMessages = useMemo(() => filterVisibleChatMessages(messages), [messages]);
   const activeOptimisticMessages = optimisticMessages.filter((m) => m.sessionId === activeId);
   const historyFailed = failedSessionId === activeId;
-  const isLoading = loadingInitial || loadingMessages || isSessionPending;
+  const isLoading = shouldShowChatHistorySkeleton(
+    activeId, loadedSessionId, loadingInitial || loadingMessages || isSessionPending,
+  );
 
   // Synchronous pre-paint layout effect:
   // 1) Initial / session-switch instant bottom anchoring (first frame, zero animation)
@@ -918,6 +941,7 @@ export function ChatView({
 
   const handleSessionDeleted = (deleted: SessionDto) => {
     deletedSessionIds.current.add(deleted.id);
+    historyCache.delete(deleted.id);
     const remove = (list: SessionDto[]) => list.filter((s) => s.id !== deleted.id);
     setLocalSessions(remove);
     setDrafts((previous) => updateSessionDraft(previous, deleted.id, ''));

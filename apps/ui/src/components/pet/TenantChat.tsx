@@ -135,7 +135,7 @@ export function TenantChat({
   return (
     <div data-theme="pet" className="app-shell-viewport relative flex overflow-hidden muse-canvas-glow text-[var(--text-primary)]">
       <RootSceneStage
-        activeTheme="pet" outgoingTheme={null} switchSeq={0} authed petBgId="default"
+        activeTheme="pet" outgoingTheme={null} authed petBgId="default"
         onMissingPetBackground={() => {}} petStateBgMode="animated" petTargetState={background.targetState}
         petEventPulse={background.eventPulse} isKoukouSleeping={background.isKoukouSleeping}
         opsManifestUrl="" opsSceneUrl="" opsBgMode="off" turnPhase={turn.phase} isSleeping={isSleeping}
