@@ -364,6 +364,32 @@ describe('@my-agent/brain core architecture', () => {
     expect(ctx.db.listSessions().some(({ kind }) => kind === 'heartbeat')).toBe(false);
   });
 
+  it('includes the latest linked execution in an approval detail response', async () => {
+    const createApproval = () => ctx.db.createApproval({
+      category: 'ops_shell', riskLevel: 'L3', title: 'Report fixture', payload: { command: 'echo fixture' },
+    });
+    const approval = createApproval();
+    const other = createApproval();
+    const request = (id: string) => ctx.app.request(`/api/approvals/${id}`, {
+      headers: { Authorization: `Bearer ${masterToken}` },
+    });
+    expect((await (await request(approval.id)).json()).data.execution).toBeNull();
+    ctx.db.updateApprovalDecision({ id: approval.id, status: 'APPROVED' });
+    ctx.db.addAuditLog({ approvalId: approval.id, command: 'echo fixture', exitCode: 1, outputTail: 'earlier' });
+    const latest = ctx.db.addAuditLog({
+      approvalId: approval.id, command: 'echo fixture', exitCode: 0, durationMs: 42,
+      outputTail: 'done MASTER_TOKEN=fixture-secret-redacted',
+    });
+    ctx.db.addAuditLog({ approvalId: other.id, command: 'echo other', outputTail: 'unrelated' });
+
+    const response = await request(approval.id);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({
+      id: approval.id,
+      execution: { exit_code: 0, output_tail: 'done MASTER_TOKEN=***', duration_ms: 42, created_at: latest.created_at },
+    });
+  });
+
   it('audits live secret values starting at 16 characters and only at word boundaries', () => {
     const repoDir = path.join(tmpDir, 'staged');
     fs.mkdirSync(repoDir);

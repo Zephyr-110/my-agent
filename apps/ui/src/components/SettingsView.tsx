@@ -11,13 +11,11 @@ import {
   Cpu,
   Fingerprint,
   ImagePlus,
-  KeyRound,
   Laptop,
   Loader2,
   Moon,
   Palette,
   Plug,
-  Route,
   Save,
   Smartphone,
   Sparkles,
@@ -60,7 +58,7 @@ import type { DefaultPersonaMode, PetStateBackgroundMode } from '../lib/petState
 import { LoadError } from './LoadError';
 import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
 import { UserManagement } from './settings/UserManagement';
-import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PageHeader, PageSelect } from './PageHeader';
 import { ErrorDetails } from './ErrorDetails';
 import { ConfirmProviderSave } from './settings/ConfirmProviderSave';
 import { PetBackgroundLayer } from './PetBackgroundLayer';
@@ -693,8 +691,9 @@ export function SettingsView({
         <PageHeader
           title="设置"
           description="配置大模型服务商、角色模型分工、双人格背景外观与设备登录安全"
-          tabs={
-            <SegmentedTabs
+          actions={
+            <PageSelect
+              label="设置分组"
               activeKey={section}
               onChange={setSection}
               items={[
@@ -702,24 +701,20 @@ export function SettingsView({
                   key: 'providers',
                   label: '模型凭证',
                   badge: loading ? '…' : modelsFailed ? null : providers.length,
-                  icon: <KeyRound className="h-3.5 w-3.5" />,
                 },
                 {
                   key: 'routes',
                   label: '角色路由',
                   badge: loading ? '…' : modelsFailed ? null : `${routes.length}/4`,
-                  icon: <Route className="h-3.5 w-3.5" />,
                 },
                 {
                   key: 'appearance',
                   label: '外观',
-                  icon: <Palette className="h-3.5 w-3.5" />,
                 },
                 {
                   key: 'security',
                   label: '安全与设备',
                   badge: loading ? '…' : securityFailed ? null : authSessions.length,
-                  icon: <Fingerprint className="h-3.5 w-3.5" />,
                 },
                 { key: 'users', label: '用户管理' },
               ]}

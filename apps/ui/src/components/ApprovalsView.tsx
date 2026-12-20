@@ -10,14 +10,14 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import type { ApprovalDto } from '@my-agent/shared';
+import type { ApprovalDto, ApprovalExecutionDto } from '@my-agent/shared';
 import { api } from '../lib/api';
 import { formatDateTime24 } from '../lib/formatDisplay';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import type { AppTheme } from '../lib/theme';
 import { LoadError } from './LoadError';
 import { CopyIdTag } from './CopyIdTag';
-import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PageHeader, PageSelect } from './PageHeader';
 import { PetAvatar } from './PetAvatar';
 
 interface ApprovalsViewProps {
@@ -64,6 +64,67 @@ function formatStatusLabel(status: ApprovalDto['status'], isL3: boolean): { text
         tone: 'bg-[var(--neutral-bg)] text-[var(--neutral-text)]',
       };
   }
+}
+
+function ExecutionResult({ approvalId, refreshAt }: { approvalId: string; refreshAt: number }) {
+  const [result, setResult] = useState<ApprovalExecutionDto | null | 'error'>();
+  useEffect(() => {
+    let current = true;
+    void api.getApproval(approvalId).then((detail) => {
+      if (current) setResult(detail.execution ?? null);
+    }).catch(() => {
+      if (current) setResult('error');
+    });
+    return () => { current = false; };
+  }, [approvalId, refreshAt]);
+
+  if (result === undefined) return <p role="status">正在读取执行结果…</p>;
+  if (result === 'error') return <p role="status">执行结果读取失败。</p>;
+  if (result === null) return <p>暂无执行记录。</p>;
+
+  return (
+    <div className="space-y-2" data-approval-execution="true">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium text-[var(--text-primary)]">执行结果</span>
+        {result.exit_code !== null && <span>退出码 {result.exit_code}</span>}
+        {result.duration_ms !== null && <span>耗时 {result.duration_ms} ms</span>}
+        <span>{formatDateTime24(result.created_at)}</span>
+      </div>
+      {result.output_tail && (
+        <pre className="max-h-64 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--terminal-bg)] p-3 text-sm text-[var(--terminal-text)] whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {result.output_tail}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function ApprovalDetails({ item, fullCommand, refreshAt }: {
+  item: ApprovalDto;
+  fullCommand: string | null;
+  refreshAt: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const hasExecution = item.status === 'APPROVED' || item.status === 'EDITED';
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm text-[var(--text-secondary)]">
+      <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+        {fullCommand ? '详情 · 完整命令' : '详情'}
+      </summary>
+      <div className="mt-2 min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <span>审批编号</span>
+          <CopyIdTag id={item.id} showRaw />
+        </div>
+        {fullCommand && (
+          <pre className="max-h-64 overflow-y-auto rounded-[var(--radius-control)] bg-[var(--terminal-bg)] p-3 text-sm text-[var(--terminal-text)] whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {fullCommand}
+          </pre>
+        )}
+        {open && hasExecution && <ExecutionResult approvalId={item.id} refreshAt={refreshAt} />}
+      </div>
+    </details>
+  );
 }
 
 export function ApprovalsView({
@@ -188,26 +249,27 @@ export function ApprovalsView({
           title="审批"
           description="高危主机命令经你确认后执行"
           actions={
-            <button
-              type="button"
-              disabled={loading}
-              data-loading={loading ? 'true' : undefined}
-              onClick={() => setManualReload((n) => n + 1)}
-              className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              刷新
-            </button>
-          }
-          tabs={
-            <SegmentedTabs
-              activeKey={filter}
-              onChange={setFilter}
-              items={[
-                { key: 'PENDING', label: '待审批', badge: initialLoading ? '…' : initialLoadFailed ? null : pendingItems.length },
-                { key: 'ALL', label: '全部记录', badge: initialLoading ? '…' : initialLoadFailed ? null : allItems.length },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <PageSelect
+                label="审批范围"
+                activeKey={filter}
+                onChange={setFilter}
+                items={[
+                  { key: 'PENDING', label: '待审批', badge: initialLoading ? '…' : initialLoadFailed ? null : pendingItems.length },
+                  { key: 'ALL', label: '全部记录', badge: initialLoading ? '…' : initialLoadFailed ? null : allItems.length },
+                ]}
+              />
+              <button
+                type="button"
+                disabled={loading}
+                data-loading={loading ? 'true' : undefined}
+                onClick={() => setManualReload((n) => n + 1)}
+                className="btn-secondary h-10 md:h-9 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                刷新
+              </button>
+            </div>
           }
         />
 
@@ -295,6 +357,9 @@ export function ApprovalsView({
                   : typeof item.payload.text === 'string'
                     ? item.payload.text
                     : JSON.stringify(item.payload, null, 2);
+              const foldCommand = !isPending && !isSocial && typeof item.payload.command === 'string' &&
+                (preview.length > 160 || preview.split('\n').length > 2);
+              const displayCommand = foldCommand ? `${preview.split('\n').slice(0, 2).join('\n').slice(0, 160).trimEnd()}…` : preview;
 
               return (
                 <article
@@ -439,11 +504,11 @@ export function ApprovalsView({
                         <div className="px-4 py-2 bg-[var(--terminal-header)] border-b border-[var(--terminal-border)] flex items-center gap-2">
                           <Terminal className="h-3 w-3 ml-2 text-[var(--terminal-muted)]" />
                           <span className="text-xs font-mono text-[var(--terminal-muted)]">
-                            即将执行的命令
+                            {isPending ? '即将执行的命令' : '审批命令'}
                           </span>
                         </div>
-                        <pre className="p-4 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap overflow-x-auto leading-relaxed">
-                          $ {preview}
+                        <pre data-command-preview={foldCommand ? 'folded' : undefined} className="p-4 text-sm font-mono text-[var(--terminal-text)] whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+                          $ {displayCommand}
                         </pre>
                       </div>
                     )}
@@ -452,16 +517,6 @@ export function ApprovalsView({
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="text-xs font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap tabular-nums">
                         <span>{formatDateTime24(item.created_at)}</span>
-                        <span>·</span>
-                        <details className="font-sans">
-                          <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
-                            详情
-                          </summary>
-                          <div className="mt-1 flex items-center gap-1">
-                            <span className="text-[var(--text-secondary)]">审批编号：</span>
-                            <CopyIdTag id={item.id} showRaw />
-                          </div>
-                        </details>
                       </div>
 
                       {isPending && (
@@ -537,6 +592,7 @@ export function ApprovalsView({
                         </div>
                       )}
                     </div>
+                    <ApprovalDetails item={item} fullCommand={foldCommand ? preview : null} refreshAt={fetchedAt} />
                   </div>
                 </article>
               );

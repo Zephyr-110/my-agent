@@ -5,6 +5,7 @@ import { DEFAULT_SCHEDULED_TASK_TARGET } from '@my-agent/shared';
 import type {
   ApprovalCategory,
   ApprovalDto,
+  ApprovalExecutionDto,
   ApprovalStatus,
   Attachment,
   LlmProtocol,
@@ -1538,6 +1539,21 @@ export class AgentDatabase {
     return this.sqlite
       .prepare('SELECT * FROM ops_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?')
       .all(limit, offset) as OpsAuditLogDto[];
+  }
+
+  getApprovalExecution(approvalId: string): ApprovalExecutionDto | null {
+    const execution = this.sqlite.prepare(`
+      SELECT exit_code, output_tail, duration_ms, created_at
+      FROM ops_audit_logs
+      WHERE approval_id = ?
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    `).get(approvalId) as ApprovalExecutionDto | undefined;
+    if (!execution) return null;
+    return {
+      ...execution,
+      output_tail: execution.output_tail === null ? null : redactOpsAuditText(execution.output_tail),
+    };
   }
 
   // --- LLM Providers & Role Routes ---

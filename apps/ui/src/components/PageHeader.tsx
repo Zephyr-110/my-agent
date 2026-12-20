@@ -42,6 +42,29 @@ export interface SegmentedTabItem<K extends string> {
   icon?: ReactNode;
 }
 
+export function PageSelect<K extends string>({ label, activeKey, items, onChange }: {
+  label: string;
+  activeKey: K;
+  items: ReadonlyArray<Pick<SegmentedTabItem<K>, 'key' | 'label' | 'badge'>>;
+  onChange: (key: K) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={activeKey}
+      onChange={(event) => {
+        const choice = items.find((item) => item.key === event.currentTarget.value);
+        if (choice) onChange(choice.key);
+      }}
+      className="h-10 md:h-9 max-w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+    >
+      {items.map(({ key, label: title, badge }) => (
+        <option key={key} value={key}>{title}{badge == null ? '' : `（${badge}）`}</option>
+      ))}
+    </select>
+  );
+}
+
 interface SliderRect {
   x: number;
   y: number;

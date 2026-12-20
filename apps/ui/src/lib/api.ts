@@ -2,6 +2,7 @@ import { platform } from '../platform/index.ts';
 import type {
   ApiResponse,
   ApprovalDecision,
+  ApprovalDetailDto,
   ApprovalDto,
   ApprovalStatus,
   Attachment,
@@ -489,8 +490,8 @@ export const api = {
     return approvals.filter((item) => !isPetSocialApproval(item));
   },
 
-  async getApproval(id: string): Promise<ApprovalDto> {
-    const approval = await request<ApprovalDto>(`/api/approvals/${encodeURIComponent(id)}`);
+  async getApproval(id: string): Promise<ApprovalDetailDto> {
+    const approval = await request<ApprovalDetailDto>(`/api/approvals/${encodeURIComponent(id)}`);
     if (isPetSocialApproval(approval)) throw new ApiError(404, 'NOT_FOUND', 'Approval not found');
     return approval;
   },

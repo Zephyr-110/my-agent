@@ -129,7 +129,7 @@ export function ConsoleScreenView({
             type="button"
             data-console-back="true"
             onClick={onBack}
-            className="btn-primary inline-flex h-10 md:h-9 px-4 text-sm items-center gap-2 cursor-pointer shrink-0"
+            className="btn-primary hidden md:inline-flex h-9 px-4 text-sm items-center gap-2 cursor-pointer shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>回家</span>
@@ -144,14 +144,14 @@ export function ConsoleScreenView({
           </div>
         </div>
 
-        <div className="min-w-0 max-w-full">
+        <nav aria-label="后台栏目" className="min-w-0 max-w-full">
           <SegmentedTabs
             size="sm"
             activeKey={section}
             onChange={onSectionChange}
             items={CONSOLE_TABS}
           />
-        </div>
+        </nav>
       </div>
 
       {/* Housed Existing Views (mounted verbatim without modifying internals) */}

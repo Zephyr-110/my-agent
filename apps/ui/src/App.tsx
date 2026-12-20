@@ -1,7 +1,7 @@
 import { AppUpdates } from './components/settings/AppUpdates';
 import { platform } from './platform/index.ts';
 import { handleAppBack, useBackRoute } from './lib/appBack';
-import { lazy, Suspense, type SetStateAction, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -263,7 +263,7 @@ function OwnerApp({
   const activePersona = getPersonaIdentity(activeTheme);
 
   // Sync theme attribute on <html>, browser tab document.title, and mobile status-bar theme-color
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyTheme(activeTheme);
     document.title = getPersonaIdentity(activeTheme).pageTitle;
   }, [activeTheme]);
@@ -921,13 +921,13 @@ function OwnerApp({
               <button
                 type="button"
                 data-mobile-back="true"
-                onClick={handleAppBack}
-                aria-label="返回"
-                title="返回上一页"
+                onClick={tab === 'console' ? () => navigateTab('home', { historyMode: 'replace' }) : handleAppBack}
+                aria-label={tab === 'console' ? '回家' : '返回'}
+                title={tab === 'console' ? '回家' : '返回上一页'}
                 className="md:hidden btn-tactile h-10 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-2 text-sm font-medium shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4 text-[var(--text-secondary)]" />
-                <span>返回</span>
+                <span>{tab === 'console' ? '回家' : '返回'}</span>
               </button>
             )}
 
@@ -999,6 +999,7 @@ function OwnerApp({
                 aria-hidden={tab !== 'home'}
                 inert={tab !== 'home'}
                 data-surface="chat"
+                data-theme={chatMode === 'pet' ? 'pet' : 'ops'}
                 data-console-transition-role={pageMotionRole('home')}
                 data-pane-entering={enteringTab === 'home' ? 'true' : undefined}
                 data-skip-motion={tab === 'home' && skipPaneMotion ? 'true' : undefined}
@@ -1071,6 +1072,7 @@ function OwnerApp({
                 aria-hidden={tab !== 'console'}
                 inert={tab !== 'console'}
                 data-surface="panel"
+                data-theme="ops"
                 data-console-transition-role={pageMotionRole('console')}
                 data-skip-motion={tab === 'console' && cameraActive ? 'true' : undefined}
                 data-pane-entering={enteringTab === 'console' ? 'true' : undefined}

@@ -532,7 +532,7 @@ export function ChatView({
   const waitingContinueTask = sessionTasks[0]?.status === 'WAITING_CONTINUE' ? sessionTasks[0] : null;
 
   // Reconcile App mode whenever activeSession resolves (guards stale persisted/URL mode mismatch)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeSession) return;
     onChatModeChange?.(sessionKindToChatMode(activeSession.kind));
   }, [activeSession, onChatModeChange]);

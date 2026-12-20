@@ -1,10 +1,8 @@
 import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
-  CalendarClock,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -33,7 +31,7 @@ import { ApiError } from '../lib/tenant';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
 import { OpsTasksPanel } from './ops/OpsTasksPanel';
-import { PageHeader, SegmentedTabs } from './PageHeader';
+import { PageHeader, PageSelect } from './PageHeader';
 import { ScheduledTasksPanel } from './ScheduledTasksPanel';
 
 type OpsViewTab = OpsAnchor | 'schedules';
@@ -252,20 +250,14 @@ export function OpsView({
     }
   };
 
-  const cpuPct = metrics ? Math.min(100, Math.max(0, metrics.cpu_usage_pct)) : 0;
-  const memPct =
-    metrics && metrics.mem_total_mb > 0
-      ? Math.min(100, Math.round((metrics.mem_used_mb / metrics.mem_total_mb) * 100))
-      : 0;
-  const diskPct = metrics ? Math.min(100, Math.max(0, metrics.disk_root_used_pct)) : 0;
-
-  // Health conclusion summary
-  const alerts: string[] = [];
-  if (metrics) {
-    if (cpuPct >= THRESHOLD_PCT) alerts.push(`CPU ${cpuPct.toFixed(1)}%`);
-    if (memPct >= THRESHOLD_PCT) alerts.push(`内存 ${memPct}%`);
-    if (diskPct >= THRESHOLD_PCT) alerts.push(`磁盘 ${diskPct.toFixed(1)}%`);
-  }
+  const formatPct = (value: number) => `${Math.min(100, Math.max(0, value)).toFixed(1)}%`;
+  const resources = metrics ? [
+    { id: 'cpu', label: 'CPU', usage: metrics.cpu_usage_pct },
+    { id: 'memory', label: '内存', usage: metrics.mem_total_mb > 0 ? (metrics.mem_used_mb / metrics.mem_total_mb) * 100 : null },
+    { id: 'disk', label: '磁盘', usage: metrics.disk_root_used_pct },
+  ] : [];
+  const alerts = resources.flatMap(({ label, usage }) =>
+    usage !== null && usage >= THRESHOLD_PCT ? [`${label} ${formatPct(usage)}`] : []);
   const hasAlert = alerts.length > 0;
 
   const scrollToSectionInstant = useCallback((anchor: OpsAnchor) => {
@@ -360,6 +352,16 @@ export function OpsView({
           description="资源异常与 /etc 配置快照（每 30 秒自动刷新）"
           actions={
             <div className="flex flex-wrap items-center gap-3">
+              <PageSelect
+                label="体检视图"
+                activeKey={activeAnchor}
+                onChange={handleAnchorClick}
+                items={[
+                  { key: 'health', label: '健康' },
+                  { key: 'snapshots', label: '快照' },
+                  { key: 'schedules', label: '定时任务' },
+                ]}
+              />
               <span className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] font-mono tabular-nums">
                 <Clock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                 {lastUpdated ? `最后更新 ${formatClockTime(lastUpdated)}` : '正在获取…'}
@@ -376,32 +378,6 @@ export function OpsView({
               </button>
             </div>
           }
-          tabs={
-            <nav aria-label="主机体检页内索引">
-              <SegmentedTabs
-                size="sm"
-                activeKey={activeAnchor}
-                onChange={handleAnchorClick}
-                items={[
-                  {
-                    key: 'health',
-                    label: '健康',
-                    icon: <Activity className="h-3.5 w-3.5" />,
-                  },
-                  {
-                    key: 'snapshots',
-                    label: '快照',
-                    icon: <RotateCcw className="h-3.5 w-3.5" />,
-                  },
-                  {
-                    key: 'schedules',
-                    label: '定时任务',
-                    icon: <CalendarClock className="h-3.5 w-3.5" />,
-                  },
-                ]}
-              />
-            </nav>
-          }
         />
 
         {activeAnchor === 'schedules' ? (
@@ -409,6 +385,18 @@ export function OpsView({
         ) : (
           <>
         <section ref={healthSectionRef} aria-label="主机健康概览" aria-live="polite" className="space-y-3">
+          {resources.length > 0 && (
+            <dl className="grid grid-cols-3 gap-2 sm:gap-3">
+              {resources.map(({ id, label, usage }) => (
+                <div key={id} data-host-resource={id} className="muse-card min-w-0 px-3 py-3 sm:px-4">
+                  <dt className="text-sm text-[var(--text-secondary)]">{label}</dt>
+                  <dd className="mt-1 font-mono text-lg sm:text-xl font-medium tabular-nums text-[var(--text-primary)]">
+                    {usage === null ? '—' : formatPct(usage)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {loading ? (
             <div className="skeleton h-16 w-full rounded-[var(--radius-card)]" />
           ) : !metrics ? (

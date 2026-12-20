@@ -639,9 +639,8 @@ body::before {
 }
 
 /* Ops chat bubbles & composer carry subtle translucency so nook lighting breathes softly on mobile */
-[data-theme='ops'] [data-surface='chat'] .assistant-bubble,
-[data-theme='ops'] [data-surface='chat'] .muse-card,
-[data-theme='ops'] [data-surface='chat'] .muse-card-soft {
+:is([data-theme='ops'] [data-surface='chat']:not([data-theme='pet']), [data-surface='chat'][data-theme='ops'])
+  :is(.assistant-bubble, .muse-card, .muse-card-soft) {
   background-color: color-mix(in srgb, var(--bg-card) 86%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);

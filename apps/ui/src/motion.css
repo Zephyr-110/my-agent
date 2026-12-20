@@ -1328,7 +1328,7 @@ body,
 }
 
 /* ============================================================================
- * Persona switch: crossfade the scene and animate shell colors together.
+ * Persona switch: crossfade the scene while swapping surface and text tokens together.
  * - Persona wordmark & avatar perform a subtle 0.98 -> 1 handover pop
  * ============================================================================ */
 
@@ -1388,10 +1388,7 @@ body,
 [data-persona-switching='true'] .muse-card-soft,
 [data-persona-switching='true'] .ops-ai-bubble,
 [data-persona-switching='true'] .assistant-bubble {
-  transition:
-    background-color var(--motion-duration-scene) var(--motion-ease-signature),
-    border-color var(--motion-duration-scene) var(--motion-ease-signature),
-    color var(--motion-duration-panel) var(--motion-ease-signature) !important;
+  transition: none !important;
 }
 
 [data-persona-switching='true'] [data-persona-handover='true'] {

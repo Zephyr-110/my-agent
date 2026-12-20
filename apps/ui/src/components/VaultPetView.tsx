@@ -348,7 +348,7 @@ export function VaultPetView({
               新增记忆
             </button>
           )}
-          tabs={
+          tabs={activeSubTab === undefined ? (
             <SegmentedTabs
               activeKey={subTab}
               onChange={setSubTab}
@@ -374,7 +374,7 @@ export function VaultPetView({
                 },
               ]}
             />
-          }
+          ) : undefined}
         />
 
         {statusMsg && (

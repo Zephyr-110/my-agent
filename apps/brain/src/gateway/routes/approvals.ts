@@ -21,7 +21,7 @@ export function registerApprovalRoutes(app: Hono, deps: BrainAppDeps): void {
         404
       );
     }
-    return c.json({ ok: true, data: approval });
+    return c.json({ ok: true, data: { ...approval, execution: deps.db.getApprovalExecution(id) } });
   });
 
   app.post('/api/approvals/:id/decide', async (c) => {

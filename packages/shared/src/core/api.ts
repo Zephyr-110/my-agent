@@ -183,6 +183,19 @@ export const ApprovalDtoSchema = z.object({
 });
 export type ApprovalDto = z.infer<typeof ApprovalDtoSchema>;
 
+export const ApprovalExecutionDtoSchema = z.object({
+  exit_code: z.number().nullable(),
+  output_tail: z.string().nullable(),
+  duration_ms: z.number().nullable(),
+  created_at: z.number(),
+});
+export type ApprovalExecutionDto = z.infer<typeof ApprovalExecutionDtoSchema>;
+
+export const ApprovalDetailDtoSchema = ApprovalDtoSchema.extend({
+  execution: ApprovalExecutionDtoSchema.nullable().optional(),
+});
+export type ApprovalDetailDto = z.infer<typeof ApprovalDetailDtoSchema>;
+
 export const MemoryProseSnapshotDtoSchema = z.object({
   title: z.string(),
   content: z.string(),
