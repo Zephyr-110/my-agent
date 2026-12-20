@@ -364,6 +364,10 @@ export const api = {
     });
   },
 
+  deleteSession(id: string): Promise<{ id: string }> {
+    return request(`/api/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
   getSessionMessages(
     sessionId: string,
     limit = 30,

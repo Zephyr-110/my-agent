@@ -127,6 +127,7 @@ export const SessionDtoSchema = z.object({
   summary: z.string().nullable(),
   created_at: z.number(),
   updated_at: z.number(),
+  is_default: z.boolean().optional(),
 });
 export type SessionDto = z.infer<typeof SessionDtoSchema>;
 

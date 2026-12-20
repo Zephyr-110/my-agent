@@ -1,8 +1,7 @@
 import { useBackOverlay } from '../lib/appBack';
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
-import { sanitizeRawSystemIds } from '../lib/formatDisplay';
 import type { AppTheme } from '../lib/theme';
 import { useMobileDrawerDrag } from '../lib/useMobileDrawerDrag';
 import { useAnimatedPresence } from '../lib/motionOrchestration';
@@ -12,6 +11,7 @@ import type { TabKey } from '../lib/routes';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../lib/scrollMotion';
 import { filterSessionsForChatMode } from '../lib/sessionIsolation';
 import { PetAvatar } from './PetAvatar';
+import { SessionListRows } from './chat/SessionListRows';
 
 export interface MobileNavItem {
   key: TabKey;
@@ -35,6 +35,7 @@ interface MobileSidebarDrawerProps {
   loadingSessions?: boolean;
   activeSessionId: string;
   onSelectSession: (sessionId: string) => void;
+  onSessionDeleted: (session: SessionDto) => void;
   onCreateSession: (kind: 'main' | 'pet') => void;
   activeTheme: AppTheme;
   avatarState?: PetAvatarState;
@@ -64,6 +65,7 @@ export function MobileSidebarDrawer({
   loadingSessions = false,
   activeSessionId,
   onSelectSession,
+  onSessionDeleted,
   onCreateSession,
   activeTheme,
   avatarState = 'idle',
@@ -296,43 +298,17 @@ export function MobileSidebarDrawer({
                   暂无{chatMode === 'pet' ? '抠抠' : '酷酷'}会话，点击上方新建
                 </div>
               ) : (
-                visibleSessions.map((s) => {
-                  const active = s.id === activeSessionId;
-                  const staggerIdx = sessionStagger.get(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      data-press-surface="row"
-                      data-session-item-id={s.id}
-                      data-session-kind={s.kind}
-                      data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-                      style={
-                        staggerIdx !== undefined
-                          ? ({ '--stagger-idx': staggerIdx } as CSSProperties)
-                          : undefined
-                      }
-                      onClick={() => {
-                        onSelectSession(s.id);
-                        onClose();
-                      }}
-                      className={`btn-tactile w-full min-h-[42px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                        staggerIdx !== undefined ? 'list-item-stagger' : ''
-                      } ${
-                        active
-                          ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-medium'
-                          : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm truncate">{sanitizeRawSystemIds(s.title)}</span>
-                        <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                          {s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
+                <SessionListRows
+                  sessions={visibleSessions}
+                  activeId={activeSessionId}
+                  stagger={sessionStagger}
+                  badgeFor={(s) => s.kind === 'pet' ? '抠抠' : s.kind === 'subagent' ? '后台' : '酷酷'}
+                  onSelect={(id) => {
+                    onSelectSession(id);
+                    onClose();
+                  }}
+                  onDeleted={onSessionDeleted}
+                />
               )}
             </div>
           </div>

@@ -25,7 +25,9 @@ export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
   }
 
   app.get('/api/chat/sessions', (c) => {
-    return c.json({ ok: true, data: deps.db.listSessions() });
+    const defaults = new Set([deps.db.getDefaultSession('main')?.id, deps.db.getDefaultSession('pet')?.id]);
+    const sessions = deps.db.listSessions().map((s) => ({ ...s, is_default: defaults.has(s.id) }));
+    return c.json({ ok: true, data: sessions });
   });
 
   app.post('/api/chat/sessions', async (c) => {
@@ -46,6 +48,27 @@ export function registerChatRoutes(app: Hono, deps: TenantAppDeps): void {
       (parsed.data.kind === 'pet' ? '电子宠物新会话' : '主机管家新对话');
     const session = deps.db.createSession({ kind, title });
     return c.json({ ok: true, data: session }, 201);
+  });
+
+  app.delete('/api/chat/sessions/:id', async (c) => {
+    const id = c.req.param('id');
+    const blocked = deps.db.getSessionDeletionBlock(id);
+    if (blocked === null) {
+      // An aborted or completed task may still be finishing its runtime callbacks.
+      await Promise.all([id, ...deps.db.listChildTaskSessionIds(id)]
+        .map((sessionId) => deps.runtime.waitForSessionIdle(sessionId)));
+    }
+    const result = blocked ?? deps.db.deleteSession(id);
+    switch (result) {
+      case 'not_found':
+        return c.json({ ok: false, error: { code: 'NOT_FOUND', message: '会话不存在。' } }, 404);
+      case 'protected':
+        return c.json({ ok: false, error: { code: 'DEFAULT_SESSION', message: '默认主会话不能删除。' } }, 403);
+      case 'busy':
+        return c.json({ ok: false, error: { code: 'SESSION_BUSY', message: '会话有未结束的任务，请先结束任务再删除。' } }, 409);
+      case 'deleted':
+        return c.json({ ok: true, data: { id } });
+    }
   });
 
   app.get('/api/chat/sessions/:id/messages', (c) => {

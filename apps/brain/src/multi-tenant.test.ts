@@ -135,6 +135,10 @@ describe('multi-tenant backend', () => {
     await vi.waitFor(() => expect(ctx.findTenant(alice.userId)!.db.getTask(taskId)?.status).toBe('FAILED'));
     expect((await request(ctx, messagePath, bob.token)).status).toBe(404);
     expect((await request(ctx, messagePath, master)).status).toBe(404);
+    expect((await request(ctx, `/api/chat/sessions/${sessionId}`, bob.token, 'DELETE')).status).toBe(404);
+    expect((await request(ctx, `/api/chat/sessions/${sessionId}`, master, 'DELETE')).status).toBe(404);
+    expect((await request(ctx, `/api/chat/sessions/${sessionId}`, undefined, 'DELETE')).status).toBe(401);
+    expect((await request(ctx, '/api/chat/sessions/sess_pet', alice.token, 'DELETE')).status).toBe(403);
     expect((await request(ctx, `/api/chat/tasks/${taskId}/abort`, bob.token, 'POST')).status).toBe(404);
     expect((await (await request(ctx, '/api/chat/sessions/sess_pet/messages', bob.token)).json()).data.messages)
       .toEqual([]);

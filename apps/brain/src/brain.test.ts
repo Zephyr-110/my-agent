@@ -155,6 +155,15 @@ describe('@my-agent/brain core architecture', () => {
   let mockHand: ReturnType<typeof createMockHand>;
   const masterToken = 'test-master-token-999';
   const hmacSecret = 'test-hmac-secret-999';
+  const healthBase = Date.UTC(2026, 11, 19, 0);
+
+  const sampleHealth = (minute: number, { cpu = 20, memory = 20, disk = 20 } = {}) => {
+    mockHand.sysMetrics = async () => ({
+      cpu_usage_pct: cpu, load_avg: [0, 0, 0], mem_total_mb: 1000, mem_used_mb: memory * 10,
+      swap_total_mb: 0, swap_used_mb: 0, disk_root_used_pct: disk, uptime_sec: 123456,
+    });
+    return ctx.heartbeat.runJobById('ops.health_check', new Date(healthBase + minute * 60_000));
+  };
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-agent-brain-test-'));
@@ -185,37 +194,144 @@ describe('@my-agent/brain core architecture', () => {
     expect(fs.existsSync(path.join(tmpDir, 'memories', 'evil.md'))).toBe(false);
   });
 
-  it('deduplicates resource alerts by category until recovery without creating sessions or tasks', async () => {
-    const healthy = await mockHand.sysMetrics();
-    const base = Date.UTC(2026, 11, 19, 0);
+  it('reports once when usage oscillates across the upper threshold without recovering', async () => {
     const sessions = ctx.db.listSessions().map(({ id }) => id).sort();
-    const sample = (minute: number, cpu: number, disk: number) => {
-      mockHand.sysMetrics = async () => ({ ...healthy, cpu_usage_pct: cpu, disk_root_used_pct: disk });
-      return ctx.heartbeat.runJobById('ops.health_check', new Date(base + minute * 60_000));
-    };
+    const sample = (minute: number, cpu: number) => sampleHealth(minute, { cpu });
     const broadcasts = vi.spyOn(ctx.wsHub, 'broadcast');
 
-    expect(await sample(0, 85, 20)).toBe(true);
-    expect(await sample(20, 98, 20)).toBe(false);
-    expect(await sample(21, 98, 91)).toBe(true);
+    expect(await sample(0, 85)).toBe(false);
+    expect(await sample(1, 85)).toBe(false);
+    expect(await sample(2, 85)).toBe(true);
+    const oscillating = [84, 85, 86, 89, 70, 90, 91, 92];
+    for (const [index, pct] of oscillating.entries()) {
+      expect(await sample(index + 3, pct)).toBe(false);
+    }
     expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toEqual({
-      count: 3, firstSeenAt: base, lastSeenAt: base + 21 * 60_000, resolvedAt: null,
+      count: 9, firstSeenAt: healthBase + 2 * 60_000, lastSeenAt: healthBase + 10 * 60_000, resolvedAt: null,
     });
-    expect(await sample(22, 80, 91)).toBe(false);
-    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toMatchObject({
-      count: 3, lastSeenAt: base + 21 * 60_000, resolvedAt: base + 22 * 60_000,
-    });
-    expect(await sample(23, 92, 91)).toBe(true);
-    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toMatchObject({
-      count: 1, firstSeenAt: base + 23 * 60_000, resolvedAt: null,
-    });
+    expect(await sample(11, 69.9)).toBe(false);
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value)
+      .toMatchObject({ resolvedAt: healthBase + 11 * 60_000 });
     const messages = ctx.db.listMessages('sess_main');
-    expect(messages.map(({ role }) => role)).toEqual(['system', 'system', 'system']);
-    expect(messages.filter(({ content }) => content.includes('CPU'))).toHaveLength(2);
+    expect(messages.map(({ role }) => role)).toEqual(['system']);
+    expect(messages[0]?.content).toContain('CPU');
     expect(broadcasts.mock.calls.filter(([event]) => typeof event !== 'string' &&
-      event.type === 'chat.system_notice')).toHaveLength(3);
+      event.type === 'chat.system_notice')).toHaveLength(1);
     expect(ctx.db.listSessions().map(({ id }) => id).sort()).toEqual(sessions);
     expect(ctx.db.listTasksBySession('sess_main', 10)).toHaveLength(0);
+  });
+
+  it('ignores spikes and resets the consecutive sample count below 85%', async () => {
+    const usage = [100, 84, 90, 91, 84, 90, 20];
+    for (const [minute, cpu] of usage.entries()) {
+      expect(await sampleHealth(minute, { cpu })).toBe(false);
+    }
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')).toBeNull();
+    expect(ctx.db.listMessages('sess_main')).toEqual([]);
+  });
+
+  it('notifies only on the third consecutive high sample for CPU, memory and disk', async () => {
+    const high = { cpu: 85, memory: 85, disk: 85 };
+    expect(await sampleHealth(0, high)).toBe(false);
+    expect(await sampleHealth(1, high)).toBe(false);
+    expect(ctx.db.listMessages('sess_main')).toEqual([]);
+    expect(await sampleHealth(2, high)).toBe(true);
+    expect(ctx.db.listMessages('sess_main').map((message) => message.content)).toEqual(expect.arrayContaining([
+      expect.stringContaining('CPU使用率 85.0%'),
+      expect.stringContaining('内存使用率 85.0%'),
+      expect.stringContaining('根分区磁盘使用率 85.0%'),
+    ]));
+  });
+
+  it('records a new episode during cooldown without notifying before the 30-minute boundary', async () => {
+    const cpuHot = { cpu: 91 };
+    for (const minute of [0, 1, 2]) await sampleHealth(minute, cpuHot);
+    expect(await sampleHealth(3)).toBe(false);
+    for (let minute = 4; minute < 33; minute++) {
+      expect(await sampleHealth(minute, cpuHot)).toBe(false);
+    }
+    expect(ctx.db.getAppSetting('heartbeat.incident.cpu')?.value).toEqual({
+      count: 27, firstSeenAt: healthBase + 6 * 60_000, lastSeenAt: healthBase + 32 * 60_000,
+      resolvedAt: null, notifyAfter: healthBase + 33 * 60_000,
+    });
+    expect(ctx.db.listMessages('sess_main')).toHaveLength(1);
+    expect(await sampleHealth(33, cpuHot)).toBe(true);
+    expect(await sampleHealth(34, cpuHot)).toBe(false);
+    expect(ctx.db.listMessages('sess_main')).toHaveLength(2);
+  });
+
+  it('can notify on a fresh three-sample episode after cooldown', async () => {
+    const cpuHot = { cpu: 91 };
+    for (const minute of [0, 1, 2]) await sampleHealth(minute, cpuHot);
+    expect(await sampleHealth(3)).toBe(false);
+    expect(await sampleHealth(33, cpuHot)).toBe(false);
+    expect(await sampleHealth(34, cpuHot)).toBe(false);
+    expect(await sampleHealth(35, cpuHot)).toBe(true);
+    expect(ctx.db.listMessages('sess_main')).toHaveLength(2);
+  });
+
+  it('deletes a historical chat and its messages, tasks and FTS rows through the API', async () => {
+    const { db } = ctx;
+    const session = db.createSession({ kind: 'heartbeat', title: '旧 heartbeat' });
+    const message = db.addMessage({ sessionId: session.id, role: 'user', content: 'sessionpurgefixture' });
+    const task = db.createTask({ sessionId: session.id, mode: 'ops', goal: 'old', maxSteps: 3, status: 'COMPLETED' });
+    const otherMessage = db.addMessage({ sessionId: 'sess_main', role: 'user', content: 'sessionpurgefixture' });
+    const schedule = db.createScheduledTask({
+      title: '仍可运行的定时任务', prompt: 'check', schedule: { kind: 'once', run_at: Date.now() + 60_000 },
+      persona: 'ops', targetSessionId: session.id, nextRunAt: Date.now() + 60_000,
+    });
+    db.updateScheduledTask(schedule.id, { last_result_ref: `session:${session.id}:task:${task.id}` });
+    expect(db.searchSessionsFts('sessionpurgefixture').map((row) => row.message_id))
+      .toEqual(expect.arrayContaining([message.id, otherMessage.id]));
+
+    const response = await ctx.app.request(`/api/chat/sessions/${session.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${masterToken}` },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: { id: session.id } });
+    expect(db.getSession(session.id)).toBeNull();
+    expect(db.listMessages(session.id)).toEqual([]);
+    expect(db.getTask(task.id)).toBeNull();
+    expect(db.sqlite.prepare('SELECT 1 FROM messages_fts WHERE session_id = ?').get(session.id)).toBeUndefined();
+    expect(db.searchSessionsFts('sessionpurgefixture').map((row) => row.message_id)).toEqual([otherMessage.id]);
+    expect(db.getScheduledTask(schedule.id)).toMatchObject({ target_session_id: 'default', last_result_ref: null });
+  });
+
+  it('keeps both default threads and refuses deletion while a task is unfinished', async () => {
+    const { db } = ctx;
+    const target = db.createSession({ kind: 'pet', title: '额外陪伴会话' });
+    const task = db.createTask({ sessionId: target.id, mode: 'pet_social', goal: 'busy', maxSteps: 3 });
+    const remove = (id: string) => ctx.app.request(`/api/chat/sessions/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${masterToken}` },
+    });
+    expect((await remove('sess_main')).status).toBe(403);
+    expect((await remove('sess_pet')).status).toBe(403);
+    expect(db.getSession('sess_main')).not.toBeNull();
+    expect(db.getSession('sess_pet')).not.toBeNull();
+    for (const status of ['PENDING', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_CONTINUE'] as const) {
+      db.updateTask(task.id, { status });
+      expect((await remove(target.id)).status).toBe(409);
+      expect(db.getTask(task.id)?.status).toBe(status);
+    }
+    db.updateTask(task.id, { status: 'ABORTED' });
+    expect((await remove(target.id)).status).toBe(200);
+    expect((await remove(target.id)).status).toBe(404);
+  });
+
+  it('rolls back the FTS removal if SQLite cannot delete the session', () => {
+    const { db } = ctx;
+    const session = db.createSession({ kind: 'heartbeat', title: '事务回滚' });
+    const message = db.addMessage({ sessionId: session.id, role: 'user', content: 'rollbackfixture' });
+    db.sqlite.exec(`
+      CREATE TRIGGER test_reject_session_deletion BEFORE DELETE ON sessions
+      BEGIN SELECT RAISE(ABORT, 'test rollback'); END;
+    `);
+    expect(() => db.deleteSession(session.id)).toThrow('test rollback');
+    expect(db.getSession(session.id)).not.toBeNull();
+    expect(db.listMessages(session.id)).toHaveLength(1);
+    expect(db.searchSessionsFts('rollbackfixture')[0]?.message_id).toBe(message.id);
   });
 
   it('posts a single checklist reminder until all open items are resolved', async () => {

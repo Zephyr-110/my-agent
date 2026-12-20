@@ -1,10 +1,10 @@
-import { type CSSProperties, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { SessionDto } from '@my-agent/shared';
-import { sanitizeRawSystemIds } from '../../lib/formatDisplay';
 import { useAnimatedPresence } from '../../lib/motionOrchestration';
 import { useOnceSeenStagger, useScrollEdgeFade } from '../../lib/scrollMotion';
 import { type ChatPersonaMode, filterSessionsForChatMode } from '../../lib/sessionIsolation';
+import { SessionListRows } from './SessionListRows';
 
 interface ChatSessionDrawerProps {
   petName?: string;
@@ -14,6 +14,7 @@ interface ChatSessionDrawerProps {
   sessions: SessionDto[];
   activeId: string;
   onSelect: (id: string) => void;
+  onDeleted: (session: SessionDto) => void;
   onCreate: (kind: 'main' | 'pet') => void;
   onClose: () => void;
 }
@@ -32,6 +33,7 @@ export function ChatSessionDrawer({
   sessions,
   activeId,
   onSelect,
+  onDeleted,
   onCreate,
   onClose,
 }: ChatSessionDrawerProps) {
@@ -91,41 +93,17 @@ export function ChatSessionDrawer({
             暂无会话，点击上方新建
           </div>
         ) : (
-          visibleSessions.map((s) => {
-            const active = s.id === activeId;
-            const staggerIdx = stagger.get(s.id);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                data-press-surface="row"
-                data-session-item-id={s.id}
-                data-session-kind={s.kind}
-                data-stagger-item={staggerIdx !== undefined ? 'true' : undefined}
-                style={
-                  staggerIdx !== undefined ? ({ '--stagger-idx': staggerIdx } as CSSProperties) : undefined
-                }
-                onClick={() => {
-                  onSelect(s.id);
-                  onClose();
-                }}
-                className={`btn-tactile w-full min-h-[42px] md:min-h-[36px] text-left px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${
-                  staggerIdx !== undefined ? 'list-item-stagger' : ''
-                } ${
-                  active
-                    ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm font-medium'
-                    : 'border-transparent hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm truncate">{sanitizeRawSystemIds(s.title)}</span>
-                  {!petName && <span className="text-xs px-2 py-1 rounded-[var(--radius-pill)] bg-[var(--neutral-bg)] text-[var(--neutral-text)] shrink-0">
-                    {s.kind === 'pet' ? '陪伴' : s.kind === 'subagent' ? '后台' : '运维'}
-                  </span>}
-                </div>
-              </button>
-            );
-          })
+          <SessionListRows
+            sessions={visibleSessions}
+            activeId={activeId}
+            stagger={stagger}
+            badgeFor={(s) => petName ? undefined : s.kind === 'pet' ? '陪伴' : s.kind === 'subagent' ? '后台' : '运维'}
+            onSelect={(id) => {
+              onSelect(id);
+              onClose();
+            }}
+            onDeleted={onDeleted}
+          />
         )}
       </div>
     </aside>

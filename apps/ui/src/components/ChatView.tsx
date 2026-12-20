@@ -44,6 +44,7 @@ import {
   createSessionScope,
   filterSessionsForChatMode,
   findPreferredSessionForMode,
+  findSessionAfterDeletion,
   resolveChatSessionPresentation,
   sessionKindToChatMode,
   updateSessionDraft,
@@ -100,6 +101,7 @@ interface ChatViewProps {
   onActiveSessionIdChange?: (sessionId: string) => void;
   externalSessions?: SessionDto[];
   onSessionsSync?: (updater: SessionDto[] | ((prev: SessionDto[]) => SessionDto[])) => void;
+  onSessionDeleted?: (session: SessionDto) => void;
   chatMode?: 'main' | 'pet';
   onChatModeChange?: (mode: 'main' | 'pet') => void;
   petState: PetAvatarState;
@@ -145,6 +147,7 @@ export function ChatView({
   onActiveSessionIdChange,
   externalSessions,
   onSessionsSync,
+  onSessionDeleted,
   chatMode,
   onChatModeChange,
   petState,
@@ -162,12 +165,14 @@ export function ChatView({
   onUserMessageSent,
   onActiveTaskDetected,
 }: ChatViewProps) {
+  const deletedSessionIds = useRef(new Set<string>());
   const [localSessions, setLocalSessions] = useState<SessionDto[]>([]);
   const sessions = externalSessions && externalSessions.length > 0 ? externalSessions : localSessions;
   const updateSessions = useCallback(
     (list: SessionDto[]) => {
-      setLocalSessions(list);
-      onSessionsSync?.(list);
+      const remaining = list.filter((s) => !deletedSessionIds.current.has(s.id));
+      setLocalSessions(remaining);
+      onSessionsSync?.(remaining);
     },
     [onSessionsSync]
   );
@@ -401,8 +406,9 @@ export function ChatView({
     let cancelled = false;
     api
       .listSessions()
-      .then((list) => {
+      .then((incoming) => {
         if (cancelled) return;
+        const list = incoming.filter((s) => !deletedSessionIds.current.has(s.id));
         updateSessions(list);
         if (list.length > 0) {
           const desiredMode = initialChatModeRef.current ?? 'main';
@@ -434,7 +440,7 @@ export function ChatView({
 
     api.getSessionMessages(activeId, 30)
       .then((data) => {
-        if (cancelled || scope !== sessionRef.current) return;
+        if (cancelled || scope !== sessionRef.current || deletedSessionIds.current.has(data.session.id)) return;
         setLoadedSession(data.session);
         setFailedSessionId(null);
         setLocalSessions((prev) =>
@@ -910,6 +916,22 @@ export function ChatView({
     setActiveId(sessionId);
   };
 
+  const handleSessionDeleted = (deleted: SessionDto) => {
+    deletedSessionIds.current.add(deleted.id);
+    const remove = (list: SessionDto[]) => list.filter((s) => s.id !== deleted.id);
+    setLocalSessions(remove);
+    setDrafts((previous) => updateSessionDraft(previous, deleted.id, ''));
+    setOptimisticMessages((previous) => previous.filter((m) => m.sessionId !== deleted.id));
+    if (onSessionDeleted) {
+      onSessionDeleted(deleted);
+      return;
+    }
+    onSessionsSync?.(remove);
+    if (sessionRef.current.sessionId === deleted.id) {
+      setActiveId(findSessionAfterDeletion(sessions, deleted)?.id ?? '');
+    }
+  };
+
   const handleSwitchMode = useCallback(
     async (kind: 'main' | 'pet') => {
       if (kind === currentMode) return;
@@ -1028,6 +1050,7 @@ export function ChatView({
         sessions={sessions}
         activeId={activeId}
         onSelect={handleSelectSession}
+        onDeleted={handleSessionDeleted}
         onCreate={(kind) => void handleCreateSession(kind)}
         onClose={() => setShowSessionsDrawer(false)}
       />

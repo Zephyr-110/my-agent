@@ -4,6 +4,8 @@ import {
   createSessionScope,
   filterSessionsForChatMode,
   findPreferredSessionForMode,
+  findSessionAfterDeletion,
+  isDefaultSession,
   isSessionInChatMode,
   resolveChatSessionPresentation,
   resolveSessionTarget,
@@ -71,6 +73,18 @@ test('sessionKindToChatMode and findPreferredSessionForMode resolve target mode 
   );
   assert.equal(isSessionInChatMode({ kind: 'subagent' }, 'main'), true);
   assert.equal(isSessionInChatMode({ kind: 'subagent' }, 'pet'), false);
+});
+
+test('deleting the current chat returns to the same persona’s default session', () => {
+  const sessions = [
+    ...SAMPLE_SESSIONS,
+    { id: 'legacy-default', kind: 'main', is_default: true },
+    { id: 'sess_pet', kind: 'pet' },
+  ];
+  assert.equal(findSessionAfterDeletion(sessions, { id: 's-hb', kind: 'heartbeat' })?.id, 'legacy-default');
+  assert.equal(findSessionAfterDeletion(sessions, { id: 's-pet-1', kind: 'pet' })?.id, 'sess_pet');
+  assert.equal(isDefaultSession(sessions[0]), false);
+  assert.equal(isDefaultSession(sessions.at(-1)), true);
 });
 
 test('resolveSessionTarget and resolveChatSessionPresentation guard cross-mode frames', () => {

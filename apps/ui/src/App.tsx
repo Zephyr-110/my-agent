@@ -1,7 +1,7 @@
 import { AppUpdates } from './components/settings/AppUpdates';
 import { platform } from './platform/index.ts';
 import { handleAppBack, useBackRoute } from './lib/appBack';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, type SetStateAction, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -78,6 +78,7 @@ import {
 } from './lib/routes';
 import {
   findPreferredSessionForMode,
+  findSessionAfterDeletion,
   resolveSessionTarget,
 } from './lib/sessionIsolation';
 import {
@@ -159,6 +160,13 @@ function OwnerApp({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const deletedSessionIds = useRef(new Set<string>());
+  const syncSessions = useCallback((update: SetStateAction<SessionDto[]>) => {
+    setSessions((previous) => {
+      const next = typeof update === 'function' ? update(previous) : update;
+      return next.filter((s) => !deletedSessionIds.current.has(s.id));
+    });
+  }, []);
 
   const globalToastTimerRef = useRef<number | null>(null);
   const [focusApprovalId, setFocusApprovalId] = useState<string | null>(
@@ -292,9 +300,10 @@ function OwnerApp({
         if (!cancelled) setLoadingSessions(true);
         return api.listSessions();
       })
-      .then((list) => {
+      .then((incoming) => {
         if (cancelled) return;
-        setSessions(list);
+        const list = incoming.filter((s) => !deletedSessionIds.current.has(s.id));
+        syncSessions(list);
         if (list.length > 0) {
           const currentId = activeChatSessionIdRef.current;
           const preferred = findPreferredSessionForMode(list, chatModeRef.current);
@@ -317,7 +326,7 @@ function OwnerApp({
     return () => {
       cancelled = true;
     };
-  }, [mobileSidebarOpen]);
+  }, [mobileSidebarOpen, syncSessions]);
 
   useEffect(dismissMobileKeyboard, [tab, consoleSection, settingsSection, mobileSidebarOpen, paletteOpen]);
 
@@ -680,6 +689,17 @@ function OwnerApp({
     [navigateTab, sessions]
   );
 
+  const handleSessionDeleted = (deleted: SessionDto) => {
+    deletedSessionIds.current.add(deleted.id);
+    syncSessions((previous) => previous);
+    if (activeChatSessionIdRef.current !== deleted.id) return;
+    const fallback = findSessionAfterDeletion(sessions, deleted);
+    setActiveChatSessionId(fallback?.id ?? '');
+    if (parseDeepLink().sessionId === deleted.id) {
+      syncBrowserPath(fallback ? `/chat?session=${encodeURIComponent(fallback.id)}` : '/', 'replace');
+    }
+  };
+
   const handleSidebarCreateSession = useCallback(
     async (kind: 'main' | 'pet') => {
       try {
@@ -688,7 +708,7 @@ function OwnerApp({
           getPersonaIdentity(kind === 'pet' ? 'pet' : 'ops').newSessionTitle
         );
         const list = await api.listSessions();
-        setSessions(list);
+        syncSessions(list);
         setActiveChatSessionId(created.id);
         setStoredChatPersonaMode(kind);
         setChatMode(kind);
@@ -697,7 +717,7 @@ function OwnerApp({
         showGlobalNotice('新建会话失败，请稍后重试');
       }
     },
-    [navigateTab, showGlobalNotice]
+    [navigateTab, showGlobalNotice, syncSessions]
   );
 
   const handleSidebarSwitchMode = useCallback(
@@ -970,7 +990,8 @@ function OwnerApp({
                     connected={connected}
                     subscribeWs={subscribe}
                     externalSessions={sessions}
-                    onSessionsSync={setSessions}
+                    onSessionsSync={syncSessions}
+                    onSessionDeleted={handleSessionDeleted}
                     activeSessionId={activeChatSessionId}
                     onActiveSessionIdChange={setActiveChatSessionId}
                     chatMode={chatMode}
@@ -1081,6 +1102,7 @@ function OwnerApp({
         loadingSessions={loadingSessions}
         activeSessionId={activeChatSessionId}
         onSelectSession={handleSidebarSelectSession}
+        onSessionDeleted={handleSessionDeleted}
         onCreateSession={(kind) => void handleSidebarCreateSession(kind)}
         activeTheme={activeTheme}
         avatarState={headerTurnState}

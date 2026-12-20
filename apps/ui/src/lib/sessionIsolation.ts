@@ -45,6 +45,20 @@ export function findPreferredSessionForMode<T extends Pick<SessionDto, 'id' | 'k
   return sessions.find((s) => s.kind === 'main') ?? sessions.find((s) => s.kind !== 'pet');
 }
 
+export function isDefaultSession(session: Pick<SessionDto, 'id' | 'is_default'>): boolean {
+  return session.is_default ?? (session.id === 'sess_main' || session.id === 'sess_pet');
+}
+
+export function findSessionAfterDeletion<T extends Pick<SessionDto, 'id' | 'kind' | 'is_default'>>(
+  sessions: readonly T[],
+  deleted: Pick<SessionDto, 'id' | 'kind'>,
+): T | undefined {
+  const mode = sessionKindToChatMode(deleted.kind);
+  const remaining = sessions.filter((s) => s.id !== deleted.id);
+  return remaining.find((s) => s.kind === mode && isDefaultSession(s))
+    ?? findPreferredSessionForMode(remaining, mode);
+}
+
 export function resolveSessionTarget<T extends Pick<SessionDto, 'id' | 'kind'>>(
   sessions: readonly T[],
   sessionId: string | null | undefined

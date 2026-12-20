@@ -84,7 +84,6 @@ export function bootstrapBrain(
   vault.ensureInitialized();
   seedSkillsFromDir(config.seedSkillsDir, config.opsSkillsDir);
   const { main } = db.ensureDefaultSessions();
-  const primarySession = db.getSession('sess_main');
   backfillMissingPetDraftReviews({ db, vault });
 
   const skills = new SkillRegistry(config.skillsDir, {
@@ -178,7 +177,7 @@ export function bootstrapBrain(
   const heartbeat = new HeartbeatScheduler(db, runtime);
   const heartbeatAlerts = new HeartbeatAlerts(
     db,
-    primarySession?.kind === 'main' ? primarySession.id : main.id,
+    main.id,
     (sessionId) => wsHub.broadcast({
       type: 'chat.system_notice',
       payload: { session_id: sessionId },

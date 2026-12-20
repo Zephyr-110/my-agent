@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { DEFAULT_SCHEDULED_TASK_TARGET } from '@my-agent/shared';
 import type {
   ApprovalCategory,
   ApprovalDto,
@@ -584,16 +585,21 @@ export class AgentDatabase {
   // --- Sessions ---
 
   ensureDefaultSessions(): { main: SessionDto; pet: SessionDto } {
-    const existing = this.listSessions();
-    let main = existing.find((s) => s.kind === 'main');
-    if (!main) {
-      main = this.createSession({ id: 'sess_main', kind: 'main', title: '抠抠 · 主对话' });
-    }
-    let pet = existing.find((s) => s.kind === 'pet');
-    if (!pet) {
-      pet = this.createSession({ id: 'sess_pet', kind: 'pet', title: '抠抠 · 营业台' });
-    }
+    const main = this.getDefaultSession('main')
+      ?? this.createSession({ id: 'sess_main', kind: 'main', title: '抠抠 · 主对话' });
+    const pet = this.getDefaultSession('pet')
+      ?? this.createSession({ id: 'sess_pet', kind: 'pet', title: '抠抠 · 营业台' });
     return { main, pet };
+  }
+
+  getDefaultSession(kind: 'main' | 'pet'): SessionDto | null {
+    const canonical = this.getSession(kind === 'main' ? 'sess_main' : 'sess_pet');
+    if (canonical?.kind === kind) return canonical;
+    // Older databases may have a default thread with a generated ID.
+    const first = this.sqlite
+      .prepare('SELECT * FROM sessions WHERE kind = ? ORDER BY created_at, rowid LIMIT 1')
+      .get(kind) as SessionDto | undefined;
+    return first ?? null;
   }
 
   listSessions(): SessionDto[] {
@@ -618,6 +624,54 @@ export class AgentDatabase {
       )
       .run(id, input.kind, input.title, now, now);
     return this.getSession(id)!;
+  }
+
+  getSessionDeletionBlock(id: string): 'not_found' | 'protected' | 'busy' | null {
+    const session = this.getSession(id);
+    if (!session) return 'not_found';
+    if ((session.kind === 'main' || session.kind === 'pet') &&
+        id === this.getDefaultSession(session.kind)?.id) return 'protected';
+
+    const active = this.sqlite.prepare(`
+      SELECT 1 FROM tasks
+      WHERE status IN ('PENDING', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_CONTINUE')
+        AND (session_id = @id OR parent_task_id IN (SELECT id FROM tasks WHERE session_id = @id))
+      LIMIT 1
+    `).get({ id });
+    return active ? 'busy' : null;
+  }
+
+  listChildTaskSessionIds(id: string): string[] {
+    return this.sqlite.prepare(`
+      SELECT DISTINCT child.session_id FROM tasks child
+      JOIN tasks parent ON parent.id = child.parent_task_id
+      WHERE parent.session_id = ? AND child.session_id <> parent.session_id
+    `).pluck().all(id) as string[];
+  }
+
+  deleteSession(id: string): 'deleted' | 'not_found' | 'protected' | 'busy' {
+    return this.sqlite.transaction(() => {
+      const blocked = this.getSessionDeletionBlock(id);
+      if (blocked) return blocked;
+
+      const now = nowMs();
+      this.sqlite.prepare(`
+        UPDATE approvals SET status = 'EXPIRED', decided_at = ?, decision_note = '会话已删除'
+        WHERE status = 'PENDING' AND task_id IN (SELECT id FROM tasks WHERE session_id = ?)
+      `).run(now, id);
+      this.sqlite.prepare(`
+        UPDATE scheduled_tasks SET target_session_id = ?, updated_at = ? WHERE target_session_id = ?
+      `).run(DEFAULT_SCHEDULED_TASK_TARGET, now, id);
+      const resultPrefix = `session:${id}:task:`;
+      this.sqlite.prepare(`
+        UPDATE scheduled_tasks SET last_result_ref = NULL WHERE instr(last_result_ref, ?) = 1
+      `).run(resultPrefix);
+
+      this.sqlite.prepare('DELETE FROM messages_fts WHERE session_id = ?').run(id);
+      // The foreign keys cascade this deletion to messages and tasks.
+      this.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+      return 'deleted' as const;
+    }).immediate();
   }
 
   updateSessionSummary(id: string, summary: string): void {

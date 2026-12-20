@@ -418,7 +418,7 @@ export class ScheduledTaskRunner {
         targetSessionId = this.findCompatibleTarget(targetSessionId, persona);
       }
       if (!targetSessionId) {
-        const defaultId = persona === 'pet' ? 'sess_pet' : 'sess_main';
+        const defaultId = this.deps.db.getDefaultSession(persona === 'pet' ? 'pet' : 'main')?.id;
         targetSessionId = this.findCompatibleTarget(defaultId, persona);
         if (targetSessionId) await ctx.waitForSessionIdle?.(targetSessionId);
         targetSessionId = this.findCompatibleTarget(targetSessionId, persona);
@@ -496,6 +496,7 @@ export class ScheduledTaskRunner {
     }
 
     const finishedTask = this.deps.db.getTask(enq.taskId);
+    const sessionExists = this.deps.db.getSession(enq.sessionId) !== null;
     const messages = this.deps.db.listMessages(enq.sessionId, 30);
     const enqIdx = messages.findIndex((m) => m.id === enq.messageId);
     const turnMessages = enqIdx >= 0 ? messages.slice(enqIdx + 1) : messages;
@@ -525,7 +526,7 @@ export class ScheduledTaskRunner {
 
     // Ensure a visible result/failure summary exists in the session messages.
     // Only overwrite session.summary for newly created `[定时任务]` sessions (preserve existing L2 summaries).
-    if (!lastAssistantMsg) {
+    if (sessionExists && !lastAssistantMsg) {
       this.deps.db.addMessage({
         sessionId: enq.sessionId,
         role: 'assistant',
@@ -541,7 +542,7 @@ export class ScheduledTaskRunner {
 
     this.deps.db.updateScheduledTask(scheduled.id, {
       last_status: finalStatus,
-      last_result_ref: resultRef,
+      last_result_ref: sessionExists ? resultRef : null,
     });
 
     if (finalStatus === 'completed') {
