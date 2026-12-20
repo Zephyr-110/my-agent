@@ -1124,24 +1124,27 @@ button:disabled,
 }
 
 /* Keep the drawer opaque right through the system inset; the shade stays translucent. */
-.mobile-drawer {
-  --drawer-progress: 0;
-}
-.mobile-drawer[data-open='true'] {
-  --drawer-progress: 1;
-}
-.mobile-drawer[data-dragging='true'] {
-  --drawer-progress: var(--drag-progress);
-}
 .mobile-drawer-panel {
   padding-top: max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
   padding-bottom: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
-  transform: translate3d(calc((var(--drawer-progress) - 1) * 100%), 0, 0);
+  transform: translate3d(-100%, 0, 0);
   touch-action: pan-y;
 }
 .mobile-drawer-shade {
-  opacity: var(--drawer-progress);
+  opacity: 0;
   touch-action: none;
+}
+.mobile-drawer[data-open='true'] .mobile-drawer-panel {
+  transform: translate3d(0%, 0, 0);
+}
+.mobile-drawer[data-open='true'] .mobile-drawer-shade {
+  opacity: 1;
+}
+.mobile-drawer[data-dragging='true'] .mobile-drawer-panel {
+  will-change: transform;
+}
+.mobile-drawer[data-dragging='true'] .mobile-drawer-shade {
+  will-change: opacity;
 }
 @starting-style {
   .mobile-drawer[data-dragging='false'] .mobile-drawer-panel { transform: translate3d(-100%, 0, 0); }

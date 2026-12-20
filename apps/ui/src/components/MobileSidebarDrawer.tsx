@@ -71,7 +71,7 @@ export function MobileSidebarDrawer({
   onLogout,
 }: MobileSidebarDrawerProps) {
   const sessionListRef = useRef<HTMLDivElement>(null);
-  const { layer, dragging } = useMobileDrawerDrag(open, gesturesEnabled, onOpenChange, sessionListRef);
+  const { layer, panel, shade, dragging } = useMobileDrawerDrag(open, gesturesEnabled, onOpenChange, sessionListRef);
   const onClose = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   useEffect(() => {
@@ -102,6 +102,7 @@ export function MobileSidebarDrawer({
   return (
     <div ref={layer} className="mobile-drawer" data-open={open} data-dragging={dragging}>
       <div
+        ref={shade}
         aria-hidden="true"
         data-overlay-stage={drawer.stage}
         data-mobile-drawer-backdrop="true"
@@ -111,6 +112,7 @@ export function MobileSidebarDrawer({
         }`}
       />
       <aside
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label="主导航与会话边栏"
