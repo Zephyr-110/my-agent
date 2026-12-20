@@ -851,6 +851,8 @@ export class RuntimeEngine {
     const startedAt = Date.now();
     let promptTokens = task.prompt_tokens ?? 0;
     let completionTokens = task.completion_tokens ?? 0;
+    let cacheReadTokens: number | null = task.cache_read_tokens ?? null;
+    let cacheWriteTokens: number | null = task.cache_write_tokens ?? null;
     const priorDurationMs = task.duration_ms ?? 0;
     let metricsPersisted = false;
 
@@ -862,6 +864,20 @@ export class RuntimeEngine {
       if (Number.isFinite(usage.completionTokens) && usage.completionTokens > 0) {
         completionTokens += Math.trunc(usage.completionTokens);
       }
+      if (
+        typeof usage.cacheReadTokens === 'number' &&
+        Number.isFinite(usage.cacheReadTokens) &&
+        usage.cacheReadTokens >= 0
+      ) {
+        cacheReadTokens = (cacheReadTokens ?? 0) + Math.trunc(usage.cacheReadTokens);
+      }
+      if (
+        typeof usage.cacheWriteTokens === 'number' &&
+        Number.isFinite(usage.cacheWriteTokens) &&
+        usage.cacheWriteTokens >= 0
+      ) {
+        cacheWriteTokens = (cacheWriteTokens ?? 0) + Math.trunc(usage.cacheWriteTokens);
+      }
     };
 
     const captureMetrics = () => {
@@ -869,6 +885,8 @@ export class RuntimeEngine {
       return {
         prompt_tokens: promptTokens,
         completion_tokens: completionTokens,
+        cache_read_tokens: cacheReadTokens,
+        cache_write_tokens: cacheWriteTokens,
         duration_ms: priorDurationMs + Math.max(0, Date.now() - startedAt),
       };
     };
@@ -1147,6 +1165,7 @@ export class RuntimeEngine {
               db: this.db,
               vault: this.vault,
               llm: this.llm,
+              flushToDaily: !isPetMode,
             });
             return;
           }
@@ -1299,6 +1318,7 @@ export class RuntimeEngine {
             db: this.db,
             vault: this.vault,
             llm: this.llm,
+            flushToDaily: !isPetMode,
           });
           return;
         }
@@ -1418,7 +1438,13 @@ export class RuntimeEngine {
     baseStepBudget: number;
     autoContinuationsUsed: number;
     abortSignal: AbortSignal;
-    captureMetrics: () => { prompt_tokens: number; completion_tokens: number; duration_ms: number };
+    captureMetrics: () => {
+      prompt_tokens: number;
+      completion_tokens: number;
+      cache_read_tokens: number | null;
+      cache_write_tokens: number | null;
+      duration_ms: number;
+    };
   }): Promise<{ stopped: boolean }> {
     const {
       task,
@@ -1679,7 +1705,13 @@ export class RuntimeEngine {
     task: TaskRecord,
     command: string,
     abortSignal: AbortSignal,
-    captureMetrics: () => { prompt_tokens: number; completion_tokens: number; duration_ms: number }
+    captureMetrics: () => {
+      prompt_tokens: number;
+      completion_tokens: number;
+      cache_read_tokens: number | null;
+      cache_write_tokens: number | null;
+      duration_ms: number;
+    }
   ): Promise<void> {
     if (!command) {
       this.db.updateTask(task.id, {
@@ -1779,8 +1811,7 @@ export class RuntimeEngine {
   }
 
   private buildOpsSystemPrompt(sessionSummary: string | null, task?: TaskRecord): string {
-    const memoryPrompt = this.vault.assembleMemoryPrompt({
-      petMode: false,
+    const segments = this.vault.assembleOpsMemorySegments({
       dreamingSummaryMaxChars: this.dreamingSummaryMaxChars,
     });
     const promptCtxTask: TaskRecord =
@@ -1805,12 +1836,23 @@ export class RuntimeEngine {
       task: promptCtxTask,
       sessionSummary,
     });
-    const parts = [
-      memoryPrompt,
-      ...extraSections,
+    const parts: string[] = [];
+    // Cold / static prefix: identity -> fixed rules -> stable main memory body
+    if (segments.identity) parts.push(segments.identity);
+    parts.push(
       OPS_TOOL_EFFICIENCY_GUIDANCE,
       OPS_WEB_SECURITY_POLICY,
-    ];
+      ...extraSections,
+    );
+    if (segments.mainMemoryStable) parts.push(segments.mainMemoryStable);
+
+    // Daily-stable layer: yesterday log -> dreaming summary -> dynamic topic index
+    if (segments.yesterdayDaily) parts.push(segments.yesterdayDaily);
+    if (segments.dreamingSummary) parts.push(segments.dreamingSummary);
+    if (segments.mainMemoryIndex) parts.push(segments.mainMemoryIndex);
+
+    // Hot / volatile tail: today daily log -> compacted session summary
+    if (segments.todayDaily) parts.push(segments.todayDaily);
     if (sessionSummary) {
       parts.push(`## L2 Compacted Session Summary\n${sessionSummary}`);
     }

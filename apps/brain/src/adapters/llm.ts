@@ -107,6 +107,8 @@ export function isVisionRejectionError(err: unknown): boolean {
 export interface StepTokenUsage {
   promptTokens: number;
   completionTokens: number;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
 }
 
 function toNonNegInt(value: unknown): number | undefined {
@@ -121,6 +123,12 @@ export function extractStepTokenUsage(usage: unknown): StepTokenUsage | undefine
   const raw = (u.raw && typeof u.raw === 'object' ? u.raw : undefined) as
     | Record<string, unknown>
     | undefined;
+  const inputDetails = (u.inputTokenDetails && typeof u.inputTokenDetails === 'object'
+    ? u.inputTokenDetails
+    : undefined) as Record<string, unknown> | undefined;
+  const rawPromptDetails = (raw?.prompt_tokens_details && typeof raw.prompt_tokens_details === 'object'
+    ? raw.prompt_tokens_details
+    : undefined) as Record<string, unknown> | undefined;
 
   const prompt =
     toNonNegInt(u.inputTokens) ??
@@ -136,11 +144,34 @@ export function extractStepTokenUsage(usage: unknown): StepTokenUsage | undefine
     toNonNegInt(raw?.output_tokens) ??
     toNonNegInt(raw?.candidatesTokenCount) ??
     toNonNegInt(raw?.completionTokens);
+  const cacheRead =
+    toNonNegInt(inputDetails?.cacheReadTokens) ??
+    toNonNegInt(u.cacheReadTokens) ??
+    toNonNegInt(u.cachedInputTokens) ??
+    toNonNegInt(raw?.cache_read_input_tokens) ??
+    toNonNegInt(rawPromptDetails?.cached_tokens) ??
+    toNonNegInt(raw?.prompt_cache_hit_tokens) ??
+    toNonNegInt(raw?.cachedContentTokenCount) ??
+    toNonNegInt(raw?.cache_read_tokens);
+  const cacheWrite =
+    toNonNegInt(inputDetails?.cacheWriteTokens) ??
+    toNonNegInt(u.cacheWriteTokens) ??
+    toNonNegInt(raw?.cache_creation_input_tokens) ??
+    toNonNegInt(raw?.cache_write_tokens);
 
-  if (prompt === undefined && completion === undefined) return undefined;
+  if (
+    prompt === undefined &&
+    completion === undefined &&
+    cacheRead === undefined &&
+    cacheWrite === undefined
+  ) {
+    return undefined;
+  }
   return {
     promptTokens: prompt ?? 0,
     completionTokens: completion ?? 0,
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
   };
 }
 
@@ -529,7 +560,7 @@ export class LlmRouter {
       tools?: ToolSet;
       abortSignal?: AbortSignal;
     }
-  ): Promise<{ text: string; providerId: string; modelId: string }> {
+  ): Promise<{ text: string; usage?: StepTokenUsage; providerId: string; modelId: string }> {
     const targets = this.resolveRoleTargets(role);
     if (targets.length === 0) {
       throw new Error(this.formatRoleNotReadyMessage(role));
@@ -559,7 +590,13 @@ export class LlmRouter {
             for (const usage of reported) record(usage);
           }
         });
-        return { text: result.text, providerId: target.providerId, modelId: target.modelId };
+        const usage = extractStepTokenUsage(result.usage);
+        return {
+          text: result.text,
+          ...(usage ? { usage } : {}),
+          providerId: target.providerId,
+          modelId: target.modelId,
+        };
       } catch (err) {
         lastErr = err;
         if (i < targets.length - 1 && isRetryableFallbackError(err)) {
@@ -626,6 +663,8 @@ export class LlmRouter {
       let hasStreamError = false;
       let stepPromptTokens = 0;
       let stepCompletionTokens = 0;
+      let stepCacheReadTokens: number | undefined;
+      let stepCacheWriteTokens: number | undefined;
       let hasStepUsage = false;
       const toolCalls: Array<{
         toolCallId: string;
@@ -649,6 +688,12 @@ export class LlmRouter {
           if (extracted) {
             stepPromptTokens += extracted.promptTokens;
             stepCompletionTokens += extracted.completionTokens;
+            if (typeof extracted.cacheReadTokens === 'number') {
+              stepCacheReadTokens = (stepCacheReadTokens ?? 0) + extracted.cacheReadTokens;
+            }
+            if (typeof extracted.cacheWriteTokens === 'number') {
+              stepCacheWriteTokens = (stepCacheWriteTokens ?? 0) + extracted.cacheWriteTokens;
+            }
             hasStepUsage = true;
           }
         } else if (part.type === 'error' && !hasStreamError) {
@@ -659,7 +704,12 @@ export class LlmRouter {
 
       if (hasStreamError) throw streamError;
       const usage: StepTokenUsage | undefined = hasStepUsage
-        ? { promptTokens: stepPromptTokens, completionTokens: stepCompletionTokens }
+        ? {
+            promptTokens: stepPromptTokens,
+            completionTokens: stepCompletionTokens,
+            ...(stepCacheReadTokens !== undefined ? { cacheReadTokens: stepCacheReadTokens } : {}),
+            ...(stepCacheWriteTokens !== undefined ? { cacheWriteTokens: stepCacheWriteTokens } : {}),
+          }
         : undefined;
       return { text, toolCalls, usage };
     });

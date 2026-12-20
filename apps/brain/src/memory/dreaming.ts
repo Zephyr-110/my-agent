@@ -4,7 +4,7 @@ import { OPS_HANDBOOK, OWNER_PROFILE, PROJECT_STATUS } from './ops-memory.js';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MemoryProseSnapshotDto } from '@my-agent/shared';
-import { crossPetSanitizationGate } from '../boundary/pet-boundary.js';
+import { crossPetSanitizationGate, hasPrivateSourceLeak } from '../boundary/pet-boundary.js';
 import type { BackupService } from './backup.js';
 import type { AgentDatabase } from './db.js';
 import { DREAMING_LATEST_MEMORY_PATH, type VaultManager } from './vault.js';
@@ -229,11 +229,35 @@ export async function getOrCreateAboutYouProseSnapshot(params: {
   return promise;
 }
 
+const DREAMING_DAILY_INPUT_MAX_CHARS = 12_000;
+const PRIVATE_DAILY_LINE_RE = /\[PRIVATE\]|\[ATTACHMENT\]/i;
+
+/**
+ * Tail-priority slice so when yesterday's log is long, today's early-morning entries
+ * (appended after yesterday) are always preserved first.
+ */
+export function sliceCombinedDailyTail(
+  combined: string,
+  maxChars = DREAMING_DAILY_INPUT_MAX_CHARS
+): string {
+  if (combined.length <= maxChars) return combined;
+  const tail = combined.slice(-maxChars);
+  // If we cut mid-line, advance to the next newline when near the cut boundary
+  const cutCharBefore = combined[combined.length - maxChars - 1];
+  if (cutCharBefore && cutCharBefore !== '\n') {
+    const firstNewline = tail.indexOf('\n');
+    if (firstNewline >= 0 && firstNewline < Math.min(200, tail.length - 1)) {
+      return tail.slice(firstNewline + 1);
+    }
+  }
+  return tail;
+}
+
 /**
  * L4 Nightly Dreaming job:
- * 1. Reads today/yesterday daily logs
- * 2. Consolidates durable insights via `memory_dream` role (or deterministic fallback)
- * 3. Extracts sanitized slices into `pet_snippets`
+ * 1. Reads today/yesterday daily logs (tail-priority bounded so today's early-morning notes survive)
+ * 2. Consolidates durable insights via `memory_dream` role (or deterministic fallback on failure)
+ * 3. Extracts sanitized slices into `pet_snippets` (respects explicit empty `pet_slices: []`)
  * 4. Rebuilds `INDEX.md` (strictly <= 200 lines)
  * 5. Cleans `media_tmp/` files older than 7 days
  * 6. Runs non-disruptive backup (or commits `memories/` git repository if no BackupService provided)
@@ -268,72 +292,102 @@ export async function runNightlyDreaming(params: {
     const existingContents = new Set(
       params.db.listPetSnippets(undefined, 50).map((s) => s.content.trim())
     );
+    const allDailyBulletLines = combinedDaily
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- '));
+    const privateSourceLines = allDailyBulletLines.filter((l) => PRIVATE_DAILY_LINE_RE.test(l));
+    const shareableDailyBulletLines = allDailyBulletLines.filter((l) => !PRIVATE_DAILY_LINE_RE.test(l));
+    const hasOnlyPrivateDailyBullets =
+      allDailyBulletLines.length > 0 && shareableDailyBulletLines.length === 0;
+
     let petSlices: string[] = [];
+    let llmParsedOk = false;
+    let usedFallback = false;
+
     if (params.llm && params.llm.hasConfiguredRole('memory_dream')) {
       try {
         const res = await params.llm.generateTextForRole('memory_dream', {
-          system: `You are the nightly L4 Memory Dreamer. Consolidate daily logs. Output strict JSON: {"summary": string, "ops_note": string|null, "pet_slices": string[]}. Follow public-memory.md strictly; never include private life details, PII, IPs, tokens, or secrets in pet_slices.\n\nPublic Memory Boundary:\n${publicBoundary.slice(0, 2500)}`,
-          prompt: combinedDaily.slice(0, 12_000),
+          system: `You are the nightly L4 Memory Dreamer. Consolidate daily logs. Output strict JSON: {"summary": string, "ops_note": string|null, "pet_slices": string[]}. Follow public-memory.md strictly; never include private life details, PII, IPs, tokens, secrets, or anything from [PRIVATE]/[ATTACHMENT] lines in pet_slices. If no safe public slices exist, return "pet_slices": [].\n\nPublic Memory Boundary:\n${publicBoundary.slice(0, 2500)}`,
+          prompt: sliceCombinedDailyTail(combinedDaily, DREAMING_DAILY_INPUT_MAX_CHARS),
         });
         const match = res.text.match(/\{[\s\S]*\}/);
         if (match) {
           const parsed = JSON.parse(match[0]) as {
-            summary?: string;
-            ops_note?: string | null;
-            pet_slices?: string[];
+            summary?: unknown;
+            ops_note?: unknown;
+            pet_slices?: unknown;
           };
-          if (parsed.summary) summary = parsed.summary.trim();
-          if (parsed.ops_note && parsed.ops_note.trim()) {
-            opsNote = parsed.ops_note.trim();
-            const existing = safeRead(params.vault, OPS_HANDBOOK);
-            params.vault.writeMemory(
-              OPS_HANDBOOK,
-              `${existing.trimEnd()}\n\n## Dreaming ${today}\n${opsNote}\n`
-            );
-          }
-          if (Array.isArray(parsed.pet_slices)) {
-            petSlices = parsed.pet_slices.filter((s) => typeof s === 'string');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            llmParsedOk = true;
+            if (typeof parsed.summary === 'string' && parsed.summary.trim()) {
+              summary = parsed.summary.trim();
+            }
+            if (typeof parsed.ops_note === 'string' && parsed.ops_note.trim()) {
+              opsNote = parsed.ops_note.trim();
+              const existing = safeRead(params.vault, OPS_HANDBOOK);
+              params.vault.writeMemory(
+                OPS_HANDBOOK,
+                `${existing.trimEnd()}\n\n## Dreaming ${today}\n${opsNote}\n`
+              );
+            }
+            if (Array.isArray(parsed.pet_slices)) {
+              petSlices = parsed.pet_slices.filter((s): s is string => typeof s === 'string');
+            }
           }
         }
       } catch {
-        // fallback below
+        // fallback below when LLM call or JSON parsing fails
       }
     }
 
-    if (petSlices.length === 0) {
-      const lines = combinedDaily
-        .split(/\r?\n/)
-        .filter((l) => l.trim().startsWith('- '))
-        .slice(-5);
+    // Only fall back when LLM was unavailable, errored, or returned unparseable output.
+    // An explicit valid `pet_slices: []` from the LLM is respected as an intentional full block.
+    if (!llmParsedOk) {
+      usedFallback = true;
+      const lines = shareableDailyBulletLines.slice(-5);
       for (const l of lines) {
         const cleanLine = l.replace(/^-\s*(\[[^\]]+\]\s*)?/, '').trim();
         if (cleanLine) petSlices.push(cleanLine);
       }
       if (summary === 'No new daily logs to consolidate.') {
-        summary = `Consolidated ${lines.length} daily entries for ${today}.`;
+        summary = `Consolidated ${allDailyBulletLines.length} daily entries for ${today}.`;
       }
     }
 
+    // Never allow pet_slices when all daily entries are private/attachment-derived.
+    if (hasOnlyPrivateDailyBullets) {
+      petSlices = [];
+    }
+
     // Persist latest L4 Dreaming summary snapshot under ops/ (strictly unreachable by Pet mode)
-    // so Ops/Main sessions can inject a bounded L4 summary on the next turn.
+    // Put high-value `运维要点` BEFORE `整合结论` so bounded reads preserve actionable ops notes first.
     const dreamLines = [
       `# L4 Latest Dreaming Summary (${today})`,
       '',
       `> 更新时间：${new Date().toISOString()}`,
       '',
-      `- 整合结论：${summary}`,
     ];
     if (opsNote) {
       dreamLines.push(`- 运维要点：${opsNote}`);
     }
+    dreamLines.push(`- 整合结论：${summary}`);
     params.vault.writeMemory(DREAMING_LATEST_MEMORY_PATH, `${dreamLines.join('\n')}\n`);
 
+    const privateSourceCorpus = privateSourceLines.join('\n');
     for (const rawSlice of petSlices) {
+      if (
+        privateSourceCorpus &&
+        hasPrivateSourceLeak(privateSourceCorpus, rawSlice, publicBoundary)
+      ) {
+        continue;
+      }
       const gate = await crossPetSanitizationGate({
         rawText: rawSlice,
         sensitivity: 'auto',
         publicBoundaryDoc: publicBoundary,
         llm: params.llm,
+        failClosedOnPersonalSensitive: usedFallback,
       });
       if (gate.snippet && !existingContents.has(gate.snippet.trim())) {
         params.db.addPetSnippet({ sourceRef: `dream:${today}`, content: gate.snippet });

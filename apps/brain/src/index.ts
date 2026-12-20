@@ -156,7 +156,8 @@ export function bootstrapBrain(
   ]);
   runtime.registerTurnHook({
     id: 'pet.companion',
-    buildSystemPrompt: ({ task }) => task.mode === 'pet_social' ? pet.buildCompanionSystemPrompt() : null,
+    buildSystemPrompt: ({ task, sessionSummary }) =>
+      task.mode === 'pet_social' ? pet.buildCompanionSystemPrompt(sessionSummary) : null,
   });
   runtime.registerTurnHook(createOpsSkillsCatalogHook(config.opsSkillsDir));
   const behavioralSkillFiles = new Set([

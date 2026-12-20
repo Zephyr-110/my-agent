@@ -71,15 +71,23 @@ export function createPetRuntime(
       ),
       ...createScheduledTaskTools({ scheduledTasks, petOnly: true }),
     ]);
-    const systemPrompt = () => {
+    const systemPrompt = (sessionSummary?: string | null) => {
       const profile = db.getAppSetting<PetProfile>('pet_profile')?.value ?? defaultPetProfile(false);
       const activeSkills = skills.getEnabledSkillsForPersona('pet').filter(({ mode }) => mode === 'pet').map(
         ({ name, description, body }) => `### Skill: ${name}\n${description}\n\n${body}`
       );
-      return [formatPetProfile(profile), vault.assembleMemoryPrompt({ petMode: false }), ...activeSkills]
-        .filter(Boolean).join('\n\n---\n\n');
+      const trimmedSummary = sessionSummary?.trim();
+      return [
+        formatPetProfile(profile),
+        ...activeSkills,
+        vault.assembleMemoryPrompt({ petMode: false }),
+        trimmedSummary ? `## L2 Compacted Session Summary\n${trimmedSummary}` : '',
+      ].filter(Boolean).join('\n\n---\n\n');
     };
-    runtime.registerTurnHook({ id: 'pet.private_prompt', buildSystemPrompt: systemPrompt });
+    runtime.registerTurnHook({
+      id: 'pet.private_prompt',
+      buildSystemPrompt: ({ sessionSummary }) => systemPrompt(sessionSummary),
+    });
     const heartbeat = new HeartbeatScheduler(db, runtime);
     heartbeat.registerJob(createScheduledTasksJob(scheduledTasks));
     heartbeat.registerJob(createPrivatePetDailyJob({ db, vault, llm, systemPrompt }));

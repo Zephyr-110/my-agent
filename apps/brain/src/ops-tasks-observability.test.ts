@@ -136,6 +136,8 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
     const colNames = cols.map((c) => c.name);
     expect(colNames).toContain('prompt_tokens');
     expect(colNames).toContain('completion_tokens');
+    expect(colNames).toContain('cache_read_tokens');
+    expect(colNames).toContain('cache_write_tokens');
     expect(colNames).toContain('duration_ms');
 
     const legacyRow = db1.getTask('tsk_old');
@@ -144,6 +146,8 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
       result_summary: 'legacy ok',
       prompt_tokens: null,
       completion_tokens: null,
+      cache_read_tokens: null,
+      cache_write_tokens: null,
       duration_ms: null,
     });
 
@@ -243,7 +247,12 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
       tools: {},
     });
     expect(ownerStep.text).toBe('hello');
-    expect(ownerStep.usage).toEqual({ promptTokens: 111, completionTokens: 29 });
+    expect(ownerStep.usage).toEqual({
+      promptTokens: 111,
+      completionTokens: 29,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
 
     // Tenant router (with quota): returns usage AND bills TokenQuota via withUsage
     const quota = new TokenQuota(db, 'usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
@@ -263,7 +272,12 @@ describe('Ticket A: Background task observability & spawn_task writeback', () =>
       messages: [{ role: 'user', content: 'hi' }],
       tools: {},
     });
-    expect(tenantStep.usage).toEqual({ promptTokens: 200, completionTokens: 50 });
+    expect(tenantStep.usage).toEqual({
+      promptTokens: 200,
+      completionTokens: 50,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
     expect(quota.status().used_tokens).toBe(250);
   });
 

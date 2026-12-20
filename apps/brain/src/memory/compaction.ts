@@ -17,6 +17,7 @@ export async function maybeCompactSession(params: {
   llm?: LlmRouter;
   triggerCount?: number;
   keepRecent?: number;
+  flushToDaily?: boolean;
 }): Promise<{ compacted: boolean; compactedCount: number; dailyPath?: string }> {
   const triggerCount = params.triggerCount ?? COMPACT_TRIGGER_MESSAGES;
   const keepRecent = params.keepRecent ?? KEEP_RECENT_MESSAGES;
@@ -33,6 +34,12 @@ export async function maybeCompactSession(params: {
   if (toCompact.length === 0) {
     return { compacted: false, compactedCount: 0 };
   }
+
+  // Pet sessions NEVER flush into Ops `memories/daily/` (isolated session-summary-only channel).
+  const shouldFlushDaily = params.flushToDaily !== false && session.kind !== 'pet';
+  const hasAttachmentMessages = toCompact.some(
+    (m) => Array.isArray(m.attachments) && m.attachments.length > 0
+  );
 
   const transcript = toCompact
     .map((m) => `[${m.role}] ${m.content.slice(0, 600)}`)
@@ -80,11 +87,17 @@ export async function maybeCompactSession(params: {
     updatedSummary = `${prev}- 归档 ${toCompact.length} 条历史消息：${flushFacts.slice(0, 400)}`.trim();
   }
 
-  // 1. Pre-Compaction Flush to daily/*.md FIRST
-  const dailyPath = params.vault.appendDailyNote(flushFacts);
+  // 1. Pre-Compaction Flush to Ops daily/*.md ONLY for non-pet sessions.
+  //    Tag attachment-derived flushes with [PRIVATE][ATTACHMENT] so Dreaming/Sanitizer
+  //    never propagate user-uploaded attachment content into `pet_snippets`.
+  let dailyPath: string | undefined;
+  if (shouldFlushDaily) {
+    const dailyEntry = hasAttachmentMessages ? `[PRIVATE][ATTACHMENT] ${flushFacts}` : flushFacts;
+    dailyPath = params.vault.appendDailyNote(dailyEntry);
+  }
   // 2. Persist updated rolling summary & mark compacted
   params.db.updateSessionSummary(params.sessionId, updatedSummary);
   params.db.markMessagesCompacted(toCompact.map((m) => m.id));
 
-  return { compacted: true, compactedCount: toCompact.length, dailyPath };
+  return { compacted: true, compactedCount: toCompact.length, ...(dailyPath ? { dailyPath } : {}) };
 }

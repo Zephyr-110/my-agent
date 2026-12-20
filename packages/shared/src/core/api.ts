@@ -157,6 +157,8 @@ export const TaskDtoSchema = z.object({
   result_summary: z.string().nullable(),
   prompt_tokens: z.number().nullable().optional(),
   completion_tokens: z.number().nullable().optional(),
+  cache_read_tokens: z.number().nullable().optional(),
+  cache_write_tokens: z.number().nullable().optional(),
   duration_ms: z.number().nullable().optional(),
   created_at: z.number(),
   updated_at: z.number(),

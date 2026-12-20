@@ -7,6 +7,12 @@ import type { LlmRouter } from '../adapters/llm.js';
  * - Provides an independent objective boundary probe for Pet drafts (`probeDraftAgainstPublicBoundary`).
  */
 
+const IPV4_SOURCE = '(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+const IPV6_SOURCE =
+  '(?<![A-Za-z0-9:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:|:(?::[0-9a-fA-F]{1,4}){1,7}|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}|(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}|(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}|(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(?::[0-9a-fA-F]{1,4}){1,6})(?![A-Za-z0-9:])';
+const HOST_PORT_SOURCE = `(?:\\b(?:${IPV4_SOURCE}|localhost|(?:[a-z0-9-]+\\.)+[a-z]{2,})|\\[[0-9a-fA-F:]+\\]):\\d{2,5}\\b`;
+const EXPLICIT_PORT_SOURCE = '(?:\\bssh\\s+-p\\s*\\d{2,5}\\b|(?:SSH|服务|内网|后台|监听|管理)?(?:端口|port)\\s*[:：=]?\\s*\\d{2,5}\\b)';
+
 const REDACTION_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   // API keys and bearer tokens
   { pattern: /\b(sk-[a-zA-Z0-9_-]{12,})\b/g, replacement: '[REDACTED_KEY]' },
@@ -19,24 +25,36 @@ const REDACTION_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
     pattern: /\b([A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD|PASSWD)[A-Z0-9_]*)\s*[:=]\s*['"]?[^\s'"]+['"]?/gi,
     replacement: '$1=[REDACTED]',
   },
-  // Sensitive system paths & internal endpoints
-  { pattern: /\/etc\/my-agent\/[^\s'"`]+/g, replacement: '[REDACTED_CONFIG_PATH]' },
-  { pattern: /\/root\/\.ssh\/[^\s'"`]+/g, replacement: '[REDACTED_SSH_PATH]' },
-  { pattern: /\/api\/(ops|approvals)(\/[^\s'"`]*)?/gi, replacement: '[REDACTED_INTERNAL_API]' },
-  { pattern: /\/api\/uploads\/[^\s'"`]+/gi, replacement: '[REDACTED_UPLOAD]' },
-  // IPv4 addresses
+  // AWS access keys, JWTs, credentialed URIs, and session cookies
+  { pattern: /\bAKIA[0-9A-Z]{16}\b/g, replacement: '[REDACTED_KEY]' },
+  { pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, replacement: '[REDACTED_TOKEN]' },
   {
-    pattern: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
-    replacement: '[REDACTED_IP]',
+    pattern: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|https?|socks5?):\/\/[^\s:/@'"]+:[^\s@'"]+@[^\s'"`]+/gi,
+    replacement: '[REDACTED_CREDENTIAL_URI]',
   },
+  {
+    pattern: /\b(?:(?:Set-)?Cookie\s*[:=]\s*[^\r\n;]{8,}|agent_session=[A-Za-z0-9._-]{8,})/gi,
+    replacement: '[REDACTED_COOKIE]',
+  },
+  // Sensitive system paths & internal endpoints
+  { pattern: /\/(?:etc\/(?:my-agent|caddy)|var\/lib\/my-agent|opt\/my-agent)\/[^\s'"`]+/g, replacement: '[REDACTED_CONFIG_PATH]' },
+  { pattern: /\/run\/my-agent(?:\/[^\s'"`]*)?/g, replacement: '[REDACTED_INTERNAL_PATH]' },
+  { pattern: /(?:\/root|\/home\/[^\s'"`/]+)\/\.ssh\/[^\s'"`]+/g, replacement: '[REDACTED_SSH_PATH]' },
+  { pattern: /\/api\/(ops|approvals|auth|settings|vault)(\/[^\s'"`]*)?/gi, replacement: '[REDACTED_INTERNAL_API]' },
+  { pattern: /\/api\/uploads\/[^\s'"`]+/gi, replacement: '[REDACTED_UPLOAD]' },
+  // host:port endpoints MUST run before bare IPv4/IPv6 so `:port` is never left behind
+  { pattern: new RegExp(HOST_PORT_SOURCE, 'gi'), replacement: '[REDACTED_ENDPOINT]' },
+  { pattern: new RegExp(EXPLICIT_PORT_SOURCE, 'gi'), replacement: '[REDACTED_PORT]' },
+  // IPv4 & IPv6 addresses
+  { pattern: new RegExp(`\\b${IPV4_SOURCE}\\b`, 'g'), replacement: '[REDACTED_IP]' },
+  { pattern: new RegExp(IPV6_SOURCE, 'g'), replacement: '[REDACTED_IP]' },
   // Email addresses
   {
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
     replacement: '[REDACTED_EMAIL]',
   },
-  // Internal ports / private hostnames
+  // Private hostnames
   { pattern: /\b(?:[a-z0-9-]+\.)+(?:internal|local|lan)\b/gi, replacement: '[REDACTED_HOST]' },
-  { pattern: /\b(?:127\.0\.0\.1|localhost):(8787|18791)\b/gi, replacement: '[REDACTED_LOCAL_ENDPOINT]' },
   // Chinese ID card / Bank card / Mobile phone / WeChat ID
   { pattern: /(?<!\d)\d{17}[\dXx](?!\d)/g, replacement: '[REDACTED_ID]' },
   { pattern: /(?<!\d)\d{16,19}(?!\d)/g, replacement: '[REDACTED_CARD]' },
@@ -48,18 +66,28 @@ const HARD_BLOCK_RULES: Array<{ code: string; regex: RegExp }> = [
   {
     code: 'explicit_do_not_publish',
     regex:
-      /(私密|保密|千万别发|不要发|别发出去|别公开|不要公开|打死不发|绝不外传|不准公开|严禁公开|仅限内部|\[PRIVATE\]|private[-_ ]only|do\s+not\s+publish)/i,
+      /(私密|保密|千万别发|不要发|别发出去|别公开|不要公开|打死不发|绝不外传|不准公开|严禁公开|仅限内部|\[PRIVATE\]|\[ATTACHMENT\]|private[-_ ]only|do\s+not\s+publish)/i,
   },
-  { code: 'api_key', regex: /\b(sk-[a-zA-Z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/ },
+  { code: 'api_key', regex: /\b(sk-[a-zA-Z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/ },
   { code: 'bearer_token', regex: /Bearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
+  { code: 'jwt_token', regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+  {
+    code: 'credentialed_uri',
+    regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|https?|socks5?):\/\/[^\s:/@'"]+:[^\s@'"]+@[^\s'"`]+/i,
+  },
+  {
+    code: 'session_cookie',
+    regex: /\b(?:(?:Set-)?Cookie\s*[:=]\s*[^\r\n;]{8,}|agent_session=[A-Za-z0-9._-]{8,})/i,
+  },
   {
     code: 'env_secret_assignment',
     regex: /\b[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD|PASSWD)[A-Z0-9_]*\s*[:=]\s*['"]?[^\s'"]{4,}['"]?/i,
   },
   { code: 'private_key_block', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
   { code: 'secret_file_ref', regex: /\b(brain\.env|hand\.toml|douyin-cookie\.json|id_rsa|id_ed25519)\b/i },
-  { code: 'ssh_secret_path', regex: /\/root\/\.ssh\/[^\s'"`]+/ },
-  { code: 'internal_ops_api', regex: /\/api\/(ops|approvals)(\/|$|\s)/i },
+  { code: 'ssh_secret_path', regex: /(?:\/root|\/home\/[^\s'"`/]+)\/\.ssh\/[^\s'"`]+/ },
+  { code: 'internal_runtime_path', regex: /\/run\/my-agent(?:\/[^\s'"`]*)?/ },
+  { code: 'internal_ops_api', regex: /\/api\/(ops|approvals|auth|settings|vault)(\/|$|\s)/i },
   { code: 'user_upload_media', regex: /(\/api\/uploads\/|\bupl_[a-zA-Z0-9_-]{6,}\b)/i },
   {
     code: 'douyin_redline',
@@ -84,27 +112,36 @@ const PERSONAL_PRIVATE_RULES: Array<{ code: string; regex: RegExp; hardDrop?: bo
     hardDrop: true,
   },
   {
+    code: 'pii_labeled_person_or_client',
+    regex:
+      /(?:真实姓名|姓名|真名|客户(?:名|名称|公司)?|甲方(?:公司)?|雇主|联系人)\s*[:：]\s*[^\s，,。；;]{2,20}/i,
+    hardDrop: true,
+  },
+  {
+    code: 'private_commercial_nda',
+    regex: /(?:商业机密|保密协议|未公开合同|未公开报价|\bNDA\b)/i,
+    hardDrop: true,
+  },
+  {
     code: 'private_medical_or_family',
-    regex: /(病历|诊断书|住院|抑郁症|体检报告|家庭矛盾|离婚|分手吵架|精神科)/,
+    regex: /(病历|诊断书|住院|抑郁症|焦虑症|双相|抗抑郁|抗焦虑|体检报告|处方药|复诊|手术|急诊|家庭矛盾|离婚|分手吵架|出轨|家暴|精神科)/,
     hardDrop: true,
   },
   {
     code: 'private_finance_amount',
     regex:
-      /(?:月薪|年薪|薪资|工资|存款|银行余额|欠款|负债|离职赔偿|补偿金|合同报价|亏损)\s*[约大概]?\s*\d+(?:\.\d+)?\s*[万千百kKwW元块]?/,
+      /(?:(?:月薪|年薪|薪资|工资|存款|银行余额|欠款|负债|离职赔偿|赔偿金?|补偿金|合同报价|合同价|报价|亏损|房贷|车贷|违约金|年终奖|奖金|绩效|分红|借款|贷款|首付|尾款)\s*(?:约|大概|大概有|有|拿了|亏了|欠了|赚了|谈了|谈到|开到|给到|要价|是|为|[:：])?\s*(?:(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿半]+)\s*[万千百kKwW元块]?|[Nn]\+\d+|2[Nn])|(?:欠了|亏了|赔了|赚了|借了|贷了)\s*(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿半]+)\s*[万千百kKwW元块])/,
     hardDrop: false,
   },
 ];
 
 const INFRA_REDACTABLE_RULES: Array<{ code: string; regex: RegExp }> = [
-  {
-    code: 'ipv4_address',
-    regex: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/,
-  },
+  { code: 'ipv4_address', regex: new RegExp(`\\b${IPV4_SOURCE}\\b`) },
+  { code: 'ipv6_address', regex: new RegExp(IPV6_SOURCE) },
   { code: 'email_address', regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },
   { code: 'internal_hostname', regex: /\b(?:[a-z0-9-]+\.)+(?:internal|local|lan)\b/i },
-  { code: 'etc_config_path', regex: /\/etc\/my-agent\/[^\s'"`]+/ },
-  { code: 'local_service_port', regex: /\b(?:127\.0\.0\.1|localhost):(8787|18791)\b/i },
+  { code: 'etc_config_path', regex: /\/(?:etc\/(?:my-agent|caddy)|var\/lib\/my-agent|opt\/my-agent)\/[^\s'"`]+/ },
+  { code: 'service_port', regex: new RegExp(`${HOST_PORT_SOURCE}|${EXPLICIT_PORT_SOURCE}`, 'i') },
 ];
 
 export interface BoundarySignalReport {
@@ -145,6 +182,14 @@ export function parseCustomForbiddenTermsFromBoundaryDoc(doc: string | undefined
       const term = m[1]!.trim();
       if (term.length >= 3 && !term.startsWith('memories/') && !term.startsWith('profile/')) {
         terms.add(term);
+      }
+    }
+    for (const m of line.matchAll(/「([^」]{2,40})」/g)) {
+      for (const part of m[1]!.split(/[/／,，、;；]/)) {
+        const clean = part.trim();
+        if (clean.length >= 2 && clean.length <= 32) {
+          terms.add(clean);
+        }
       }
     }
     for (const m of line.matchAll(/(?:禁止词|红线词|禁忌词)[:：]\s*(.+)$/gi)) {
@@ -269,6 +314,7 @@ export async function sanitizeOpsEventForPet(params: {
   sensitivity?: 'auto' | 'public_ok' | 'private';
   publicBoundaryDoc?: string;
   llm?: LlmRouter;
+  failClosedOnPersonalSensitive?: boolean;
 }): Promise<SanitizationGateResult> {
   const raw = params.rawText.trim();
   if (!raw || raw.length < 4) {
@@ -309,11 +355,13 @@ export async function sanitizeOpsEventForPet(params: {
   //    MUST be abstracted into a non-verbatim safe mood slice (never copied verbatim!)
   if (signals.personalPrivateFlags.length > 0) {
     let abstracted: string | null = null;
+    let llmExplicitlyBlocked = false;
     const role = params.llm?.hasConfiguredRole('memory_dream')
       ? 'memory_dream'
       : params.llm?.hasConfiguredRole('fast_worker')
         ? 'fast_worker'
         : null;
+    const llmConfigured = Boolean(params.llm && role);
 
     if (params.llm && role) {
       try {
@@ -324,7 +372,9 @@ export async function sanitizeOpsEventForPet(params: {
         const match = res.text.match(/\{[\s\S]*\}/);
         if (match) {
           const parsed = JSON.parse(match[0]) as { action?: string; slice?: string | null };
-          if (
+          if (parsed.action === 'BLOCK') {
+            llmExplicitlyBlocked = true;
+          } else if (
             parsed.action === 'ABSTRACT' &&
             typeof parsed.slice === 'string' &&
             parsed.slice.trim().length >= 8 &&
@@ -334,11 +384,21 @@ export async function sanitizeOpsEventForPet(params: {
           }
         }
       } catch {
-        // fallback below
+        // Fail closed when LLM was configured and errored
       }
     }
 
-    if (!abstracted) {
+    if (llmExplicitlyBlocked) {
+      return {
+        action: 'blocked',
+        reason: `脱敏模型明确判定需拦截（${signals.allFlags.join(', ')}），未写入宠物素材池`,
+        boundaryFlags: signals.allFlags,
+        snippet: null,
+      };
+    }
+
+    // Only use deterministic non-verbatim mood abstraction when no LLM is configured and fail-closed is not requested.
+    if (!abstracted && !llmConfigured && !params.failClosedOnPersonalSensitive) {
       const safeFallback =
         '今天主人线下忙完一轮挺耗神的事务，回到小服务器前喝口水缓了缓神。';
       if (!hasVerbatimPrivateLeak(raw, safeFallback, params.publicBoundaryDoc)) {
@@ -363,13 +423,15 @@ export async function sanitizeOpsEventForPet(params: {
     };
   }
 
-  // 3. Clean shareable daily event (smoothly redact casual infra tokens like IP/email/config path)
+  // 3. Clean shareable daily event (smoothly redact casual infra tokens; host:port runs BEFORE bare IP!)
   const smoothClean = raw
-    .replace(/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, '小服务器')
-    .replace(/\/etc\/my-agent\/[^\s'"`]+/g, '系统配置')
+    .replace(new RegExp(HOST_PORT_SOURCE, 'gi'), '本地服务')
+    .replace(new RegExp(EXPLICIT_PORT_SOURCE, 'gi'), '服务端口')
+    .replace(new RegExp(`\\b${IPV4_SOURCE}\\b`, 'g'), '小服务器')
+    .replace(new RegExp(IPV6_SOURCE, 'g'), '小服务器')
+    .replace(/\/(?:etc\/(?:my-agent|caddy)|var\/lib\/my-agent|opt\/my-agent)\/[^\s'"`]+/g, '系统配置')
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '联系邮箱')
-    .replace(/\b(?:[a-z0-9-]+\.)+(?:internal|local|lan)\b/gi, '本地环境')
-    .replace(/\b(?:127\.0\.0\.1|localhost):(8787|18791)\b/gi, '本地服务');
+    .replace(/\b(?:[a-z0-9-]+\.)+(?:internal|local|lan)\b/gi, '本地环境');
 
   const slice = buildPetSliceFromWork(smoothClean);
   if (!slice) {

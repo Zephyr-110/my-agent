@@ -130,9 +130,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   same_error_count INTEGER NOT NULL DEFAULT 0,
   checkpoint_json  TEXT,
   result_summary   TEXT,
-  prompt_tokens    INTEGER,
+  prompt_tokens     INTEGER,
   completion_tokens INTEGER,
-  duration_ms      INTEGER,
+  cache_read_tokens INTEGER,
+  cache_write_tokens INTEGER,
+  duration_ms       INTEGER,
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );
@@ -337,6 +339,12 @@ export class AgentDatabase {
     }
     if (!cols.some((c) => c.name === 'completion_tokens')) {
       this.sqlite.exec('ALTER TABLE tasks ADD COLUMN completion_tokens INTEGER;');
+    }
+    if (!cols.some((c) => c.name === 'cache_read_tokens')) {
+      this.sqlite.exec('ALTER TABLE tasks ADD COLUMN cache_read_tokens INTEGER;');
+    }
+    if (!cols.some((c) => c.name === 'cache_write_tokens')) {
+      this.sqlite.exec('ALTER TABLE tasks ADD COLUMN cache_write_tokens INTEGER;');
     }
     if (!cols.some((c) => c.name === 'duration_ms')) {
       this.sqlite.exec('ALTER TABLE tasks ADD COLUMN duration_ms INTEGER;');
@@ -913,6 +921,8 @@ export class AgentDatabase {
       result_summary: string | null;
       prompt_tokens: number | null;
       completion_tokens: number | null;
+      cache_read_tokens: number | null;
+      cache_write_tokens: number | null;
       duration_ms: number | null;
     }>
   ): TaskRecord | null {
@@ -931,6 +941,8 @@ export class AgentDatabase {
           result_summary = ?,
           prompt_tokens = ?,
           completion_tokens = ?,
+          cache_read_tokens = ?,
+          cache_write_tokens = ?,
           duration_ms = ?,
           updated_at = ?
          WHERE id = ?`
@@ -947,6 +959,12 @@ export class AgentDatabase {
         patch.completion_tokens !== undefined
           ? patch.completion_tokens
           : (current.completion_tokens ?? null),
+        patch.cache_read_tokens !== undefined
+          ? patch.cache_read_tokens
+          : (current.cache_read_tokens ?? null),
+        patch.cache_write_tokens !== undefined
+          ? patch.cache_write_tokens
+          : (current.cache_write_tokens ?? null),
         patch.duration_ms !== undefined ? patch.duration_ms : (current.duration_ms ?? null),
         now,
         id

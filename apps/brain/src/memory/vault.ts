@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { VaultFileEntry } from '@my-agent/shared';
 import { todayDateString, yesterdayDateString } from '../utils/id.js';
 import {
-  MAIN_MEMORY_PATH, MEMORY_ARCHIVE, OPS_HANDBOOK, migrateOpsMemory, refreshMainMemory,
+  MAIN_MEMORY_INDEX_HEADING, MAIN_MEMORY_PATH, MEMORY_ARCHIVE, OPS_HANDBOOK, migrateOpsMemory, refreshMainMemory,
 } from './ops-memory.js';
 import { OPS_IDENTITY_PATH, seedPersonaIdentity } from './persona-identity.js';
 
@@ -17,6 +17,79 @@ export interface DreamingSummarySnapshot {
   sourcePath: string;
   content: string;
   truncated: boolean;
+}
+
+export interface OpsMemoryPromptSegments {
+  identity: string | null;
+  mainMemoryStable: string | null;
+  mainMemoryIndex: string | null;
+  yesterdayDaily: string | null;
+  dreamingSummary: string | null;
+  todayDaily: string | null;
+}
+
+function prioritizeDreamingOpsNote(normalized: string): string {
+  const lines = normalized.split(/\r?\n/);
+  const opsNoteBlocks: string[] = [];
+  const summaryBlocks: string[] = [];
+  const otherBlocks: string[] = [];
+
+  let currentKind: 'ops' | 'summary' | 'other' | null = null;
+  let currentLines: string[] = [];
+
+  const flush = () => {
+    if (!currentKind || currentLines.length === 0) return;
+    const block = currentLines.join('\n').trimEnd();
+    if (!block) return;
+    if (currentKind === 'ops') opsNoteBlocks.push(block);
+    else if (currentKind === 'summary') summaryBlocks.push(block);
+    else otherBlocks.push(block);
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^-\s*运维要点[:：]/.test(trimmed)) {
+      flush();
+      currentKind = 'ops';
+      currentLines = [line];
+    } else if (/^-\s*整合结论[:：]/.test(trimmed)) {
+      flush();
+      currentKind = 'summary';
+      currentLines = [line];
+    } else if (/^-\s+/.test(trimmed) && currentKind !== 'other') {
+      flush();
+      currentKind = 'other';
+      currentLines = [line];
+    } else {
+      if (!currentKind) currentKind = 'other';
+      currentLines.push(line);
+    }
+  }
+  flush();
+
+  if (opsNoteBlocks.length === 0 || summaryBlocks.length === 0) {
+    return normalized;
+  }
+  return [...opsNoteBlocks, ...summaryBlocks, ...otherBlocks].join('\n').trim();
+}
+
+function splitMainMemoryForPrompt(mainMemory: string): {
+  stable: string | null;
+  index: string | null;
+} {
+  const trimmed = mainMemory.trim();
+  if (!trimmed) return { stable: null, index: null };
+  const lines = trimmed.split(/\r?\n/);
+  const headingIdx = lines.findIndex((line) => line.trim() === MAIN_MEMORY_INDEX_HEADING);
+  if (headingIdx < 0) {
+    return { stable: trimmed, index: null };
+  }
+  const stable = lines.slice(0, headingIdx).join('\n').trim();
+  const index = lines.slice(headingIdx).join('\n').trim();
+  return {
+    stable: stable || null,
+    index: index || null,
+  };
 }
 
 function parseOptionalFrontmatter(raw: string): {
@@ -736,12 +809,61 @@ export class VaultManager {
     const normalized = rawBody.replace(/\n{3,}/g, '\n\n').trim();
     if (!normalized) return null;
 
-    const truncated = normalized.length > maxChars;
+    const prioritized = prioritizeDreamingOpsNote(normalized);
+    const truncated = prioritized.length > maxChars;
     const content = truncated
-      ? `${normalized.slice(0, maxChars).trimEnd()}…（L4 摘要已按 ${maxChars} 字符上限截断）`
-      : normalized;
+      ? `${prioritized.slice(0, maxChars).trimEnd()}…（L4 摘要已按 ${maxChars} 字符上限截断）`
+      : prioritized;
 
     return { date, sourcePath, content, truncated };
+  }
+
+  /**
+   * Returns Ops memory segments ordered by cache stability (cold -> warm -> hot)
+   * so `RuntimeEngine.buildOpsSystemPrompt` can place fixed rules between static identity/memory
+   * and volatile daily/session sections without altering section content.
+   */
+  assembleOpsMemorySegments(opts: { dreamingSummaryMaxChars?: number } = {}): OpsMemoryPromptSegments {
+    const readSafe = (rel: string): string | null => {
+      try {
+        return this.readMemory(rel, { petMode: false }).trim();
+      } catch {
+        return null;
+      }
+    };
+
+    const identity = this.privatePet ? null : readSafe(OPS_IDENTITY_PATH);
+    const mainMemoryRaw = this.privatePet ? '' : this.refreshMainMemory();
+    const { stable: mainMemoryStable, index: mainMemoryIndex } = splitMainMemoryForPrompt(mainMemoryRaw);
+
+    const yesterday = readSafe(`daily/${yesterdayDateString()}.md`);
+    const yesterdayDaily = yesterday
+      ? `## L2 Yesterday Daily Log (${yesterdayDateString()})\n${yesterday.slice(-1500)}`
+      : null;
+
+    const dreamingCap = opts.dreamingSummaryMaxChars ?? L4_DREAMING_SUMMARY_MAX_CHARS;
+    const dreaming = this.privatePet ? null : this.readLatestDreamingSummary(dreamingCap);
+    const dreamingSummary = dreaming
+      ? `${
+          dreaming.date
+            ? `## L4 Latest Dreaming Summary (${dreaming.date} · ${dreaming.sourcePath})`
+            : `## L4 Latest Dreaming Summary (${dreaming.sourcePath})`
+        }\n${dreaming.content}`
+      : null;
+
+    const today = readSafe(`daily/${todayDateString()}.md`);
+    const todayDaily = today
+      ? `## L2 Today Daily Log (${todayDateString()})\n${today.slice(-1500)}`
+      : null;
+
+    return {
+      identity,
+      mainMemoryStable,
+      mainMemoryIndex,
+      yesterdayDaily,
+      dreamingSummary,
+      todayDaily,
+    };
   }
 
   /**
@@ -776,25 +898,18 @@ export class VaultManager {
       return sections.join('\n\n---\n\n');
     }
 
-    const identity = this.privatePet ? null : readSafe(OPS_IDENTITY_PATH);
-    if (identity) sections.push(identity);
-    if (!this.privatePet) sections.push(this.refreshMainMemory());
-
-    const today = readSafe(`daily/${todayDateString()}.md`);
-    if (today) sections.push(`## L2 Today Daily Log (${todayDateString()})\n${today.slice(-1500)}`);
-
-    const yesterday = readSafe(`daily/${yesterdayDateString()}.md`);
-    if (yesterday) {
-      sections.push(`## L2 Yesterday Daily Log (${yesterdayDateString()})\n${yesterday.slice(-1500)}`);
-    }
-
-    const dreamingCap = opts.dreamingSummaryMaxChars ?? L4_DREAMING_SUMMARY_MAX_CHARS;
-    const dreaming = this.privatePet ? null : this.readLatestDreamingSummary(dreamingCap);
-    if (dreaming) {
-      const label = dreaming.date
-        ? `## L4 Latest Dreaming Summary (${dreaming.date} · ${dreaming.sourcePath})`
-        : `## L4 Latest Dreaming Summary (${dreaming.sourcePath})`;
-      sections.push(`${label}\n${dreaming.content}`);
+    const seg = this.assembleOpsMemorySegments({
+      dreamingSummaryMaxChars: opts.dreamingSummaryMaxChars,
+    });
+    for (const part of [
+      seg.identity,
+      seg.mainMemoryStable,
+      seg.yesterdayDaily,
+      seg.dreamingSummary,
+      seg.mainMemoryIndex,
+      seg.todayDaily,
+    ]) {
+      if (part) sections.push(part);
     }
 
     return sections.join('\n\n---\n\n');

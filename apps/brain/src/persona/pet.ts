@@ -25,14 +25,16 @@ export class PetPersonaService {
     private readonly identityPrompt: () => string = () => '',
   ) {}
 
-  buildCompanionSystemPrompt(): string {
+  buildCompanionSystemPrompt(sessionSummary?: string | null): string {
     const skills = this.skills.getEnabledSkillsForPersona('pet')
       .filter(({ mode }) => mode === 'pet')
       .map(({ body }) => body);
+    const trimmedSummary = sessionSummary?.trim();
     return [
       this.identityPrompt(),
       '这一轮是私下的陪伴聊天。专心回应眼前的人和话题，尊重私人信息。',
       ...skills,
+      trimmedSummary ? `## L2 Compacted Session Summary\n${trimmedSummary}` : '',
     ].filter(Boolean).join('\n\n---\n\n');
   }
 

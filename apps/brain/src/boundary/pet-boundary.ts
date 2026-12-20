@@ -1,4 +1,5 @@
 import {
+  hasVerbatimPrivateLeak as rawHasVerbatimPrivateLeak,
   probeDraftAgainstPublicBoundary as rawProbeDraftAgainstPublicBoundary,
   sanitizeForPet as rawSanitizeForPet,
   sanitizeOpsEventForPet as rawSanitizeOpsEventForPet,
@@ -28,6 +29,17 @@ export function probePetDraftBoundary(
   publicBoundaryDoc?: string
 ): { clean: boolean; flags: string[] } {
   return rawProbeDraftAgainstPublicBoundary(draftText, publicBoundaryDoc);
+}
+
+/**
+ * Checks whether a Pet-bound candidate leaks verbatim spans from private Ops source lines (R5).
+ */
+export function hasPrivateSourceLeak(
+  rawPrivateText: string,
+  candidate: string,
+  publicBoundaryDoc?: string
+): boolean {
+  return rawHasVerbatimPrivateLeak(rawPrivateText, candidate, publicBoundaryDoc);
 }
 
 /**

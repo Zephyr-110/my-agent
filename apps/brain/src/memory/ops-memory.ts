@@ -10,7 +10,8 @@ export const OPS_HANDBOOK = '运维手册.md';
 export const OWNER_PROFILE = '主人档案.md';
 export const PROJECT_STATUS = '项目状态.md';
 const OVERFLOW = '主记忆补充.md';
-const INDEX_HEADING = '## 主题索引';
+export const MAIN_MEMORY_INDEX_HEADING = '## 主题索引';
+const INDEX_HEADING = MAIN_MEMORY_INDEX_HEADING;
 const MANIFEST = '归档/记忆迁移清单.json';
 
 const MAIN_MEMORY = `# 主记忆
