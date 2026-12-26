@@ -1,3 +1,5 @@
+import { CONTROL_MS, PANEL_EXIT_MS, PANEL_MS } from './motionTimings.ts';
+
 export const SYSTEM_BACK_EDGE_PX = 24;
 export const SWIPE_LOCK_START_PX = 8;
 export const SWIPE_LOCK_AXIS_RATIO = 1.2;
@@ -69,6 +71,14 @@ export function drawerProgress(startProgress: number, dx: number, panelWidth: nu
 
 export function settleDrawer(progress: number, velocity: number): boolean {
   return Math.abs(velocity) >= FLICK_SPEED_PX_MS ? velocity > 0 : progress >= 0.5;
+}
+
+/** Only the remaining travel is animated. Never extend the drawer's exit lifetime. */
+export function drawerSettleMs(progress: number, opening: boolean, velocity: number) {
+  const distance = opening ? 1 - progress : progress;
+  const limit = opening ? PANEL_MS : PANEL_EXIT_MS;
+  const speed = Math.min(1, Math.abs(velocity));
+  return Math.round(CONTROL_MS + (limit - CONTROL_MS) * Math.sqrt(distance) * (1 - speed * 0.75));
 }
 
 // Use the last part of the gesture so a reversal wins and a pause cancels a flick.

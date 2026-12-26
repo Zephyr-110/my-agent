@@ -1,6 +1,6 @@
 export function ChatHistorySkeleton() {
   return (
-    <div className="space-y-4 py-4" aria-hidden="true">
+    <div data-history-placeholder="" className="space-y-4 py-4" aria-hidden="true">
       <div className="flex justify-end">
         <div className="skeleton h-10 w-56 max-w-full rounded-[var(--radius-bubble)] rounded-br-[var(--radius-bubble-tail)]" />
       </div>

@@ -16,6 +16,7 @@ import {
 interface RootSceneStageProps {
   activeTheme: AppTheme;
   outgoingTheme: AppTheme | null;
+  onSceneEntered?: () => void;
   authed: boolean;
   petBgId: PetBackgroundId;
   onMissingPetBackground: (missingId: PetBackgroundId) => void;
@@ -41,6 +42,7 @@ interface RootSceneStageProps {
 export function RootSceneStage({
   activeTheme,
   outgoingTheme,
+  onSceneEntered,
   authed,
   petBgId,
   onMissingPetBackground,
@@ -102,6 +104,13 @@ export function RootSceneStage({
         key={theme}
         data-theme={theme}
         data-scene-layer={theme}
+        data-scene-phase={isSleeping ? 'sleeping' : turnPhase}
+        onAnimationEnd={isIncoming && isCrossfading ? (event) => {
+          if (event.target === event.currentTarget &&
+              (event.animationName === 'scene-crossfade-in' || event.animationName === 'ui-fade-in')) {
+            onSceneEntered?.();
+          }
+        } : undefined}
         data-scene-role={isCrossfading ? (isIncoming ? 'incoming' : 'outgoing') : 'steady'}
         className={`pointer-events-none absolute inset-0 overflow-hidden ${
           isCrossfading ? (theme === 'pet' ? 'scene-backdrop-pet' : 'scene-backdrop-ops') : ''

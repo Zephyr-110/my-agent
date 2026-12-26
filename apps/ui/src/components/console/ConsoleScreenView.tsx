@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
+import { CONTROL_MS } from '../../lib/motionTimings';
 import {
   Activity,
   Archive,
@@ -113,6 +114,20 @@ export function ConsoleScreenView({
   consoleCardBlur,
   onConsoleCardBlurChange,
 }: ConsoleScreenViewProps) {
+  const body = useRef<HTMLDivElement>(null);
+  const page = section === 'settings' ? settingsSection : section;
+  const previousPage = useRef(page);
+  useLayoutEffect(() => {
+    const changed = previousPage.current !== page;
+    previousPage.current = page;
+    if (!changed || !isActive || skipMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Preserve the vault and settings subtrees, focus and scroll position.
+    const animation = body.current?.animate(
+      [{ opacity: 0.48, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: CONTROL_MS, easing: 'ease-out' }
+    );
+    return () => animation?.cancel();
+  }, [isActive, page, skipMotion]);
   const isVaultSection = section === 'vault' || section === 'skills' || section === 'backup';
 
   return (
@@ -155,7 +170,7 @@ export function ConsoleScreenView({
       </div>
 
       {/* Housed Existing Views (mounted verbatim without modifying internals) */}
-      <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative bg-[var(--bg-reading-scrim)]">
+      <div ref={body} className="flex-1 min-w-0 min-h-0 overflow-hidden relative bg-[var(--bg-reading-scrim)]">
         <Suspense fallback={<p role="status" className="px-4 py-5 text-sm text-[var(--text-secondary)]">正在加载后台…</p>}>
         {section === 'ops' && (
           <div className="h-full min-w-0 overflow-hidden">

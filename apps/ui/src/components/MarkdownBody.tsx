@@ -6,11 +6,13 @@ import { RAW_SYSTEM_ID_EXACT_RE } from '../lib/formatDisplay';
 import { splitMarkdownSegments } from '../lib/markdownSegments';
 import { MarkdownImage } from './ChatAttachments';
 import { ChatImagePreviewContext, MarkdownImageLinkContext } from './chat/imagePreviewContext';
+import { LiveParagraph } from './chat/LiveParagraph';
 import { CopyButton } from './CopyButton';
 import { CopyIdNodes, CopyIdTag } from './CopyIdTag';
 
 interface MarkdownBodyProps {
   content: string;
+  live?: boolean;
   className?: string;
   onNavigate?: (path: string) => void;
 }
@@ -96,7 +98,7 @@ const CodeBlock = memo(function CodeBlock({
   );
 });
 
-export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBodyProps) {
+export function MarkdownBody({ content, className = '', onNavigate, live = false }: MarkdownBodyProps) {
   const openPreview = useContext(ChatImagePreviewContext);
   const renderedContent = onNavigate ? normalizeLegacyGuidanceLinks(content) : content;
 
@@ -127,7 +129,7 @@ export function MarkdownBody({ content, className = '', onNavigate }: MarkdownBo
               {children}
             </h4>
           ),
-          p: ({ children }) => (
+          p: live ? LiveParagraph : ({ children }) => (
             <p className="my-2 first:mt-0 last:mb-0">
               <CopyIdNodes>{children}</CopyIdNodes>
             </p>
@@ -247,7 +249,7 @@ const MemoMarkdownSegment = memo(function MarkdownSegment({
 }) {
   return (
     <div className={`md-segment ${reveal ? 'ops-seg-reveal' : ''}`}>
-      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
+      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} live={reveal} />
     </div>
   );
 });
@@ -345,7 +347,7 @@ const MemoMarkdownBubble = memo(function MarkdownBubble({
         animateEntrance && enterDelayMs > 0 ? { animationDelay: `${enterDelayMs}ms` } : undefined
       }
     >
-      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} />
+      <MarkdownBody content={segment} className={className} onNavigate={onNavigate} live={isStreamingTail} />
       {isStreamingTail && <StreamingCursor className="mt-1.5" />}
     </div>
   );

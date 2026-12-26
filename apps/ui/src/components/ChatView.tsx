@@ -34,6 +34,7 @@ import {
   EMPTY_APPROVAL_SUMMARY,
   type PendingApprovalSummary,
 } from '../lib/approvalSummary';
+import { resizeComposer } from '../lib/composerMotion';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
   getStoredLivingPanelCollapsed,
@@ -863,15 +864,8 @@ export function ChatView({
 
     setSending(true);
     setUploadNotice(null);
-    // Non-stacking send bounce + composer cyan flash + Pet decorative sparkles
-    if (!reducedMotion) {
-      const nextBurstId = ++sendBurstSeqRef.current;
-      setSendFeedbackActive(false);
-      window.requestAnimationFrame(() => {
-        setSendFeedbackActive(true);
-        if (sessionPersona === 'pet') setSendBurstId(nextBurstId);
-      });
-    }
+    setSendFeedbackActive(!reducedMotion && sessionPersona === 'ops');
+    if (!reducedMotion && sessionPersona === 'pet') setSendBurstId(++sendBurstSeqRef.current);
     if (textOverride === undefined) {
       setInput('');
       clearPendingAttachments();
@@ -1030,9 +1024,8 @@ export function ChatView({
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
-  }, [input]);
+    resizeComposer(el, reducedMotion);
+  }, [input, reducedMotion]);
 
   useBackOverlay(isActive && showSessionsDrawer, () => setShowSessionsDrawer(false));
   // Escape closes desktop session list drawer when open
@@ -1338,7 +1331,7 @@ export function ChatView({
                         {!petName && <><span>·</span><span>陪伴聊天</span></>}
                       </div>
                       <div className="assistant-bubble assistant-bubble-first inline-flex items-center px-4 py-2 text-sm text-[var(--text-secondary)]">
-                        <span>{sessionTurnAvatarState === 'awake' ? '听到啦，马上回复…' : '正在想怎么回你…'}</span>
+                        <span>{sessionTurnAvatarState === 'awake' ? '听到啦，马上回复' : '正在想怎么回你'}<span className="thinking-dots"><span>…</span><i /><i /><i /></span></span>
                       </div>
                     </div>
                   ))}
@@ -1460,12 +1453,11 @@ export function ChatView({
               }}
               data-chat-composer="true"
               onAnimationEnd={(event) => {
-                if (event.target === event.currentTarget) setSendFeedbackActive(false);
+                if (event.animationName === 'send-arrow') setSendFeedbackActive(false);
               }}
-              data-send-flash={sendFeedbackActive ? 'true' : undefined}
               className={`mx-auto muse-card rounded-[var(--radius-composer)] border border-[var(--border-strong)] focus-within:border-[var(--primary)] transition lg:transition-[max-width,border-color] lg:duration-[var(--motion-duration-panel)] lg:ease-[var(--motion-ease-signature)] motion-reduce:transition-none ${
                 isChatExpanded ? 'max-w-3xl lg:max-w-4xl' : 'max-w-3xl'
-              } ${sendFeedbackActive ? 'composer-flash-cyan' : ''}`}
+              }`}
             >
               {uploadNotice && (
                 <div className="mx-4 mt-3 rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-sm text-[var(--text-secondary)] flex items-center justify-between gap-2">

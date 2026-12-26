@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   ChevronDown,
-  ChevronUp,
   Clock,
   HardDrive,
   Loader2,
@@ -30,6 +29,7 @@ import { useScrollEdgeFade } from '../lib/scrollMotion';
 import { ApiError } from '../lib/tenant';
 import type { WsSubscribeFn } from '../lib/ws';
 import { CopyIdText } from './CopyIdTag';
+import { AnimatedDisclosure } from './AnimatedDisclosure';
 import { OpsTasksPanel } from './ops/OpsTasksPanel';
 import { PageHeader, PageSelect } from './PageHeader';
 import { ScheduledTasksPanel } from './ScheduledTasksPanel';
@@ -390,8 +390,8 @@ export function OpsView({
               {resources.map(({ id, label, usage }) => (
                 <div key={id} data-host-resource={id} className="muse-card min-w-0 px-3 py-3 sm:px-4">
                   <dt className="text-sm text-[var(--text-secondary)]">{label}</dt>
-                  <dd className="mt-1 font-mono text-lg sm:text-xl font-medium tabular-nums text-[var(--text-primary)]">
-                    {usage === null ? '—' : formatPct(usage)}
+                  <dd key={usage === null ? 'empty' : formatPct(usage)} className="mt-1 font-mono text-lg sm:text-xl font-medium tabular-nums text-[var(--text-primary)]">
+                    <span>{usage === null ? '—' : formatPct(usage)}</span>
                   </dd>
                 </div>
               ))}
@@ -418,7 +418,7 @@ export function OpsView({
 
         <div className="space-y-3">
         {/* Backup Status Summary & On-Demand Backup Manifest */}
-        <div className="muse-card px-4 py-3 space-y-3">
+        <div className="muse-card px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-wrap">
               <HardDrive
@@ -450,11 +450,7 @@ export function OpsView({
                 className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
               >
                 <span>{manifestOpen ? '收起备份清单' : '查看备份清单'}</span>
-                {manifestOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
+                <ChevronDown className="disclosure-chevron h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -467,8 +463,8 @@ export function OpsView({
             </div>
           </div>
 
-          {manifestOpen && (
-            <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
+          <AnimatedDisclosure open={manifestOpen}>
+            <div className="mt-3 border-t border-[var(--border)] pt-3 space-y-3 text-sm">
               {manifestLoading ? (
                 <div role="status" aria-label="正在读取备份清单" className="space-y-2 py-1">
                   <div className="skeleton h-4 w-3/4 rounded-[var(--radius-control)]" />
@@ -558,7 +554,7 @@ export function OpsView({
                 </div>
               )}
             </div>
-          )}
+          </AnimatedDisclosure>
         </div>
 
         {/* Collapsible Background Tasks Observability Panel */}

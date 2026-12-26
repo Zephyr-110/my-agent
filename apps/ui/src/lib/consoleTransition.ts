@@ -1,4 +1,4 @@
-import { REDUCED_MOTION_MS } from './motionTimings.ts';
+import { PANEL_EXIT_MS, REDUCED_MOTION_MS } from './motionTimings.ts';
 
 export type ConsoleDirection = 'push' | 'pull';
 export type ConsoleMotion = 'dolly' | 'scale' | 'fade';
@@ -16,7 +16,7 @@ export function chooseConsoleMotion(reduced: boolean, lightTheme: boolean, narro
 
 export function consoleMotionDuration(direction: ConsoleDirection, motion: ConsoleMotion): number {
   if (motion === 'fade') return REDUCED_MOTION_MS;
-  if (motion === 'scale') return CONSOLE_SCALE_MS;
+  if (motion === 'scale') return direction === 'pull' ? PANEL_EXIT_MS : CONSOLE_SCALE_MS;
   return direction === 'push' ? CONSOLE_DOLLY_IN_MS : CONSOLE_DOLLY_OUT_MS;
 }
 

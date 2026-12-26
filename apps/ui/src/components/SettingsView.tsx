@@ -1,3 +1,4 @@
+import { AnimatedDisclosure } from './AnimatedDisclosure';
 import { CheckForUpdates } from './settings/AppUpdates';
 import { platform } from '../platform/index.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -7,7 +8,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Cpu,
   Fingerprint,
   ImagePlus,
@@ -946,21 +946,18 @@ export function SettingsView({
                 <div className="pt-2 border-t border-[var(--border)]">
                   <button
                     type="button"
+                    aria-expanded={showAdvancedHelp}
                     onClick={() => setShowAdvancedHelp((v) => !v)}
                     className="btn-tactile btn-touch inline-flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
                   >
                     <span>高级说明（密钥存储与隔离机制）</span>
-                    {showAdvancedHelp ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
+                    <ChevronDown className="disclosure-chevron h-3.5 w-3.5" />
                   </button>
-                  {showAdvancedHelp && (
+                  <AnimatedDisclosure open={showAdvancedHelp}>
                     <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-soft)] rounded-[var(--radius-control)] p-3 border border-[var(--border)]">
                       API 密钥只写入服务端受保护的 <code className="font-mono">brain.env</code> 环境变量文件，SQLite 数据库仅保存服务商标识、接口地址与环境变量名，不会落盘明文密钥，也不会被终端子进程读取。
                     </p>
-                  )}
+                  </AnimatedDisclosure>
                 </div>
               </form>
 

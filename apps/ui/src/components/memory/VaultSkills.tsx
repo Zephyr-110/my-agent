@@ -48,7 +48,7 @@ function SkillRow({ skill, open, toggle }: {
             <span aria-hidden="true" className={`relative block h-7 w-12 rounded-full border transition-colors ${
               skill.enabled ? 'border-transparent bg-[var(--text-primary)]' : 'border-[var(--text-secondary)] bg-[var(--bg-soft)]'
             }`}>
-              <span className={`absolute left-1 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full transition-transform motion-reduce:transition-none ${
+              <span data-switch-thumb="" className={`absolute left-1 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full transition-transform motion-reduce:transition-none ${
                 skill.enabled ? 'translate-x-5 bg-[var(--bg-canvas)]' : 'bg-[var(--text-secondary)]'
               }`} />
             </span>

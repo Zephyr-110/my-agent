@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CONTROL_MS, PANEL_MS, SCENE_MS, PANEL_EXIT_MS, SCENE_EXIT_MS } from '../src/lib/motionTimings.ts';
+import { streamStarts } from '../src/lib/streamMotion.ts';
+import { drawerSettleMs } from '../src/lib/mobileSwipe.ts';
+import { installPointerMotion, pointerOffset } from '../src/lib/pointerMotion.ts';
+import { CONTROL_MS, LIST_STEP_MS, PANEL_MS, SCENE_MS, PANEL_EXIT_MS, SCENE_EXIT_MS, PERSONA_SCENE_MS } from '../src/lib/motionTimings.ts';
 import { installTouchPress } from '../src/lib/touchPress.ts';
 import { chooseConsoleMotion, consoleDollyFrame, consoleMotionDuration } from '../src/lib/consoleTransition.ts';
 
@@ -17,9 +20,86 @@ test('JS lifetimes match the motion tokens used by the UI', () => {
     assert.equal(tokens.get(`${name}-exit`), `calc(var(--motion-duration-${name}) * 0.7)`);
     assert.equal(ms, parseFloat(tokens.get(name)) * 0.7);
   }
+  assert.equal(tokens.get('persona-scene'), `${PERSONA_SCENE_MS}ms`);
+  assert.equal(tokens.get('list-step'), `${LIST_STEP_MS}ms`);
+  assert.equal(tokens.get('console-scale'), `${consoleMotionDuration('push', 'scale')}ms`);
   assert.equal(tokens.get('press'), '80ms');
   assert.equal(tokens.get('release'), 'var(--motion-duration-panel-exit)');
   assert.ok(PANEL_EXIT_MS >= 150 && PANEL_EXIT_MS <= 200);
+});
+
+test('drawer settles faster near the destination and on flicks without outliving the panel', () => {
+  for (const opening of [true, false]) {
+    const limit = opening ? PANEL_MS : PANEL_EXIT_MS;
+    const start = opening ? 0 : 1;
+    assert.equal(drawerSettleMs(start, opening, 0), limit);
+    assert.equal(drawerSettleMs(1 - start, opening, 0), CONTROL_MS);
+    const slow = drawerSettleMs(0.5, opening, 0);
+    const fast = drawerSettleMs(0.5, opening, opening ? 1 : -1);
+    assert.ok(CONTROL_MS <= fast && fast < slow && slow < limit);
+    assert.equal(drawerSettleMs(0.5, opening, 5), fast);
+  }
+});
+
+test('streamed text keeps eight recent runs and merges split graphemes', () => {
+  let starts = [];
+  let previous = '';
+  for (const chunk of ['复习', '👩', '\u200d', '💻', 'e', '\u0301', '👍', '🏽', '结束']) {
+    const text = previous + chunk;
+    starts = streamStarts(previous, starts, text);
+    previous = text;
+  }
+  assert.deepEqual(starts.map((s, i) => previous.slice(s, starts[i + 1])), ['👩‍💻', 'é', '👍🏽', '结束']);
+  for (let i = 0; i < 80; i++) {
+    starts = streamStarts(previous, starts, previous + i);
+    previous += i;
+  }
+  assert.equal(starts.length, 8);
+  assert.equal(previous.slice(starts[0]), '7273747576777879');
+  assert.deepEqual(streamStarts(previous, starts, '修正后的段落'), []);
+});
+
+test('pointer animation stays bounded, skips touch and cancels pending work on preference changes', (t) => {
+  assert.deepEqual([-20, 10, 50, 90, 200].map(x => pointerOffset(x, 10, 80)), [-1, -1, 0, 1, 1]);
+  assert.equal(pointerOffset(50, 0, 0), 0);
+  class Card {
+    closest() { return this; }
+    removeAttribute() {}
+    style = { removeProperty() {} };
+  }
+  const media = Object.assign(new EventTarget(), { matches: true });
+  let queued = 0;
+  globalThis.Element = Card;
+  globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => media });
+  globalThis.requestAnimationFrame = () => ++queued;
+  globalThis.cancelAnimationFrame = () => queued--;
+  t.after(() => {
+    delete globalThis.Element;
+    delete globalThis.window;
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  });
+  const card = new Card();
+  const move = (pointerType) => {
+    const event = Object.assign(new Event('pointermove'), { pointerType });
+    Object.defineProperty(event, 'target', { value: card });
+    window.dispatchEvent(event);
+  };
+  const cleanup = installPointerMotion();
+  move('touch');
+  assert.equal(queued, 0);
+  move('mouse');
+  move('mouse');
+  assert.equal(queued, 1);
+  media.matches = false;
+  media.dispatchEvent(new Event('change'));
+  move('mouse');
+  assert.equal(queued, 0);
+  cleanup();
+  media.matches = true;
+  media.dispatchEvent(new Event('change'));
+  move('mouse');
+  assert.equal(queued, 0);
 });
 
 test('touch feedback follows the primary finger and clears on cancellation, blur and teardown', (t) => {
@@ -97,6 +177,7 @@ test('narrow screens use the 200 ms pane transition and reduced motion uses a sh
   assert.equal(chooseConsoleMotion(false, false, false, true), 'dolly');
   assert.equal(chooseConsoleMotion(false, false, true, true), 'scale');
   assert.equal(consoleMotionDuration('push', 'scale'), 200);
+  assert.equal(consoleMotionDuration('pull', 'scale'), PANEL_EXIT_MS);
   assert.equal(chooseConsoleMotion(true, false, false, true), 'fade');
   assert.ok(consoleMotionDuration('pull', 'fade') <= 150);
 });

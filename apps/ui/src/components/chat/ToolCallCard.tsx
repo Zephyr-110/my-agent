@@ -241,7 +241,7 @@ export function ToolCallCard({
       </button>
 
       {/* Panel-motion collapsible body */}
-      <div className="tool-card-collapse" data-open={open ? 'true' : 'false'}>
+      <div className="tool-card-collapse" inert={!open} data-open={open ? 'true' : 'false'}>
         <div className="overflow-hidden">
           <div className="pl-4 pr-3 pb-3 pt-1 space-y-2 border-t border-[var(--border)]/70">
             {interimNotes && interimNotes.length > 0 && (

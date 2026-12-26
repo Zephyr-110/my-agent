@@ -10,14 +10,14 @@ export function PersonaComposerSwitch({ currentMode, onSwitch }: {
   onSwitch: (mode: 'main' | 'pet') => Promise<void>;
 }) {
   return (
-    <div role="group" aria-label="切换对话对象" data-persona-composer-switch="true" title="切换对话对象（Alt + S）" className="inline-flex items-center rounded-[var(--radius-control)] bg-[var(--bg-soft)] p-1 shrink-0">
+    <div role="group" aria-label="切换对话对象" data-persona-composer-switch="true" data-mode={currentMode} title="切换对话对象（Alt + S）" className="relative isolate inline-flex items-center rounded-[var(--radius-control)] bg-[var(--bg-soft)] p-1 shrink-0">
       {personas.map(({ mode, name, Icon }) => (
         <button
           key={mode} type="button" data-persona-switch={mode} aria-pressed={currentMode === mode}
           onClick={() => void onSwitch(mode)}
           className={`h-8 md:h-7 px-2 rounded-[var(--radius-control)] text-sm inline-flex items-center gap-1 cursor-pointer ${
             currentMode === mode
-              ? 'bg-[var(--bg-active-pill)] text-[var(--text-active-pill)] font-medium'
+              ? 'text-[var(--text-active-pill)] font-medium'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
           }`}
         >

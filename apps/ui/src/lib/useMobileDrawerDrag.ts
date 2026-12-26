@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
-  advanceHorizontalSwipe, createSwipeTracker, createVelocityTracker, drawerProgress, edgeStretch,
+  advanceHorizontalSwipe, createSwipeTracker, createVelocityTracker, drawerProgress, drawerSettleMs, edgeStretch,
   isDrawerOpenSwipeStart, settleDrawer, swipeDisplacementX, type SwipeTrackerState,
 } from './mobileSwipe';
 
@@ -36,11 +36,19 @@ export function useMobileDrawerDrag(
   const panel = useRef<HTMLElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const activeProgressRef = useRef<number | null>(null);
+  const settleMs = useRef<number | null>(null);
   const draggingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
 
   useLayoutEffect(() => {
     draggingRef.current = dragging;
+    // Consume the gesture duration once. A subsequent tap uses the default transition.
+    if (!dragging && settleMs.current !== null) {
+      layer.current?.style.setProperty('--drawer-settle', `${settleMs.current}ms`);
+      settleMs.current = null;
+    } else {
+      layer.current?.style.removeProperty('--drawer-settle');
+    }
     if (dragging) {
       if (activeProgressRef.current !== null) {
         applyDragVisuals(panel.current, shade.current, activeProgressRef.current);
@@ -141,7 +149,9 @@ export function useMobileDrawerDrag(
         if (event.cancelable) event.preventDefault(); // suppress a synthetic tap on the row/backdrop
         const touch = event.changedTouches[0]!;
         const progress = drawerProgress(startProgress, swipeDisplacementX(tracker, touch.clientX), width);
-        const next = settleDrawer(progress, sampleVelocity(touch.clientX, event.timeStamp));
+        const velocity = sampleVelocity(touch.clientX, event.timeStamp);
+        const next = settleDrawer(progress, velocity);
+        settleMs.current = drawerSettleMs(progress, next, velocity);
         if (next !== open) onOpenChange(next);
       }
       reset();

@@ -35,6 +35,7 @@ import { api } from './lib/api';
 import { isPetSocialApproval, summarizePendingApprovals } from './lib/approvalSummary';
 import { subscribeGlobalToast } from './lib/clipboard';
 import { installTouchPress } from './lib/touchPress';
+import { installPointerMotion } from './lib/pointerMotion';
 import { dismissMobileKeyboard, installMobileKeyboardDismissal } from './lib/mobileKeyboard';
 import { SCENE_MS } from './lib/motionTimings';
 import { usePageNavigationMotion, usePersonaSwitchMotion } from './lib/motionOrchestration';
@@ -101,6 +102,7 @@ export function App() {
 
 function AppContent() {
   useEffect(installTouchPress, []);
+  useEffect(installPointerMotion, []);
   useEffect(installMobileKeyboardDismissal, []);
   useEffect(() => platform.onBackButton(handleAppBack), []);
   const {
@@ -849,6 +851,7 @@ function OwnerApp({
       data-shell-moving={cameraActive || enteringTab || personaSwitch.switching || loginHandover ? 'true' : undefined}
       data-console-active={tab === 'console' ? 'true' : undefined}
       data-console-pane-motion={paneMotion}
+      data-console-direction={consoleTransition?.direction}
       data-persona-switching={personaSwitch.switching ? 'true' : undefined}
       className="app-shell-viewport relative w-full muse-canvas-glow text-[var(--text-primary)] flex flex-col md:flex-row overflow-hidden"
     >
@@ -857,6 +860,7 @@ function OwnerApp({
       <RootSceneStage
         activeTheme={activeTheme}
         outgoingTheme={personaSwitch.outgoingTheme}
+        onSceneEntered={personaSwitch.finish}
         authed
         petBgId={petBgId}
         onMissingPetBackground={handleMissingPetBackground}
@@ -992,7 +996,14 @@ function OwnerApp({
         </header>
 
         {/* Persistent Layered Page Stage: transparent over unified App-root background */}
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-transparent">
+        <main
+          className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-transparent"
+          onAnimationEnd={paneMotion && consoleTransition ? (event) => {
+            if (event.target instanceof HTMLElement && event.target.dataset.consoleTransitionRole === 'incoming') {
+              finishConsoleTransition(consoleTransition);
+            }
+          } : undefined}
+        >
           <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
             {visitedTabs.includes('home') && (
               <section

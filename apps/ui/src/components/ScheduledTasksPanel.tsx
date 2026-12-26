@@ -800,6 +800,7 @@ export function ScheduledTasksPanel({ mode, isActive = true }: ScheduledTasksPan
                     >
                       <span
                         aria-hidden="true"
+                        data-switch-thumb=""
                         className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                           task.enabled
                             ? 'translate-x-5 bg-[var(--primary-fg)]'

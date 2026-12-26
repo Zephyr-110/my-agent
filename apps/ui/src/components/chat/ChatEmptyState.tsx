@@ -45,6 +45,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
           <>
             <button
               type="button"
+              data-quick-greeting=""
               onClick={() => onQuickSend('帮我做一次主机健康巡检')}
               className="btn-secondary ops-chat-pill px-4 py-2 text-sm cursor-pointer"
             >
@@ -70,6 +71,7 @@ export function ChatEmptyState({ persona, petState, onQuickSend, petName }: Chat
         ) : (
           <button
             type="button"
+            data-quick-greeting=""
             onClick={() => onQuickSend('你好，今天过得怎么样？')}
             className="btn-secondary px-4 py-2 text-sm cursor-pointer"
           >

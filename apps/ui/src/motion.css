@@ -158,130 +158,27 @@
 }
 
 /* ============================================================================
- * Item 3: Button Hover Lift (-2px) + Semantic Glow
- * - Strictly gated by `@media (hover: hover) and (pointer: fine)` (touch devices never trigger)
- * - Uses `:not(:active)` so existing tactile press feedback in index.css is 100% preserved
- * - Glow amplifies existing button semantics only (normal=cyan/warm-white, L3=red, L2=yellow)
+ * Keep navigation, confirmations and utility targets still while the pointer crosses them.
+ * Only primary conversation actions lift. Touch uses immediate press feedback.
  * ============================================================================ */
 
-@media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled):not(:active),
-  .btn-secondary:hover:not(:disabled):not(:active),
-  .btn-approve:hover:not(:disabled):not(:active),
-  .btn-danger:hover:not(:disabled):not(:active),
-  .btn-danger-outline:hover:not(:disabled):not(:active),
-  .btn-icon:hover:not(:disabled):not(:active),
-  .btn-tactile:hover:not(:disabled):not(:active) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-quick-greeting]:hover:enabled:not(:active),
+  [data-chat-composer] button[type='submit']:hover:enabled:not(:active) {
     transform: translateY(-2px);
-  }
-
-  /* Pet theme: softer warm-white halo + gentle semantic tint */
-  [data-theme='pet'] .btn-primary:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 6px 18px rgba(255, 248, 240, 0.76),
-      0 4px 14px color-mix(in srgb, var(--primary) 26%, transparent);
-  }
-
-  [data-theme='pet'] .btn-secondary:hover:not(:disabled):not(:active),
-  [data-theme='pet'] .btn-icon:hover:not(:disabled):not(:active),
-  [data-theme='pet'] .btn-tactile:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 6px 16px rgba(255, 248, 240, 0.85),
-      0 3px 10px rgba(84, 58, 38, 0.12);
-  }
-
-  [data-theme='pet'] .btn-approve:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 6px 16px rgba(255, 248, 240, 0.72),
-      0 4px 14px color-mix(in srgb, var(--success) 26%, transparent);
-  }
-
-  [data-theme='pet'] .btn-danger:hover:not(:disabled):not(:active),
-  [data-theme='pet'] .btn-danger-outline:hover:not(:disabled):not(:active),
-  [data-theme='pet'] [data-approval-card-tone='danger']:hover:not(:disabled):not(:active),
-  [data-theme='pet'] [data-status-pill-tone='danger']:hover:not(:disabled):not(:active),
-  [data-theme='pet'] [data-status-pill-tone='alert']:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 6px 16px rgba(255, 248, 240, 0.68),
-      0 4px 15px color-mix(in srgb, var(--danger) 28%, transparent);
-  }
-
-  [data-theme='pet'] [data-approval-card-tone='warning']:hover:not(:disabled):not(:active),
-  [data-theme='pet'] [data-status-pill-tone='warning']:hover:not(:disabled):not(:active),
-  [data-theme='pet'] [data-btn-tone='warning']:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 6px 16px rgba(255, 248, 240, 0.72),
-      0 4px 15px color-mix(in srgb, var(--warning) 26%, transparent);
-  }
-
-  /* Ops theme: quiet warm-ivory monochrome hover glow (signals keep semantic red/amber) */
-  [data-theme='ops'] .btn-primary:hover:not(:disabled):not(:active),
-  [data-theme='ops'] .btn-approve:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent),
-      0 4px 16px color-mix(in srgb, var(--primary) 18%, transparent);
-  }
-
-  [data-theme='ops'] .btn-secondary:hover:not(:disabled):not(:active),
-  [data-theme='ops'] .btn-icon:hover:not(:disabled):not(:active),
-  [data-theme='ops'] .btn-tactile:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--primary) 24%, transparent),
-      0 4px 14px color-mix(in srgb, var(--primary) 12%, transparent);
-  }
-
-  [data-theme='ops'] .btn-danger:hover:not(:disabled):not(:active),
-  [data-theme='ops'] .btn-danger-outline:hover:not(:disabled):not(:active),
-  [data-theme='ops'] [data-approval-card-tone='danger']:hover:not(:disabled):not(:active),
-  [data-theme='ops'] [data-status-pill-tone='danger']:hover:not(:disabled):not(:active),
-  [data-theme='ops'] [data-status-pill-tone='alert']:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--danger) 50%, transparent),
-      0 4px 16px color-mix(in srgb, var(--danger) 34%, transparent);
-  }
-
-  [data-theme='ops'] [data-approval-card-tone='warning']:hover:not(:disabled):not(:active),
-  [data-theme='ops'] [data-status-pill-tone='warning']:hover:not(:disabled):not(:active),
-  [data-theme='ops'] [data-btn-tone='warning']:hover:not(:disabled):not(:active) {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--warning) 48%, transparent),
-      0 4px 16px color-mix(in srgb, var(--warning) 30%, transparent);
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--motion-accent) 22%, transparent);
   }
 }
 
 /* ============================================================================
- * Item 4: Send Bounce (0.92 -> 1.04 -> 1) + Composer Cyan Flash + Pet Pixel Sparkles
- * - Single non-stacking burst controlled by burstId; sparkle DOM nodes unmount on animation end
+ * Press feedback belongs to the button. Only the arrow travels after dispatch.
  * ============================================================================ */
 
-@keyframes send-btn-bounce {
-  0% {
-    transform: scale(1);
-  }
-  26% {
-    transform: scale(0.92);
-  }
-  68% {
-    transform: scale(1.04);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-@keyframes composer-flash-cyan {
-  0% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-  28% {
-    border-color: #22d3ee;
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--primary) 34%, transparent),
-      0 0 14px color-mix(in srgb, var(--primary) 24%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
+@keyframes send-arrow {
+  0% { transform: none; opacity: 1; }
+  45% { transform: translateY(-7px); opacity: 0; }
+  46% { transform: translateY(6px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
 }
 
 @keyframes pet-sparkle-pop {
@@ -300,31 +197,8 @@
   }
 }
 
-.send-btn-bounce {
-  animation: send-btn-bounce var(--motion-duration-panel) var(--motion-ease-signature) both;
-}
-
-@keyframes composer-flash-ops {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
-  }
-  28% {
-    border-color: var(--primary);
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent),
-      0 0 14px color-mix(in srgb, var(--primary) 16%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
-  }
-}
-
-.composer-flash-cyan {
-  animation: composer-flash-cyan var(--motion-duration-scene) var(--motion-ease-signature) both;
-}
-
-[data-theme='ops'] .composer-flash-cyan {
-  animation: composer-flash-ops var(--motion-duration-scene) var(--motion-ease-signature) both;
+.send-btn-bounce .lucide-arrow-up {
+  animation: send-arrow var(--motion-duration-panel) var(--motion-ease-glide);
 }
 
 .pet-send-sparkle {
@@ -335,9 +209,9 @@
 }
 
 /* ============================================================================
- * Item 5: New Message Entrance + Highlight Sweep + Pixel/Paw Streaming Cursor
+ * New message entrance and streaming cursor
  * - User message slides in from right 8px + fades in (newly sent only, zero history replay)
- * - Persona message rises 8px + fades in + subtle background highlight sweep
+ * - Persona message rises once, without a second flash over the text
  * - Streaming cursor: sharp pixel block in Ops, pixel paw in Pet
  * ============================================================================ */
 
@@ -360,20 +234,6 @@
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes msg-highlight-sweep {
-  0% {
-    opacity: 0;
-    transform: translate3d(-115%, 0, 0) skewX(-16deg);
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(140%, 0, 0) skewX(-16deg);
   }
 }
 
@@ -406,34 +266,6 @@
 
 .msg-stagger-2 {
   animation-delay: 80ms;
-}
-
-.msg-assistant-enter::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 55%;
-  pointer-events: none;
-  z-index: 1;
-  animation: msg-highlight-sweep var(--motion-duration-scene) var(--motion-ease-signature) both;
-}
-
-[data-theme='ops'] .msg-assistant-enter::before {
-  background: linear-gradient(
-    90deg,
-    rgba(242, 239, 233, 0) 0%,
-    rgba(242, 239, 233, 0.07) 50%,
-    rgba(242, 239, 233, 0) 100%
-  );
-}
-
-[data-theme='pet'] .msg-assistant-enter::before {
-  background: linear-gradient(
-    90deg,
-    rgba(255, 217, 184, 0) 0%,
-    rgba(255, 217, 184, 0.34) 50%,
-    rgba(255, 217, 184, 0) 100%
-  );
 }
 
 .streaming-cursor-ops,
@@ -844,8 +676,13 @@
 }
 
 @keyframes console-scale-in {
-  from { opacity: 0; transform: scale(0.985); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0.16; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes console-scale-return {
+  from { opacity: 0.3; transform: scale(1.035); }
+  to { opacity: 1; transform: none; }
 }
 
 [data-console-pane-motion] .page-pane[data-console-transition-role='outgoing'] {
@@ -867,6 +704,15 @@
 
 [data-console-pane-motion='scale'] .page-pane[data-console-transition-role='incoming'] {
   animation-name: console-scale-in;
+  animation-timing-function: var(--motion-ease-glide);
+}
+
+[data-console-pane-motion='scale'][data-console-direction='pull'] {
+  --console-pane-duration: var(--motion-duration-panel-exit);
+}
+
+[data-console-pane-motion='scale'][data-console-direction='pull'] .page-pane[data-console-transition-role='incoming'] {
+  animation-name: console-scale-return;
 }
 
 /* Avoid re-sampling glass on every frame while the underlying scene moves. */
@@ -922,7 +768,7 @@
 
 .segmented-tab-slider {
   transition:
-    transform var(--motion-duration-panel) var(--motion-ease-signature),
+    transform var(--motion-duration-indicator) var(--motion-ease-glide),
     opacity var(--motion-duration-control) var(--motion-ease-signature);
 }
 
@@ -933,7 +779,7 @@
 .nav-indicator,
 .nav-bg-slider {
   transition:
-    transform var(--motion-duration-panel) var(--motion-ease-signature),
+    transform var(--motion-duration-indicator) var(--motion-ease-signature),
     opacity var(--motion-duration-control) var(--motion-ease-signature);
 }
 
@@ -1025,7 +871,7 @@ button:disabled,
 }
 
 /* ============================================================================
- * Feel Batch — Item 4: Anti-Replay List Item Stagger (38ms step, 5px rise, cap 10)
+ * Feel Batch — Item 4: Anti-Replay List Item Stagger (28ms step, 5px rise, cap 6)
  * - Only newly mounted IDs receive `.list-item-stagger` via `useOnceSeenStagger`
  * - Strictly excludes chat messages (preserves Craft Batch chat bubble entrance)
  * ============================================================================ */
@@ -1043,7 +889,7 @@ button:disabled,
 
 .list-item-stagger {
   animation: list-item-rise var(--motion-duration-panel) var(--motion-ease-signature) backwards;
-  animation-delay: calc(var(--stagger-idx, 0) * 38ms);
+  animation-delay: calc(var(--stagger-idx, 0) * var(--motion-duration-list-step));
 }
 
 /* ============================================================================
@@ -1062,7 +908,7 @@ button:disabled,
   @starting-style {
     dialog[open]:not([data-overlay-stage]) {
       opacity: 0;
-      transform: scale(0.98);
+      transform: translateY(10px) scale(0.95);
     }
   }
 
@@ -1151,25 +997,13 @@ button:disabled,
 }
 
 @keyframes modal-scale-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+  from { opacity: 0; transform: translateY(12px) scale(0.94); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes modal-scale-out {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.98);
-  }
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(6px) scale(0.97); }
 }
 
 .overlay-backdrop-enter {
@@ -1210,12 +1044,18 @@ button:disabled,
 @media (prefers-reduced-motion: no-preference) {
   .mobile-drawer[data-dragging='false'] .mobile-drawer-panel,
   .mobile-drawer-list:not([data-pulling]) {
-    transition: transform var(--motion-duration-panel) var(--motion-ease-signature);
+    transition: transform var(--motion-duration-panel) var(--motion-ease-glide);
+  }
+  .mobile-drawer-list:not([data-pulling]) {
+    transition-timing-function: var(--motion-ease-spring);
   }
   .mobile-drawer[data-dragging='false'] .mobile-drawer-shade { transition: opacity var(--motion-duration-panel) var(--motion-ease-signature); }
+  .mobile-drawer[data-open='true'][data-dragging='false'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
+    transition-duration: var(--drawer-settle, var(--motion-duration-panel));
+  }
   .mobile-drawer[data-open='false'][data-dragging='false'] :is(.mobile-drawer-panel, .mobile-drawer-shade) {
-    transition-duration: var(--motion-duration-panel-exit);
-    transition-timing-function: var(--motion-ease-exit);
+    transition-duration: var(--drawer-settle, var(--motion-duration-panel-exit));
+    transition-timing-function: var(--motion-ease-glide);
   }
   .mobile-drawer-list { transform: translate3d(0, var(--pull, 0px), 0); }
 }
@@ -1241,7 +1081,7 @@ button:disabled,
 }
 
 .modal-panel-enter {
-  animation: modal-scale-in var(--motion-duration-panel) var(--motion-ease-signature) both;
+  animation: modal-scale-in var(--motion-duration-panel) var(--motion-release) backwards;
   will-change: transform, opacity;
 }
 
@@ -1329,7 +1169,7 @@ body,
 
 /* ============================================================================
  * Persona switch: crossfade the scene while swapping surface and text tokens together.
- * - Persona wordmark & avatar perform a subtle 0.98 -> 1 handover pop
+ * - The avatar settles on the same timeline as the incoming scene.
  * ============================================================================ */
 
 @keyframes scene-crossfade-in {
@@ -1342,14 +1182,8 @@ body,
 }
 
 @keyframes persona-handover-pop {
-  0% {
-    opacity: 0.72;
-    transform: scale(0.98);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+  from { opacity: 0.55; transform: translateY(3px) scale(0.91); }
+  to { opacity: 1; transform: none; }
 }
 
 .scene-backdrop-pet {
@@ -1391,8 +1225,8 @@ body,
   transition: none !important;
 }
 
-[data-persona-switching='true'] [data-persona-handover='true'] {
-  animation: persona-handover-pop var(--motion-duration-scene) var(--motion-ease-signature) both;
+[data-persona-switching='true'] [data-persona-handover] [data-avatar-persona] {
+  animation: persona-handover-pop var(--motion-duration-persona-scene) var(--motion-release) backwards;
 }
 
 /* ============================================================================
@@ -1565,9 +1399,7 @@ body,
     opacity: 0 !important;
   }
 
-  .send-btn-bounce,
-  .composer-flash-cyan,
-  [data-theme] .composer-flash-cyan,
+  .send-btn-bounce .lucide-arrow-up,
   .pet-send-sparkle,
   .pet-sleeping-zzz-item {
     animation: none !important;
@@ -1579,8 +1411,7 @@ body,
   }
 
   .msg-user-enter,
-  .msg-assistant-enter,
-  .msg-assistant-enter::before {
+  .msg-assistant-enter {
     animation: none !important;
   }
 
@@ -1589,9 +1420,6 @@ body,
     animation-delay: 0ms !important;
   }
 
-  .msg-assistant-enter::before {
-    display: none !important;
-  }
 
   .streaming-cursor-ops,
   .streaming-cursor-pet {
@@ -1646,7 +1474,7 @@ body,
   .scene-crossfade-in,
   .scene-crossfade-out,
   .submission-card-enter,
-  [data-persona-switching='true'] [data-persona-handover='true'] {
+  [data-persona-switching='true'] [data-persona-handover] [data-avatar-persona] {
     animation: none !important;
   }
 

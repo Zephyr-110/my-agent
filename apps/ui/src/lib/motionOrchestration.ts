@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type TransitionEvent } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
 import type { TabKey } from './routes';
 import type { AppTheme } from './theme';
-import { PANEL_EXIT_MS, PERSONA_SCENE_MS, REDUCED_MOTION_MS, SCENE_MS } from './motionTimings';
+import { CONTROL_MS, PANEL_EXIT_MS, PERSONA_SCENE_MS, REDUCED_MOTION_MS, SCENE_MS } from './motionTimings';
 
 // Decide once per navigation. Finishing the camera or clearing approval focus
 // must never start a delayed pane entrance.
@@ -29,7 +29,7 @@ export function usePageNavigationMotion(tab: TabKey, skipMotion: boolean) {
  * Keeps the element mounted during the reverse exit animation and immediately
  * cancels exit if re-opened mid-transition.
  */
-export function useAnimatedPresence(open: boolean) {
+export function useAnimatedPresence(open: boolean, exitProperty?: string) {
   const reducedMotion = usePrefersReducedMotion();
   const [mounted, setMounted] = useState(open);
 
@@ -39,14 +39,22 @@ export function useAnimatedPresence(open: boolean) {
 
   useEffect(() => {
     if (open || !mounted) return;
-    const timer = window.setTimeout(() => {
-      setMounted(false);
-    }, reducedMotion ? REDUCED_MOTION_MS : PANEL_EXIT_MS);
+    // A CSS transition may start a frame after this effect, or not run if already at rest.
+    const duration = reducedMotion ? REDUCED_MOTION_MS : PANEL_EXIT_MS;
+    const fallback = exitProperty && !reducedMotion ? duration + CONTROL_MS : duration;
+    const timer = window.setTimeout(() => setMounted(false), fallback);
     return () => window.clearTimeout(timer);
-  }, [mounted, open, reducedMotion]);
+  }, [mounted, open, reducedMotion, exitProperty]);
+
+  function onTransitionEnd(event: TransitionEvent<HTMLElement>) {
+    if (!open && event.currentTarget === event.target && event.propertyName === exitProperty) {
+      setMounted(false);
+    }
+  }
 
   return {
     mounted: open || mounted,
+    onTransitionEnd,
     stage: open ? ('enter' as const) : ('exit' as const),
   };
 }
@@ -80,18 +88,23 @@ export function usePersonaSwitchMotion(theme: AppTheme, skipMotion: boolean) {
     });
   }
 
+  const finish = useCallback(() => {
+    setState((cur) => cur.switching && cur.switchSeq === state.switchSeq
+      ? { ...cur, switching: false, outgoingTheme: null }
+      : cur);
+  }, [state.switchSeq]);
+
   useEffect(() => {
     if (!state.switching) return;
-    const timer = window.setTimeout(() => {
-      setState((cur) =>
-        cur.switching ? { ...cur, switching: false, outgoingTheme: null } : cur
-      );
-    }, reducedMotion ? REDUCED_MOTION_MS : PERSONA_SCENE_MS);
+    // The CSS timeline starts at paint. The timer is only a fallback for hidden/cancelled layers.
+    const duration = reducedMotion ? REDUCED_MOTION_MS : PERSONA_SCENE_MS;
+    const timer = window.setTimeout(finish, duration + SCENE_MS);
     return () => window.clearTimeout(timer);
-  }, [reducedMotion, state.switching, state.switchSeq]);
+  }, [reducedMotion, state.switching, finish]);
 
   return {
     switching: state.switching,
     outgoingTheme: state.outgoingTheme,
+    finish,
   };
 }

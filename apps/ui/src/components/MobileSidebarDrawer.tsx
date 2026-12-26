@@ -90,7 +90,7 @@ export function MobileSidebarDrawer({
 
   const activePersona = getPersonaIdentity(activeTheme);
   useBackOverlay(open, onClose);
-  const drawer = useAnimatedPresence(open || dragging);
+  const drawer = useAnimatedPresence(open || dragging, 'transform');
   const visibleSessions = useMemo(
     () => filterSessionsForChatMode(sessions, chatMode),
     [sessions, chatMode]
@@ -115,6 +115,7 @@ export function MobileSidebarDrawer({
       />
       <aside
         ref={panel}
+        onTransitionEnd={drawer.onTransitionEnd}
         role="dialog"
         aria-modal="true"
         aria-label="主导航与会话边栏"

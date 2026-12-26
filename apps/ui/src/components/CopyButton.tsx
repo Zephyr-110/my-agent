@@ -66,6 +66,7 @@ export function CopyButton({
       {copied && (
         <span
           role="status"
+          data-copy-feedback="true"
           aria-live="polite"
           className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-1 text-xs font-medium leading-tight shadow-xs ${
             badgeSide === 'right' ? 'left-full ml-1' : 'right-full mr-1'

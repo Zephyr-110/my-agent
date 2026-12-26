@@ -1,0 +1,251 @@
+/* Interaction effects only. All resting dimensions come from the components. */
+:root, [data-theme='pet'] {
+  --motion-accent: color-mix(in srgb, var(--primary) 60%, var(--deco-warm-peach));
+  --motion-release: var(--motion-ease-spring);
+}
+
+[data-theme='ops'] {
+  --motion-accent: var(--primary);
+  --motion-release: var(--motion-ease-signature);
+}
+
+/* The two composer buttons share padding and icon size, including in compact mode. */
+[data-persona-composer-switch]::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  border-radius: var(--radius-control);
+  background: var(--bg-active-pill);
+  pointer-events: none;
+  z-index: -1;
+}
+
+[data-persona-composer-switch][data-mode='pet']::before {
+  transform: translateX(100%);
+}
+
+/* Avoid ongoing pointer work and hover states on touch screens. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is([data-press-surface='card'], [data-host-resource]) {
+    position: relative;
+    transition-property: background-color, color, box-shadow, border-color, transform, translate;
+  }
+
+  :is([data-press-surface='card'], [data-host-resource])::after {
+    content: '';
+    pointer-events: none;
+    border-radius: inherit;
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(145px circle at
+      calc(50% + 50% * var(--pointer-x, 0)) calc(50% + 50% * var(--pointer-y, 0)),
+      color-mix(in srgb, var(--motion-accent) 13%, transparent), transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-accent) 30%, transparent);
+    transition: opacity var(--motion-duration-control) ease-out;
+  }
+
+  :is([data-press-surface='card'], [data-host-resource])[data-pointer-lit]::after {
+    opacity: 1;
+  }
+
+  :is([data-press-surface='card'], [data-host-resource])[data-pointer-lit] {
+    translate: 0 -2px;
+  }
+
+  [data-chat-composer] button[type='submit'], [data-quick-greeting] {
+    transition-property: background-color, color, box-shadow, border-color, transform, translate;
+  }
+
+  :is([data-chat-composer], [data-chat-empty-state]) button[data-pointer-lit]:enabled {
+    translate: calc(4px * var(--pointer-x)) calc(3px * var(--pointer-y));
+    transition-duration: var(--motion-duration-control);
+  }
+}
+
+@keyframes feedback-arrive {
+  from { opacity: 0; transform: translateY(-7px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes resource-update {
+  0% { color: var(--text-secondary); opacity: 0.55; transform: translateY(4px); }
+  40% { color: var(--motion-accent); }
+  100% { color: var(--text-primary); opacity: 1; transform: none; }
+}
+
+@keyframes resource-edge {
+  0%, 100% { opacity: 0; }
+  30% { opacity: 1; }
+}
+
+@keyframes switch-click {
+  0%, 100% { scale: 1; }
+  40% { scale: 1.23 0.9; }
+}
+
+@keyframes new-words {
+  from { opacity: 0.34; }
+  to { opacity: 1; }
+}
+
+@keyframes thinking-dots {
+  0%, 65%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:is(.btn-primary, .btn-secondary, .btn-icon, .btn-tactile):not(:active, [data-touch-pressed]) {
+    transition-timing-function: var(--motion-release);
+  }
+
+  [data-switch-thumb] {
+    transition: translate var(--motion-duration-indicator) var(--motion-ease-spring),
+      scale var(--motion-duration-release) var(--motion-ease-spring),
+      background-color var(--motion-duration-control) ease-out;
+  }
+
+  button[role='switch']:is(:active, [data-touch-pressed]):enabled [data-switch-thumb] {
+    scale: 1.18 0.9;
+    transition-duration: var(--motion-duration-press);
+  }
+
+  input[role='switch']:active { animation: switch-click var(--motion-duration-panel) ease-out; }
+
+  [data-persona-composer-switch]::before {
+    transition: transform var(--motion-duration-indicator) var(--motion-ease-spring),
+      background-color var(--motion-duration-persona-scene) ease-out;
+  }
+  [data-persona-switch][aria-pressed='true'] svg {
+    animation: switch-click var(--motion-duration-panel) var(--motion-ease-glide);
+  }
+
+  [data-chat-composer] {
+    transition: border-color var(--motion-duration-control) ease-out,
+      box-shadow var(--motion-duration-panel) var(--motion-ease-signature),
+      max-width var(--motion-duration-panel) var(--motion-ease-signature);
+  }
+  [data-chat-composer]:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--motion-accent) 12%, transparent),
+      0 8px 32px -8px color-mix(in srgb, var(--motion-accent) 16%, transparent);
+  }
+  [data-console-screen] :is(input:not([type]), input[type='text'], textarea, select):focus-visible {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--motion-accent) 16%, transparent);
+  }
+
+  [data-global-toast], [data-mode-toast], [data-copy-feedback] {
+    animation: feedback-arrive var(--motion-duration-panel) var(--motion-release) backwards;
+  }
+
+  [data-copy-feedback] + button svg {
+    stroke-dasharray: 24;
+    animation: tool-check-stroke var(--motion-duration-panel) var(--motion-ease-glide);
+  }
+
+  [data-host-resource] { position: relative; }
+  [data-host-resource] dd > span {
+    display: inline-block;
+    animation: resource-update var(--motion-duration-panel) var(--motion-ease-signature);
+  }
+  [data-host-resource] dd::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-accent) 58%, transparent),
+      inset 0 0 24px color-mix(in srgb, var(--motion-accent) 13%, transparent);
+    animation: resource-edge var(--motion-duration-scene) ease-out both;
+  }
+
+  .stream-words { animation: new-words var(--motion-duration-control) ease-out; }
+  .thinking-dots i {
+    display: inline-block;
+    width: 0.24em;
+    height: 0.24em;
+    border-radius: 50%;
+    margin-inline: 0.075em;
+    vertical-align: 0.08em;
+    background: currentColor;
+    animation: thinking-dots 1.05s ease-in-out infinite;
+  }
+  .thinking-dots i:nth-child(2) { animation-delay: var(--motion-duration-control); }
+  .thinking-dots i:nth-child(3) { animation-delay: var(--motion-duration-panel); }
+  .thinking-dots { font-size: 1em; }
+  .thinking-dots > span { display: none; }
+
+  /* No animated flash during a quick cache hit. */
+  [data-live-turn-avatar] { animation-delay: var(--motion-duration-loading); }
+  [data-history-placeholder] {
+    animation: ui-fade-in var(--motion-duration-control) ease-out var(--motion-duration-loading) backwards;
+  }
+  .skeleton { animation-delay: var(--motion-duration-loading); }
+  .skeleton:nth-child(2), [data-history-placeholder] > :nth-child(2) .skeleton { animation-delay: var(--motion-duration-panel); }
+  [data-loading='true'] .animate-spin { animation-delay: var(--motion-duration-control); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-switch-thumb], [role='switch'] > span { transition: none !important; }
+  .disclosure-panel[data-open='false'] { display: none; }
+}
+
+[aria-expanded='true'] .disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure-chevron {
+    transition: transform var(--motion-duration-panel) var(--motion-ease-spring);
+  }
+
+  .disclosure-panel {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows var(--motion-duration-panel) var(--motion-ease-glide),
+      opacity var(--motion-duration-panel) var(--motion-ease-signature);
+  }
+  .disclosure-panel[data-open='false'] {
+    opacity: 0;
+    grid-template-rows: 0fr;
+    transition-duration: var(--motion-duration-panel-exit);
+  }
+  @starting-style {
+    .disclosure-panel[data-open='true'] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+
+  [data-command-palette] { transform-origin: 85% top; }
+  [data-command-palette]:focus-within {
+    box-shadow: 0 0 0 1px var(--primary-border), var(--shadow-soft);
+  }
+
+  /* Warm the lamp while work is in progress. Keep user-uploaded scenes untouched. */
+  [data-ambient-theme='ops']::after,
+  [data-deco-pet-default='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(ellipse 38% 43% at var(--ambient-lamp-x, 27%) var(--ambient-lamp-y, 23%),
+      rgba(255, 199, 124, 0.29), transparent 75%);
+    transition: opacity var(--motion-duration-scene) var(--motion-ease-glide);
+  }
+  [data-scene-phase='thinking'] [data-ambient-overlay]::after { opacity: 0.54; }
+  :is([data-scene-phase='working'], [data-scene-phase='streaming']) [data-ambient-overlay]::after { opacity: 1; }
+  [data-scene-phase='sleeping'] [data-ambient-overlay] { opacity: 0.45; }
+  [data-ambient-overlay] { transition: opacity var(--motion-duration-scene) ease-out; }
+  [data-scene-phase='sleeping'] :is(.ambient-lamp-glow, .ambient-light-sweep),
+  [data-scene-layer][data-scene-role='outgoing'] :is(.ambient-lamp-glow, .ambient-light-sweep) {
+    animation-play-state: paused;
+  }
+}
+
+/* On phones keep the local lamp, skip the full-screen filter and traveling light layer. */
+@media (max-width: 767px), (pointer: coarse) {
+  .ambient-scene-breathe:not([data-scene-role='incoming']) { animation: none; }
+  .ambient-light-sweep { display: none; }
+}

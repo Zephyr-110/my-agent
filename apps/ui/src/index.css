@@ -225,8 +225,13 @@
   :root {
     --bottom-nav-h: 4.75rem;
     --motion-ease-signature: cubic-bezier(0.16, 1, 0.3, 1);
+    --motion-ease-spring: cubic-bezier(0.22, 1.45, 0.38, 1);
+    --motion-ease-glide: cubic-bezier(0.22, 0.74, 0.18, 1);
     --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
     --motion-duration-control: 120ms;
+    --motion-duration-indicator: 180ms;
+    --motion-duration-loading: 200ms;
+    --motion-duration-list-step: 28ms;
     --motion-duration-reduced: 120ms;
     --motion-duration-console-scale: 200ms;
     --motion-duration-persona-scene: 180ms;

@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
-import { PANEL_MS } from './motionTimings';
+import { LIST_STEP_MS, PANEL_MS } from './motionTimings';
 
 const EMPTY_SLOTS = new Map<string, number>();
 
@@ -13,7 +13,7 @@ const EMPTY_SLOTS = new Map<string, number>();
 export function useOnceSeenStagger(
   ids: readonly string[],
   enabled = true,
-  cap = 10
+  cap = 6
 ): Map<string, number> {
   const reducedMotion = usePrefersReducedMotion();
   const idsKey = enabled ? ids.join('\u001f') : '';
@@ -52,7 +52,7 @@ export function useOnceSeenStagger(
 
   useEffect(() => {
     if (tracker.freshSlots.size === 0) return;
-    const clearMs = (tracker.freshSlots.size - 1) * 38 + PANEL_MS;
+    const clearMs = (tracker.freshSlots.size - 1) * LIST_STEP_MS + PANEL_MS;
     const timer = window.setTimeout(() => {
       setTracker((cur) => (cur.freshSlots.size > 0 ? { ...cur, freshSlots: EMPTY_SLOTS } : cur));
     }, clearMs);

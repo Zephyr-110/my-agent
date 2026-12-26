@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
-  ChevronUp,
   Copy,
   Layers,
   Loader2,
@@ -11,6 +10,7 @@ import {
   Square,
 } from 'lucide-react';
 import type { TaskDto } from '@my-agent/shared';
+import { AnimatedDisclosure } from '../AnimatedDisclosure';
 import { api } from '../../lib/api';
 import { COPY_FEEDBACK_MS, copyPlainText } from '../../lib/clipboard';
 import { formatDateTime24, sanitizeRawSystemIds } from '../../lib/formatDisplay';
@@ -190,7 +190,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
     <section
       aria-label="后台任务活动"
       data-ops-tasks-panel="true"
-      className="muse-card px-4 py-3 space-y-3"
+      className="muse-card px-4 py-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
@@ -222,13 +222,13 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
             className="btn-secondary h-10 md:h-8 px-3 text-sm inline-flex items-center gap-1 cursor-pointer"
           >
             <span>{open ? '收起活动' : '展开查看'}</span>
-            {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            <ChevronDown className="disclosure-chevron h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {open && (
-        <div className="border-t border-[var(--border)] pt-3 space-y-3 text-sm">
+      <AnimatedDisclosure open={open}>
+        <div className="mt-3 border-t border-[var(--border)] pt-3 space-y-3 text-sm">
           {abortError && (
             <div
               className="rounded-[var(--radius-control)] bg-[var(--neutral-bg)] px-3 py-2 text-[var(--text-secondary)]"
@@ -377,7 +377,7 @@ export function OpsTasksPanel({ isActive, subscribeWs }: OpsTasksPanelProps) {
             </div>
           )}
         </div>
-      )}
+      </AnimatedDisclosure>
     </section>
   );
 }

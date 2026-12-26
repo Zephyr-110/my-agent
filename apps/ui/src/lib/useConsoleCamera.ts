@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LOGIN_ASSET_URLS } from './loginScene';
+import { CONTROL_MS } from './motionTimings';
 import { chooseConsoleMotion, consoleMotionDuration, type ConsoleDirection, type ConsoleMotion } from './consoleTransition';
 
 type ConsoleRoomAnchor = Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>;
@@ -57,7 +58,8 @@ export function useConsoleCamera() {
   useEffect(() => {
     if (!transition || transition.motion === 'dolly') return;
     const duration = consoleMotionDuration(transition.direction, transition.motion);
-    const timeout = window.setTimeout(() => finish(transition), duration);
+    // The incoming pane finishes on animationend. Guard against a hidden or cancelled pane.
+    const timeout = window.setTimeout(() => finish(transition), duration + CONTROL_MS);
     return () => window.clearTimeout(timeout);
   }, [finish, transition]);
 
