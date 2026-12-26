@@ -221,6 +221,7 @@ export function ImageLightbox({
       ref={dialogRef}
       aria-label={`预览图片 ${activeImage.name}`}
       data-overlay-stage={presence.stage}
+      onAnimationEnd={presence.onAnimationEnd}
       className={`overlay-backdrop-${presence.stage} fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-black/80 backdrop-blur-[2px] backdrop:bg-transparent flex flex-col items-center justify-center p-4 ${
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}

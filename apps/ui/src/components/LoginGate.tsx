@@ -108,6 +108,7 @@ export function LoginGate({
 
   const {
     effectivePhase,
+    canSkipIntro,
     skippedToReady,
     bumpIdleActivity,
     clearTimers,
@@ -308,6 +309,18 @@ export function LoginGate({
           />
         </div>
       </div>
+
+      {canSkipIntro && (
+        <div className="login-top-right-actions">
+          <button type="button" className="login-ghost-enter-btn min-h-11" data-skip-intro=""
+            onClick={event => {
+              event.stopPropagation();
+              skipToTerminalReady();
+            }}>
+            跳过动画
+          </button>
+        </div>
+      )}
 
       {/* Subtle standby prompt mapped onto the exact slanted CRT screen homography plane */}
       {!isStaticMode && !isCloseupEndpointMode && (

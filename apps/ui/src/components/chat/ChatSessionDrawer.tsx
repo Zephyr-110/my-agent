@@ -56,6 +56,7 @@ export function ChatSessionDrawer({
       role="dialog"
       aria-label={`${drawerTitle}列表`}
       data-overlay-stage={presence.stage}
+      onAnimationEnd={presence.onAnimationEnd}
       className={`drawer-left-${presence.stage} ${petName ? 'absolute inset-y-0 left-0 z-30 flex max-w-full md:relative' : 'hidden md:flex'} w-[272px] shrink-0 border-r border-[var(--border)] app-sidebar-surface flex-col ${
         presence.stage === 'exit' ? 'pointer-events-none' : ''
       }`}

@@ -670,6 +670,7 @@ export function VaultPetView({
             role="dialog"
             aria-modal="true"
             aria-label={displayDocMeta?.title ?? '记忆文档详情'}
+            onAnimationEnd={docDrawer.onAnimationEnd}
             className={`drawer-right-${docDrawer.stage} w-full max-w-2xl h-full bg-[var(--bg-card)] border-l border-[var(--border)] shadow-2xl flex flex-col`}
             onClick={(e) => e.stopPropagation()}
           >
@@ -814,6 +815,7 @@ export function VaultPetView({
           <form
             onSubmit={handleCreateMemory}
             onClick={(e) => e.stopPropagation()}
+            onAnimationEnd={newMemoryModal.onAnimationEnd}
             className={`modal-panel-${newMemoryModal.stage} w-full max-w-md muse-card p-6 space-y-4`}
           >
             <div className="flex items-center justify-between">

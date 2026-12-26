@@ -146,6 +146,8 @@ export function CommandPalette({
         aria-modal="true"
         aria-label="命令面板"
         data-command-palette="true"
+        inert={!open}
+        onAnimationEnd={presence.onAnimationEnd}
         data-overlay-stage={presence.stage}
         className={`modal-panel-${presence.stage} relative z-10 w-full max-w-lg muse-card bg-[var(--bg-card)] shadow-2xl overflow-hidden flex flex-col max-h-[70vh] ${
           presence.stage === 'exit' ? 'pointer-events-none' : ''

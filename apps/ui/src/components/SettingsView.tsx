@@ -56,6 +56,7 @@ import type { SettingsSection } from '../lib/routes';
 import { isPasskeySupported, registerPasskey } from '../lib/webauthn';
 import type { DefaultPersonaMode, PetStateBackgroundMode } from '../lib/petStateBackground';
 import { LoadError } from './LoadError';
+import { SwitchMotionSettings } from './settings/SwitchMotionSettings';
 import { DefaultPersonaCard } from './settings/DefaultPersonaCard';
 import { UserManagement } from './settings/UserManagement';
 import { PageHeader, PageSelect } from './PageHeader';
@@ -1165,6 +1166,7 @@ export function SettingsView({
                 />
               </label>
             )}
+            <SwitchMotionSettings />
             <DefaultPersonaCard
               defaultPersona={defaultPersona}
               onDefaultPersonaChange={(next) => onDefaultPersonaChange?.(next)}

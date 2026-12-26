@@ -3,6 +3,7 @@ import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import type { Platform } from './types';
 
+const feedback = registerPlugin<{ tick(): Promise<void> }>('SelectionFeedback');
 const updater = registerPlugin<Pick<Platform, 'downloadApk' | 'installApk'>>('ApkInstaller');
 
 export const android: Platform = {
@@ -45,6 +46,9 @@ export const android: Platform = {
     document.documentElement.style.setProperty('--app-status-color', color);
     void StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light });
     void StatusBar.setBackgroundColor({ color });
+  },
+  selectionFeedback() {
+    void feedback.tick().catch(() => { /* Older native shells have no haptic bridge. */ });
   },
   exitOrMinimize() { void App.minimizeApp(); },
 };

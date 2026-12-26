@@ -711,6 +711,7 @@ export function OpsView({
           onClick={() => setConfirmRollbackOpen(false)}
         >
           <div
+            onAnimationEnd={rollbackModal.onAnimationEnd}
             className={`modal-panel-${rollbackModal.stage} w-full max-w-md muse-card p-6 space-y-4`}
             onClick={(e) => e.stopPropagation()}
           >

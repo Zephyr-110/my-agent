@@ -1,5 +1,5 @@
-import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
-import { CONTROL_MS } from '../../lib/motionTimings';
+import { lazy, Suspense, useRef } from 'react';
+import { useSwitchMotion } from '../../lib/useSwitchMotion';
 import {
   Activity,
   Archive,
@@ -116,18 +116,10 @@ export function ConsoleScreenView({
 }: ConsoleScreenViewProps) {
   const body = useRef<HTMLDivElement>(null);
   const page = section === 'settings' ? settingsSection : section;
-  const previousPage = useRef(page);
-  useLayoutEffect(() => {
-    const changed = previousPage.current !== page;
-    previousPage.current = page;
-    if (!changed || !isActive || skipMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // Preserve the vault and settings subtrees, focus and scroll position.
-    const animation = body.current?.animate(
-      [{ opacity: 0.48, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: CONTROL_MS, easing: 'ease-out' }
-    );
-    return () => animation?.cancel();
-  }, [isActive, page, skipMotion]);
+  const order = section === 'settings'
+    ? CONSOLE_TABS.length + ['providers', 'routes', 'appearance', 'security', 'users'].indexOf(settingsSection)
+    : CONSOLE_TABS.findIndex(tab => tab.key === section);
+  useSwitchMotion(body, page, order, isActive && !skipMotion);
   const isVaultSection = section === 'vault' || section === 'skills' || section === 'backup';
 
   return (

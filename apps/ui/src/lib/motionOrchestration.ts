@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type TransitionEvent } from 'react';
+import { useCallback, useEffect, useState, type AnimationEvent, type TransitionEvent } from 'react';
 import { usePrefersReducedMotion } from './mediaHooks';
 import type { TabKey } from './routes';
 import type { AppTheme } from './theme';
@@ -39,12 +39,19 @@ export function useAnimatedPresence(open: boolean, exitProperty?: string) {
 
   useEffect(() => {
     if (open || !mounted) return;
-    // A CSS transition may start a frame after this effect, or not run if already at rest.
+    // The browser starts CSS on a paint, often after the effect. The timer only covers
+    // hidden/unanimated surfaces that will never dispatch an end event.
     const duration = reducedMotion ? REDUCED_MOTION_MS : PANEL_EXIT_MS;
-    const fallback = exitProperty && !reducedMotion ? duration + CONTROL_MS : duration;
-    const timer = window.setTimeout(() => setMounted(false), fallback);
+    const grace = exitProperty ? CONTROL_MS : SCENE_MS;
+    const timer = window.setTimeout(() => setMounted(false), duration + grace);
     return () => window.clearTimeout(timer);
   }, [mounted, open, reducedMotion, exitProperty]);
+
+  function onAnimationEnd(event: AnimationEvent<HTMLElement>) {
+    if (!open && event.currentTarget === event.target && event.animationName.endsWith('-out')) {
+      setMounted(false);
+    }
+  }
 
   function onTransitionEnd(event: TransitionEvent<HTMLElement>) {
     if (!open && event.currentTarget === event.target && event.propertyName === exitProperty) {
@@ -54,6 +61,7 @@ export function useAnimatedPresence(open: boolean, exitProperty?: string) {
 
   return {
     mounted: open || mounted,
+    onAnimationEnd,
     onTransitionEnd,
     stage: open ? ('enter' as const) : ('exit' as const),
   };

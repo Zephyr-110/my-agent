@@ -22,5 +22,6 @@ export interface Platform {
   defaultBaseUrl(): string;
   onBackButton(handler: () => void): () => void;
   setStatusBarTheme(theme: 'dark' | 'light', color: string): void;
+  selectionFeedback?(): void;
   exitOrMinimize(): void;
 }

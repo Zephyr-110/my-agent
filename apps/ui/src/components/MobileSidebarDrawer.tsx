@@ -1,3 +1,4 @@
+import { platform } from '../platform/index.ts';
 import { useBackOverlay } from '../lib/appBack';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { BookOpen, Cpu, LogOut, Monitor, Plus, Sparkles, X } from 'lucide-react';
@@ -116,6 +117,7 @@ export function MobileSidebarDrawer({
       <aside
         ref={panel}
         onTransitionEnd={drawer.onTransitionEnd}
+        onAnimationEnd={drawer.onAnimationEnd}
         role="dialog"
         aria-modal="true"
         aria-label="主导航与会话边栏"
@@ -246,6 +248,7 @@ export function MobileSidebarDrawer({
                   data-segmented-tab="true"
                   data-active-tab={active ? 'true' : undefined}
                   onClick={() => {
+                    if (!active) platform.selectionFeedback?.();
                     onSwitchMode(key);
                     onClose();
                   }}

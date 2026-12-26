@@ -1,5 +1,7 @@
 import { platform } from '../../platform/index.ts';
-import type { FormEvent, RefObject } from 'react';
+import { useLayoutEffect, useRef, type FormEvent, type RefObject } from 'react';
+import { PERSONA_SCENE_MS } from '../../lib/motionTimings';
+import { useSwitchMotion } from '../../lib/useSwitchMotion';
 import { Download, Fingerprint, Loader2 } from 'lucide-react';
 import { LOGIN_BRAND_URLS, type LoginScenePhase } from '../../lib/loginScene';
 import { LoginAccountFields } from './LoginAccountFields';
@@ -68,6 +70,24 @@ export function LoginTerminalScreen({
   const interactive = phase === 'boot' || phase === 'ready' || phase === 'success';
   const isSuccess = phase === 'success';
   const ownerMode = mode === 'owner';
+  const form = useRef<HTMLFormElement>(null);
+  useSwitchMotion(form, mode, ['owner', 'user', 'register'].indexOf(mode), phase === 'ready');
+  const card = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el || phase !== 'ready') return;
+    const from = lastHeight.current;
+    const to = el.offsetHeight;
+    lastHeight.current = to;
+    if (!from || from === to || isStaticMode || to > (el.parentElement?.clientHeight ?? 0)) return;
+    const animation = el.animate(
+      [{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }],
+      { duration: PERSONA_SCENE_MS, easing: 'ease-out' }
+    );
+    return () => animation.cancel();
+  }, [mode, showAdvanced, phase, isStaticMode]);
+
   const title = ownerMode ? 'OPS · 身份验证' : mode === 'register' ? '邀请码注册' : '用户登录';
 
   return (
@@ -84,6 +104,7 @@ export function LoginTerminalScreen({
 
       <div
         key={errorSeq > 0 ? `shake-${errorSeq}` : 'steady'}
+        ref={card}
         data-login-terminal-card="true"
         className={`login-crt-card ${errorSeq > 0 && error ? 'login-crt-shake' : ''}`}
         onClick={(e) => {
@@ -117,7 +138,7 @@ export function LoginTerminalScreen({
             ))}
           </div>}
 
-          <form onSubmit={onSubmit} className="login-prompt-wrap">
+          <form ref={form} onSubmit={onSubmit} className="login-prompt-wrap">
             {sessionNotice && !isSuccess && <p role="alert" className="login-error-line mb-3">{sessionNotice}</p>}
             {ownerMode ? <><label htmlFor="coco-master-token" className="sr-only">
               主口令

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { platform } from '../platform/index.ts';
 
 interface PageHeaderProps {
   title: string;
@@ -148,7 +149,10 @@ export function SegmentedTabs<K extends string>({
             type="button"
             data-segmented-tab="true"
             data-active-tab={active ? 'true' : undefined}
-            onClick={() => onChange(item.key)}
+            onClick={() => {
+              if (!active) platform.selectionFeedback?.();
+              onChange(item.key);
+            }}
             className={`btn-tactile btn-touch relative z-10 rounded-[var(--radius-pill)] inline-flex items-center justify-center gap-2 cursor-pointer ${
               size === 'sm'
                 ? 'min-h-[40px] md:min-h-[30px] px-3 py-1 text-sm'

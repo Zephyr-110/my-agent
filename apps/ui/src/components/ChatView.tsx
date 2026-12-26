@@ -34,6 +34,7 @@ import {
   EMPTY_APPROVAL_SUMMARY,
   type PendingApprovalSummary,
 } from '../lib/approvalSummary';
+import { useSwitchMotion } from '../lib/useSwitchMotion';
 import { resizeComposer } from '../lib/composerMotion';
 import { usePrefersReducedMotion } from '../lib/mediaHooks';
 import {
@@ -626,6 +627,10 @@ export function ChatView({
   const historyFailed = failedSessionId === activeId;
   const isLoading = shouldShowChatHistorySkeleton(
     activeId, loadedSessionId, loadingInitial || loadingMessages || isSessionPending,
+  );
+
+  useSwitchMotion(
+    scrollContainerRef, isLoading ? null : activeId || null, currentMode === 'pet' ? 1 : 0, isActive,
   );
 
   // Synchronous pre-paint layout effect:

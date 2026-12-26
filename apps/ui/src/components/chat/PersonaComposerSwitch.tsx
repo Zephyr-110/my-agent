@@ -1,3 +1,4 @@
+import { platform } from '../../platform/index.ts';
 import { Cpu, Sparkles } from 'lucide-react';
 
 const personas = [
@@ -14,7 +15,10 @@ export function PersonaComposerSwitch({ currentMode, onSwitch }: {
       {personas.map(({ mode, name, Icon }) => (
         <button
           key={mode} type="button" data-persona-switch={mode} aria-pressed={currentMode === mode}
-          onClick={() => void onSwitch(mode)}
+          onClick={() => {
+            if (currentMode !== mode) platform.selectionFeedback?.();
+            void onSwitch(mode);
+          }}
           className={`h-8 md:h-7 px-2 rounded-[var(--radius-control)] text-sm inline-flex items-center gap-1 cursor-pointer ${
             currentMode === mode
               ? 'text-[var(--text-active-pill)] font-medium'

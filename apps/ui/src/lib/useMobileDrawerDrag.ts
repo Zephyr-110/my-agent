@@ -5,7 +5,7 @@ import {
 } from './mobileSwipe';
 
 function ownsHorizontalGesture(target: Element) {
-  if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="slider"]')) {
+  if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="slider"], [data-motion-preview]')) {
     return true;
   }
   for (let el: Element | null = target; el; el = el.parentElement) {

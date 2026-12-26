@@ -63,6 +63,7 @@ export function useLoginChoreography({
   const [timelinePhase, setTimelinePhase] = useState<LoginScenePhase>(() =>
     seenInSession ? 'zoom' : 'ambient'
   );
+  const [cinematic, setCinematic] = useState(false);
   const [skippedToReady, setSkippedToReady] = useState(false);
   const [idleResetSeq, setIdleResetSeq] = useState(0);
 
@@ -136,6 +137,7 @@ export function useLoginChoreography({
     }
     clearTimers();
     pushStartedForTurnRef.current = false;
+    setCinematic(source === 'computer');
     if (source === 'quick') {
       phaseRef.current = 'zoom';
       setTimelinePhase('zoom');
@@ -304,6 +306,7 @@ export function useLoginChoreography({
   ]);
 
   return {
+    canSkipIntro: cinematic && (effectivePhase === 'turn' || effectivePhase === 'zoom'),
     effectivePhase,
     skippedToReady,
     bumpIdleActivity,
